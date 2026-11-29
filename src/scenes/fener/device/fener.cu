@@ -9,8 +9,8 @@
 //                          visibility of each (one bit); the leak scattered in the fog; the moon's in-scatter.
 //   __raygen__bakeMirror   the mirror image: what the flat sea reflects, seen from the eye mirrored in the water, as
 //                          a lat-long map from the horizon up (wider than the shot: the waves tilt the reflections);
-//                          baked like the surfaces.
-//   __raygen__mirror       each frame: the mirror image with the beams on what it shows.
+//                          baked like the surfaces, and the fog above the water like the eye's (moon, leak, bits).
+//   __raygen__mirror       each frame: the mirror image with the beams on what it shows and in the fog above it.
 //   __raygen__sea          each frame: the sea's sub-samples (waves, the mirror image looked up along each wave's
 //                          reflected ray, glints).
 //   __raygen__compose      each frame: the baked light + the beams on surfaces + the beams in the fog (arithmetic over
@@ -466,8 +466,82 @@ extern "C" __global__ void __raygen__bakeSurface() {
 }
 
 // =====================================================================================================
-// bake: the mirror image (per pixel below the horizon; the flat sea's reflection, lit like the surfaces)
+// bake: the fog's light that does not move, along one ray (the eye's sub-rays and the mirror's alike)
 // =====================================================================================================
+// The beams' fog samples: K per sub-ray at the fixed fractions u = (k + (j + 0.5) / S) / K of an equi-angular
+// distribution around the ray's closest approach to the lamp (Kulla & Fajardo 2012). Over the S sub-rays the
+// fractions interleave: the pixel sees S * K evenly spread samples, its footprint is covered too.
+struct EquiAngular {
+    float delta, D, ta, tb;
+    __device__ void set(float3 o, float3 d, float3 lp, float tEnd) {
+        delta = dot(lp - o, d);
+        D = fmaxf(length(lp - o - d * delta), 0.05f);
+        ta = atan2f(-delta, D);
+        tb = atan2f(tEnd - delta, D);
+    }
+    __device__ float at(float u, float& pdf) const {
+        const float th = lerpf(ta, tb, u);
+        const float t = delta + D * tanf(th);
+        pdf = D / ((tb - ta) * (D * D + sqr(t - delta)));
+        return t;
+    }
+};
+
+// Sub-ray j of a pixel from o along d to tEnd: the lamp's visibility of its K beam samples (bit j * K + k, gathered
+// in word and stored to vis every 32 bits), the lantern's leak scattered there (added to leak, per unit lampColor),
+// and the moon's single scattering from M distances drawn in proportion to sigma * transmittance (inverse of the
+// optical depth by Newton; returned, per unit moonE).
+static __device__ float fogRayBake(float3 o, float3 d, float tEnd, unsigned int j, unsigned int S, unsigned int K, unsigned int M,
+                                   unsigned int* vis, unsigned int& word, float& leak) {
+    const float3 lp = params.lampPos;
+    EquiAngular ea;
+    ea.set(o, d, lp, tEnd);
+    for (unsigned int k = 0; k < K; ++k) {
+        const unsigned int s = j * K + k;
+        float pdf;
+        const float t = ea.at((k + (j + 0.5f) / S) / K, pdf);
+        const float3 P = o + d * t;
+        const float3 v = P - lp;
+        const float r = fmaxf(length(v), 0.05f);
+        const float3 w = v / r;
+        if (visible(P, -w, r - 0.6f)) {
+            word |= 1u << (s & 31u);
+            const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
+            leak += fogSigma(P.y) * T * params.lampLeak / (r * r) * beamPhase(dot(w, -d)) / pdf;
+        }
+        if ((s & 31u) == 31u) { vis[s >> 5] = word; word = 0u; }
+    }
+    const float scat = 1.0f - expf(-fogTau(o.y, d.y, tEnd));
+    if (scat <= 1e-5f || M == 0u) return 0.0f;
+    const float ph = henyeyGreenstein(dot(d, params.moonDir), 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf);
+    float m = 0.0f;
+    for (unsigned int k = 0; k < M; ++k) {
+        const float u = (k + (j + 0.5f) / S) / M;
+        const float tauT = -logf(1.0f - u * scat);
+        float t = clampf(tauT / fmaxf(fogSigma(o.y), 1e-7f), 0.0f, tEnd);
+        for (int it = 0; it < 8; ++it) {
+            const float f = fogTau(o.y, d.y, t) - tauT;
+            t = clampf(t - f / fmaxf(fogSigma(o.y + d.y * t), 1e-7f), 0.0f, tEnd);
+        }
+        const float3 P = o + d * t;
+        if (visible(P, params.moonDir, 1e5f)) m += expf(-fogTau(P.y, params.moonDir.y, 1e6f));
+    }
+    return scat * ph * params.volMoonScale * m / float(M);
+}
+
+// =====================================================================================================
+// bake: the mirror image (per pixel below the horizon; the flat sea's reflection, lit like the surfaces, and the
+// fog above the water lit like the eye's: the moon's in-scatter, the leak, the beams' visibility bits)
+// =====================================================================================================
+// Mirror pixel (x, y), sub-ray j: the reflected direction, and where the ray from the mirrored eye comes out of the
+// water (P; far out when it grazes). The bake and each frame place it identically.
+static __forceinline__ __device__ float3 mirrorRay(float3 eye, unsigned int x, unsigned int y, unsigned int j, float3& P) {
+    const float3 r = mirrorDir((x + params.sub[j].x) / params.mW, (y + params.sub[j].y) / params.mH);
+    const float tc = fminf(-eye.y / fmaxf(r.y, 1e-6f), 3.0e4f);
+    P = make_float3(eye.x + r.x * tc, 0.02f, eye.z + r.z * tc);
+    return r;
+}
+
 extern "C" __global__ void __raygen__bakeMirror() {
     const uint3 idx = optixGetLaunchIndex();
     const unsigned int x = idx.x, y = idx.y + params.bakeY0;
@@ -475,18 +549,17 @@ extern "C" __global__ void __raygen__bakeMirror() {
     const unsigned int i = y * params.mW + x;
     const FBakeView& V = params.v;
     const float3 eye = make_float3(V.cam.pos.x, -V.cam.pos.y, V.cam.pos.z);
-    const unsigned int S = params.S;
+    const unsigned int S = params.S, K = params.nvm / S, M = params.nmm / S, NW = params.nvm >> 5;
     const float invS = 1.0f / float(S);
     float3 stat = make_float3(0.0f, 0.0f, 0.0f);
     float3 bw[FENER_MAX_S];
     float baz[FENER_MAX_S];
     int nb = 0;
-    float dist = 1e30f, bestC = 1e30f;
+    float dist = 1e30f, bestC = 1e30f, leak = 0.0f, moon = 0.0f;
+    unsigned int word = 0u;
     for (unsigned int j = 0; j < S; ++j) {
-        const float3 r = mirrorDir((x + params.sub[j].x) / params.mW, (y + params.sub[j].y) / params.mH);
-        // where the ray from the mirrored eye comes out of the water (far out when it grazes)
-        const float tc = fminf(-eye.y / fmaxf(r.y, 1e-6f), 3.0e4f);
-        const float3 P = make_float3(eye.x + r.x * tc, 0.02f, eye.z + r.z * tc);
+        float3 P;
+        const float3 r = mirrorRay(eye, x, y, j, P);
         const Hit h = trace(P, r, 2.0e4f, 1u);
         float3 L;
         float t = 1e30f;
@@ -506,38 +579,25 @@ extern "C" __global__ void __raygen__bakeMirror() {
             t = h.t;
         }
         stat += L * invS;
+        // the fog above the water along r, to the distance each frame decodes
+        const unsigned short code = encodeDepth(t);
+        V.mdepth[size_t(i) * S + j] = code;
+        moon += fogRayBake(P, r, fminf(decodeDepth(code), 3.0e4f), j, S, K, M, V.mvis + size_t(i) * NW, word, leak);
         const float cd = sqr(params.sub[j].x - 0.5f) + sqr(params.sub[j].y - 0.5f);
         if (cd < bestC) { bestC = cd; dist = t; }
     }
+    stat += params.moonE * (moon * invS);
     float4 p0, p1;
     foldBeam(bw, baz, nb, p0, p1);
     V.mstat[i] = make_float4(stat.x, stat.y, stat.z, dist);
     V.mlamp[2 * size_t(i)] = p0;
     V.mlamp[2 * size_t(i) + 1] = p1;
+    V.mleak[i] = leak * params.volBeamScale / float(params.nvm);
 }
 
 // =====================================================================================================
 // bake: the fog (per pixel; after bakeSurface, which leaves the sub-samples' distances)
 // =====================================================================================================
-// The beams' fog samples: K = nv / S per sub-ray at the fixed fractions u = (k + (j + 0.5) / S) / K of an
-// equi-angular distribution around the ray's closest approach to the lamp (Kulla & Fajardo 2012). Over the S
-// sub-rays the fractions interleave: the pixel sees nv evenly spread samples, its footprint is covered too.
-struct EquiAngular {
-    float delta, D, ta, tb;
-    __device__ void set(float3 o, float3 d, float3 lp, float tEnd) {
-        delta = dot(lp - o, d);
-        D = fmaxf(length(lp - o - d * delta), 0.05f);
-        ta = atan2f(-delta, D);
-        tb = atan2f(tEnd - delta, D);
-    }
-    __device__ float at(float u, float& pdf) const {
-        const float th = lerpf(ta, tb, u);
-        const float t = delta + D * tanf(th);
-        pdf = D / ((tb - ta) * (D * D + sqr(t - delta)));
-        return t;
-    }
-};
-
 extern "C" __global__ void __raygen__bakeVolume() {
     const uint3 idx = optixGetLaunchIndex();
     const unsigned int x = idx.x, y = idx.y + params.bakeY0;
@@ -545,49 +605,13 @@ extern "C" __global__ void __raygen__bakeVolume() {
     const unsigned int i = y * params.width + x;
     const FBakeView& V = params.v;
     const FCamera& cam = V.cam;
-    const float3 o = cam.pos, lp = params.lampPos;
     const unsigned int S = params.S, K = params.nv / S, M = params.nm / S, NW = params.nv >> 5;
     float leak = 0.0f, moon = 0.0f;
     unsigned int word = 0u;
     for (unsigned int j = 0; j < S; ++j) {
         const float3 d = subRay(cam, x, y, j);
         const float tEnd = fminf(decodeDepth(V.depth[size_t(i) * S + j]), 3.0e4f);
-        // the lamp: visibility bits, and the leak's in-scatter (static)
-        EquiAngular ea;
-        ea.set(o, d, lp, tEnd);
-        for (unsigned int k = 0; k < K; ++k) {
-            const unsigned int s = j * K + k;
-            float pdf;
-            const float t = ea.at((k + (j + 0.5f) / S) / K, pdf);
-            const float3 P = o + d * t;
-            const float3 v = P - lp;
-            const float r = fmaxf(length(v), 0.05f);
-            const float3 w = v / r;
-            if (visible(P, -w, r - 0.6f)) {
-                word |= 1u << (s & 31u);
-                const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
-                leak += fogSigma(P.y) * T * params.lampLeak / (r * r) * beamPhase(dot(w, -d)) / pdf;
-            }
-            if ((s & 31u) == 31u) { V.vis[size_t(i) * NW + (s >> 5)] = word; word = 0u; }
-        }
-        // the moon: M distances drawn in proportion to sigma * transmittance (inverse of the optical depth, Newton)
-        const float scat = 1.0f - expf(-fogTau(o.y, d.y, tEnd));
-        if (scat > 1e-5f) {
-            const float ph = henyeyGreenstein(dot(d, params.moonDir), 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf);
-            float m = 0.0f;
-            for (unsigned int k = 0; k < M; ++k) {
-                const float u = (k + (j + 0.5f) / S) / M;
-                const float tauT = -logf(1.0f - u * scat);
-                float t = clampf(tauT / fmaxf(fogSigma(o.y), 1e-7f), 0.0f, tEnd);
-                for (int it = 0; it < 8; ++it) {
-                    const float f = fogTau(o.y, d.y, t) - tauT;
-                    t = clampf(t - f / fmaxf(fogSigma(o.y + d.y * t), 1e-7f), 0.0f, tEnd);
-                }
-                const float3 P = o + d * t;
-                if (visible(P, params.moonDir, 1e5f)) m += expf(-fogTau(P.y, params.moonDir.y, 1e6f));
-            }
-            moon += scat * ph * params.volMoonScale * m / float(M);
-        }
+        moon += fogRayBake(cam.pos, d, tEnd, j, S, K, M, V.vis + size_t(i) * NW, word, leak);
     }
     V.leak[i] = leak * params.volBeamScale / float(params.nv);
     V.stat[i].w = moon / float(S);
@@ -596,15 +620,78 @@ extern "C" __global__ void __raygen__bakeVolume() {
 // =====================================================================================================
 // each frame: the sea
 // =====================================================================================================
+// The beams in the fog along sub-ray j (from o along d to tEnd), from its K baked visibility bits: arithmetic only.
+// The beams' horizontal axis and the wedges either side are the frame's (beamAxis).
+struct BeamAxis {
+    float eX, eZ, tw;
+};
+static __forceinline__ __device__ BeamAxis beamAxis() {
+    BeamAxis b;
+    b.eX = -sinf(params.lampPhi);   // the first beam's horizontal axis
+    b.eZ = -cosf(params.lampPhi);
+    b.tw = tanf(4.0f * params.beamW);   // the wedges' half width: 4 beam widths (exp(-16))
+    return b;
+}
+static __device__ float beamRay(const BeamAxis& ax, float3 o, float3 d, float tEnd, unsigned int j, unsigned int S, unsigned int K,
+                                const unsigned int* vis) {
+    const float3 lp = params.lampPos;
+    const float invW = 1.0f / params.beamW;
+    EquiAngular ea;
+    ea.set(o, d, lp, tEnd);
+    // the sample's horizontal offset from the lamp, across and along the beams' axis: linear in t
+    const float qx = o.x - lp.x, qz = o.z - lp.z;
+    const float c0 = qx * ax.eZ - qz * ax.eX, s0 = qx * ax.eX + qz * ax.eZ;
+    const float c1 = d.x * ax.eZ - d.z * ax.eX, s1 = d.x * ax.eX + d.z * ax.eZ;
+    float sum = 0.0f;
+    for (unsigned int k = 0; k < K; ++k) {
+        const float th = lerpf(ea.ta, ea.tb, (k + (j + 0.5f) / S) / K);
+        const float t = ea.delta + ea.D * tanf(th);
+        const float across = c0 + c1 * t, along = s0 + s1 * t;
+        if (fabsf(across) > ax.tw * fabsf(along)) continue;   // outside both beams' wedges
+        const unsigned int s = j * K + k;
+        if (!((vis[s >> 5] >> (s & 31u)) & 1u)) continue;
+        const float3 P = o + d * t;
+        const float3 v = P - lp;
+        const float r = fmaxf(length(v), 0.05f);
+        const float3 w = v / r;
+        const float a = atan2f(fabsf(across), fabsf(along)) * invW;   // the angle to the nearer beam's axis
+        const float I = params.lampI * expf(-a * a) * lampVert(w);
+        const float pdf = ea.D / ((ea.tb - ea.ta) * (ea.D * ea.D + sqr(t - ea.delta)));
+        const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
+        sum += fogSigma(P.y) * T * I / (r * r) * beamPhase(dot(w, -d)) / pdf;
+    }
+    return sum;
+}
+// art: the soft ceiling on the in-scattered beam (INSIDE clamps its fog likewise); the eye's fog and the mirror's
+static __forceinline__ __device__ float3 beamCap(float3 Lf) {
+    const float Y = lum(Lf);
+    return Y > 0.0f ? Lf * (1.0f / (1.0f + Y / params.volBeamCap)) : Lf;
+}
+
 extern "C" __global__ void __raygen__mirror() {
     const uint3 idx = optixGetLaunchIndex();
-    const unsigned int i = idx.y * params.mW + idx.x;
+    const unsigned int x = idx.x, y = idx.y, i = y * params.mW + x;
     const FBakeView& V = params.v;
     const float4 m = V.mstat[i];
     float3 c = f3(m);
     for (int k = 0; k < 2; ++k) {
         const float4 b = V.mlamp[2 * size_t(i) + k];
         if (b.x + b.y + b.z > 0.0f) c += f3(b) * lampAzProfile(b.w);
+    }
+    // the beams in the fog above the water, as the eye sees them in the fog in front of it
+    {
+        const float3 eye = make_float3(V.cam.pos.x, -V.cam.pos.y, V.cam.pos.z);
+        const unsigned int S = params.S, K = params.nvm / S, NW = params.nvm >> 5;
+        const unsigned int* vis = V.mvis + size_t(i) * NW;
+        const unsigned short* dep = V.mdepth + size_t(i) * S;
+        const BeamAxis ax = beamAxis();
+        float sum = 0.0f;
+        for (unsigned int j = 0; j < S; ++j) {
+            float3 P;
+            const float3 r = mirrorRay(eye, x, y, j, P);
+            sum += beamRay(ax, P, r, fminf(decodeDepth(dep[j]), 3.0e4f), j, S, K, vis);
+        }
+        c += beamCap(params.lampColor * (sum * params.volBeamScale / float(params.nvm) + V.mleak[i]));
     }
     params.mirrorL[i] = make_float4(c.x, c.y, c.z, m.w);
 }
@@ -670,40 +757,13 @@ extern "C" __global__ void __raygen__sea() {
 static __device__ float beamFog(unsigned int x, unsigned int y, unsigned int i) {
     const FBakeView& V = params.v;
     const FCamera& cam = V.cam;
-    const float3 o = cam.pos, lp = params.lampPos;
     const unsigned int S = params.S, K = params.nv / S, NW = params.nv >> 5;
     const unsigned int* vis = V.vis + size_t(i) * NW;
     const unsigned short* dep = V.depth + size_t(i) * S;
-    const float invW = 1.0f / params.beamW;
-    const float eX = -sinf(params.lampPhi), eZ = -cosf(params.lampPhi);   // the first beam's horizontal axis
-    const float tw = tanf(4.0f * params.beamW);                           // the wedges' half width: 4 beam widths
-    const float qx = o.x - lp.x, qz = o.z - lp.z;
-    const float c0 = qx * eZ - qz * eX, s0 = qx * eX + qz * eZ;
+    const BeamAxis ax = beamAxis();
     float sum = 0.0f;
-    for (unsigned int j = 0; j < S; ++j) {
-        const float3 d = subRay(cam, x, y, j);
-        EquiAngular ea;
-        ea.set(o, d, lp, fminf(decodeDepth(dep[j]), 3.0e4f));
-        // the sample's horizontal offset from the lamp, across and along the beams' axis: linear in t
-        const float c1 = d.x * eZ - d.z * eX, s1 = d.x * eX + d.z * eZ;
-        for (unsigned int k = 0; k < K; ++k) {
-            const float th = lerpf(ea.ta, ea.tb, (k + (j + 0.5f) / S) / K);
-            const float t = ea.delta + ea.D * tanf(th);
-            const float across = c0 + c1 * t, along = s0 + s1 * t;
-            if (fabsf(across) > tw * fabsf(along)) continue;   // outside both beams' wedges (exp(-16))
-            const unsigned int s = j * K + k;
-            if (!((vis[s >> 5] >> (s & 31u)) & 1u)) continue;
-            const float3 P = o + d * t;
-            const float3 v = P - lp;
-            const float r = fmaxf(length(v), 0.05f);
-            const float3 w = v / r;
-            const float a = atan2f(fabsf(across), fabsf(along)) * invW;   // the angle to the nearer beam's axis
-            const float I = params.lampI * expf(-a * a) * lampVert(w);
-            const float pdf = ea.D / ((ea.tb - ea.ta) * (ea.D * ea.D + sqr(t - ea.delta)));
-            const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
-            sum += fogSigma(P.y) * T * I / (r * r) * beamPhase(dot(w, -d)) / pdf;
-        }
-    }
+    for (unsigned int j = 0; j < S; ++j)
+        sum += beamRay(ax, cam.pos, subRay(cam, x, y, j), fminf(decodeDepth(dep[j]), 3.0e4f), j, S, K, vis);
     return sum * params.volBeamScale / float(params.nv);
 }
 
@@ -720,14 +780,7 @@ extern "C" __global__ void __raygen__compose() {
         const float4 b = V.lamp[2 * size_t(i) + c];
         if (b.x + b.y + b.z > 0.0f) surf += f3(b) * lampAzProfile(b.w);
     }
-    float3 fog = params.moonE * st.w;
-    {
-        float3 Lf = params.lampColor * (beamFog(x, y, i) + V.leak[i]);
-        // art: soft ceiling on the in-scattered beam (INSIDE clamps its fog likewise)
-        const float Y = lum(Lf);
-        if (Y > 0.0f) Lf = Lf * (1.0f / (1.0f + Y / params.volBeamCap));
-        fog += Lf;
-    }
+    const float3 fog = params.moonE * st.w + beamCap(params.lampColor * (beamFog(x, y, i) + V.leak[i]));
     float3 c = params.view == 1 ? surf : params.view == 2 ? fog : surf + fog;
     c = fmaxf3(c, make_float3(0.0f, 0.0f, 0.0f));
     params.hdr[i] = make_float4(c.x, c.y, c.z, 1.0f);

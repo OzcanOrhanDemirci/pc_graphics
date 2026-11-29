@@ -49,6 +49,8 @@ struct FenerApp {
         s.nm = unsigned(cfg.i(k + "nm", reference ? 4096 : 1024));
         s.nsky = unsigned(cfg.i(k + "nsky", reference ? 48 : 16));
         s.nwin = unsigned(cfg.i(k + "nwin", reference ? 48 : 16));
+        s.nvm = unsigned(cfg.i(k + "nvm", reference ? 512 : 128));
+        s.nmm = unsigned(cfg.i(k + "nmm", reference ? 1024 : 256));
         return s;
     }
     void applyConfig() {

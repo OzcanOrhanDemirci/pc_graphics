@@ -57,8 +57,12 @@ struct FBakeView {
     unsigned int* vis;           // per pixel nv / 32 words: the lamp's visibility of the fog samples (bit j * K + k)
     float* leak;                 // per pixel: the lantern's omni leak scattered in the fog (times lampColor)
     float4* mstat;               // the flat sea's mirror image (mW x mH, see mirrorDir): rgb the light that does not
-                                 // move, fogged from the water up; w the distance from the water to what it reflects
+                                 // move, fogged from the water up, with the moon's in-scatter in that fog; w the
+                                 // distance from the water to what it reflects
     float4* mlamp;               // 2 pairs per mirror pixel, as lamp
+    unsigned short* mdepth;      // per mirror pixel S: distance from the water to sub-ray j's hit, log-encoded
+    unsigned int* mvis;          // per mirror pixel nvm / 32 words: the lamp's visibility of its fog samples
+    float* mleak;                // per mirror pixel: the lantern's leak scattered in the fog above the water
     float mAz0, mAzHalf;         // the mirror image's middle azimuth and half width (rad)
     float4* gdepth;              // per pixel: distance and normal of the sub-sample nearest the centre (debug views)
 };
@@ -82,6 +86,7 @@ struct FenerParams {
     unsigned int S;                      // sub-samples per pixel (a (0,2)-net, sub[])
     unsigned int nv;                     // fog samples per pixel for the beams (S * K, K = nv / S, multiple of 32)
     unsigned int nm;                     // fog samples per pixel for the moon (bake)
+    unsigned int nvm, nmm;               // the same for the mirror image (per mirror pixel: beams, moon)
     unsigned int nsky, nwin;             // per sub-sample: fog-sky rays, window points (bake)
     unsigned int bakeY0;                 // first row of this bake launch
     float2 sub[FENER_MAX_S];

@@ -22,8 +22,10 @@ struct FenerSampling {
     unsigned int nm = 1024;      // the moon's fog samples per pixel (a multiple of S)
     unsigned int nsky = 16;      // per sub-sample: fog-sky rays
     unsigned int nwin = 16;      // per sub-sample: points on the cabin window
+    unsigned int nvm = 128;      // per mirror pixel: the beams' fog samples above the water (a multiple of 32 and of S)
+    unsigned int nmm = 256;      // per mirror pixel: the moon's fog samples (a multiple of S)
     bool operator==(const FenerSampling& o) const {
-        return S == o.S && nv == o.nv && nm == o.nm && nsky == o.nsky && nwin == o.nwin;
+        return S == o.S && nv == o.nv && nm == o.nm && nsky == o.nsky && nwin == o.nwin && nvm == o.nvm && nmm == o.nmm;
     }
 };
 

@@ -327,6 +327,9 @@ void FenerRenderer::setSampling(const FenerSampling& in) {
     s.nv = std::max(32u, (s.nv + 31u) / 32u * 32u);
     while (s.nv % s.S) s.nv += 32u;
     s.nm = std::max(s.S, (s.nm + s.S - 1u) / s.S * s.S);
+    s.nvm = std::max(32u, (s.nvm + 31u) / 32u * 32u);
+    while (s.nvm % s.S) s.nvm += 32u;
+    s.nmm = std::max(s.S, (s.nmm + s.S - 1u) / s.S * s.S);
     s.nsky = std::max(1u, s.nsky);
     s.nwin = std::max(1u, s.nwin);
     if (!(s == sampling_) || params_.S == 0) {
@@ -337,6 +340,8 @@ void FenerRenderer::setSampling(const FenerSampling& in) {
     params_.S = s.S;
     params_.nv = s.nv;
     params_.nm = s.nm;
+    params_.nvm = s.nvm;
+    params_.nmm = s.nmm;
     params_.nsky = s.nsky;
     params_.nwin = s.nwin;
     sobolNet(s.S, params_.sub);
@@ -381,6 +386,9 @@ double FenerRenderer::bakeView(int v, const FCamera& cam, float exposure) {
     const size_t nm = size_t(params_.mW) * params_.mH;
     b.mstat = viewAlloc<float4>(v, nm);
     b.mlamp = viewAlloc<float4>(v, 2 * nm);
+    b.mdepth = viewAlloc<unsigned short>(v, nm * params_.S);
+    b.mvis = viewAlloc<unsigned int>(v, nm * (params_.nvm / 32));
+    b.mleak = viewAlloc<float>(v, nm);
     // the mirror image: the shot's azimuth, its width and a margin either side for the waves' tilt
     b.mAz0 = std::atan2(cam.fwd.x, cam.fwd.z);
     b.mAzHalf = std::atan(cam.tanHalfX) + mirrorMargin_;
