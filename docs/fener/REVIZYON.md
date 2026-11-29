@@ -144,6 +144,28 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   process: W1 2.73 GB dedicated, 0.14 GB shared (the old Fener 1.77 GB): no oversubscription. The real in-app fps (DoD 3)
   is measured with the monitor on (library: frame time and pacing are real only with a real monitor).
 
+- 11-29 **W2 under way** (branch `fener-w2`, session 4). **A** (`1ba02ac`): the mirror image gets the fog's light (per
+  mirror pixel: each sub-ray's distance, 128 lamp-visibility bits, the leak, the moon's single scattering above the water;
+  the beams each frame under the same soft ceiling as the eye's fog): the beams' glow, the moon's halo and the lantern's
+  glow now show in the water. Mirror pass 0.3 -> 1.9 ms, +154 MB per shot. **B+C** (`929711f`): the FFT cascades wired in
+  (`FenerSea::update` each frame 0.5-0.7 ms, mirror pyramid 0.23 ms) and `__raygen__sea` rewritten as §8 C (LEAN slopes
+  over each sub-sample's footprint, rough reflection by `tex2DGrad` on the mirror pyramid, LEAN glints of moon, lantern
+  and window, each light's visibility baked per sea sub-sample in `seaVis`; `--pview 5` shows it). Findings: JONSWAP down
+  to 3 cm held 0.035 slope variance per axis (3x Cox-Munk at 4 m/s): every reflection smeared into one grey; now
+  `sea.amplitude` 0.55, `sea.min_wave` 0.10 (field 0.0011 + 0.0060 per axis, tail 0.0005, times the slicks). One of the
+  lantern's ten mullions faces shot A, so the lamp's shadow ray from the water hit it and no streak formed in A: the sea's
+  lamp ray now stops at the glazing (2.7 m short). The lantern's glint is its glazing's radiance (base + the beams facing
+  the water) times `water.lamp_glint` (m^2): the streak flares as a beam turns to the water. **D** so far:
+  `water.fresnel_pow` 2.2 (near water dark, the horizon still merges into the fog), `water.moon_glint` 35 (the path shows
+  under the moon in A), `water.lamp_glint` 1000 ("loş"). Steadiness, measured before D's values (pow 1, moon 13, lamp
+  2000): A 0.00090, B 0.00043 (DoD <= 0.0015; FLIP 0.010 / 0.005). Headless 1440p frame 13.6-17.4 ms; baked 872 MB per
+  shot (W1 634), frame buffers 432 MB. Sea luma, bottom sixth: before 0.187 / 0.179 (A t1 / B t3), now ~0.215 / 0.207.
+  Stills `captures/fener_rev/w2/{A_t1,A_t5,B_t3}.png`; phone `telefon/08-10_sonra_W2_*` (pairs with 01-03).
+  **Open in W2:** the waves' scale (the near water reads as a fine, even lake ripple; "keskin dalgalı biraz" may want
+  longer, sharper waves: try `sea.wind` 5, `sea.fetch_km` 4, amplitude ~0.45, swell 0.25 m at 30 m; let his eye on 08-10
+  decide first); the slicks do not show (the reflected sky is too even for roughness to read): stronger or drop them;
+  kararlilik again with the final values; the in-app fps with the monitor on.
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
