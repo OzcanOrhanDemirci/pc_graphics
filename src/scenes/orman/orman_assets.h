@@ -36,6 +36,8 @@ struct OTexture {
     cudaTextureObject_t tex = 0;
     int w = 0, h = 0;
     size_t bytes = 0;
+    float3 mean{0, 0, 0};     // an albedo's mean linear colour over its opaque texels (alpha >= 0.5; all if none),
+                              // when OrmanAssets::albedoMeans
 };
 
 class OrmanAssets {
@@ -47,11 +49,14 @@ public:
     std::vector<OTexture> textures;
     std::map<std::string, std::vector<int>> byAsset;   // asset id -> its prototypes
     std::vector<std::string> missing;                  // asked for, not on disk
+    bool colourOnly = false;                           // read only the colour and the alpha maps (no normal, ORM, gloss)
+    bool albedoMeans = false;                          // record each albedo's mean (OTexture.mean; Fener's needles)
 
     // a glTF model's variants as prototypes; false (and in missing) if it is not there. whole: every mesh of the file one
     // prototype as the file lays them out (a creature's body, eyes, teeth and claws), left out of byAsset (the world's
-    // rules do not place it)
-    bool loadModel(const std::string& id, bool solid, bool whole = false);
+    // rules do not place it). maxInputs: meshes kept per prototype (Orman's hit records are per input; a caller that
+    // merges them into one mesh passes more)
+    bool loadModel(const std::string& id, bool solid, bool whole = false, int maxInputs = ORMAN_MAX_INPUTS);
     // a tiling material (Poly Haven texture or ambientCG set) for the ground; -1 if not there
     int loadMaterial(const std::string& id);
     // a leaf atlas (ambientCG's LeafSet): its material cut by its opacity map, and each leaf's place in it (u0, v0, u1,

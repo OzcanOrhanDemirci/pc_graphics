@@ -3,12 +3,14 @@
 #pragma once
 #include "core/image_io.h"
 #include "scenes/fener/fener_renderer.h"
+#include "scenes/orman/orman_assets.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,8 @@ struct FenerApp {
     FenerRenderer renderer;
     Config cfg;
     FenerScene scene;
+    OrmanAssets trees;          // the modelled conifers (assets/fener/cc0), read once: F5 keeps them
+    bool treesRead = false;
     std::string root = PROJECT_ROOT;
     unsigned int width = 2560, height = 1440;
     std::vector<std::string> overrides;
@@ -69,6 +73,7 @@ struct FenerApp {
         p.spillTilt = cfg.f("lamp.spill_tilt_deg", -15.0f) * D2R;
         p.lampLeak = cfg.f("lamp.leak", 900.0f);
         p.lampSurfK = cfg.f("lamp.surface_k", 0.15f);
+        p.lampConeR = cfg.f("trees.lamp_radius", 0.75f);   // art: the lens, as a shadow ray's cone through a crown sees it
         p.lampGlassBase = cfg.f("lamp.glass_base", 0.5f);
         p.lampGlassK = cfg.f("lamp.glass_k", 60.0f);
         p.lampColor = cfg.v3("lamp.color", make_float3(1.0f, 0.97f, 0.92f));
@@ -130,12 +135,34 @@ struct FenerApp {
         s.seed = unsigned(cfg.i("sea.seed", 11));
         return s;
     }
+    // The conifers named in trees.models (fetched by assets/fener/fetch.py; the Sketchfab ones need SKETCHFAB_TOKEN).
+    // Without them the scene builds its procedural spruces.
+    void loadTrees() {
+        if (treesRead) return;
+        treesRead = true;
+        const double t0 = fnow();
+        trees.root = root + "/assets/fener/cc0";
+        trees.colourOnly = true;   // at night, as silhouettes, normal and gloss maps add nothing
+        trees.albedoMeans = true;  // a needle's albedo is mat.needle times its texture's luminance over this mean
+        auto it = cfg.values.find("trees.models");
+        std::istringstream ss(it != cfg.values.end() ? it->second : std::string());
+        std::string id;
+        while (ss >> id) trees.loadModel(id, false, true, 1 << 20);
+        size_t tris = 0;
+        for (const auto& p : trees.protos) tris += p.triangles();
+        if (!trees.protos.empty())
+            std::printf("trees: %zu models, %zu triangles, %.0f MB textures (%.1f s)\n", trees.protos.size(), tris,
+                        trees.textureBytes() / 1048576.0, fnow() - t0);
+        for (const auto& m : trees.missing)
+            std::printf("trees: %s missing (python assets/fener/fetch.py); the procedural spruces stand in\n", m.c_str());
+    }
     void rebuildScene() {   // the baked shots go with the old world: bake() them again
         const double t0 = fnow();
-        scene = buildFenerScene(cfg);
+        loadTrees();
+        scene = buildFenerScene(cfg, trees.protos.empty() ? nullptr : &trees);
         renderer.uploadScene(scene);
-        std::printf("scene: %zu meshes, %zu instances, %zu triangles drawn (%.1f s)\n", scene.meshes.size(), scene.instances.size(),
-                    scene.triangles(), fnow() - t0);
+        std::printf("scene: %zu meshes, %zu instances, %zu triangles drawn, %.0f MB acceleration structures (%.1f s)\n",
+                    scene.meshes.size(), scene.instances.size(), scene.triangles(), renderer.gasBytes() / 1048576.0, fnow() - t0);
     }
     // Bake one shot (0 A, 1 B): its light that does not move, at the fixed sampling.
     void bake(int v) {

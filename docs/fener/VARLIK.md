@@ -11,6 +11,10 @@ Downloader: `python assets/fener/fetch.py` (manifest `assets/fener/manifest.json
 Sketchfab zips to `assets/fener/_dl/`, both git-ignored; Sketchfab needs `SKETCHFAB_TOKEN` in the environment). The
 `cc0/` folder also holds the CC BY models; the licence of each is in the manifest and below.
 
+**In use (W3, REVIZYON §9):** `norway_spruce_10`, `engelmann_spruce_20`, `norway_spruce_25`; the manifest holds only
+these. `fir_sapling_medium` and `fir_tree_01` (Poly Haven, CC0) were measured below but not placed, and left the
+manifest (back with `--pin ph:<id>`).
+
 Silhouette previews (orthographic side view along −Z, black on light grey, 1600 px tall, 2× supersampled, alpha test at
 the material's cutoff, 0.5 for BLEND, nearest texel): `captures/fener_rev/varlik/<id>.png`. Each preview is scaled to
 its own height, so compare shapes, not sizes.

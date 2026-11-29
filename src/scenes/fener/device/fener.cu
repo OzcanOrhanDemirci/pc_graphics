@@ -208,6 +208,7 @@ struct Hit {
     bool hit;
     float t;
     float3 p, ng, ns;
+    float3 albedo;      // the material's, times its texture's luminance pattern (a modelled tree)
     int mat;
 };
 static __forceinline__ __device__ float3 xformP(const FInstance& in, float3 p) {
@@ -219,9 +220,69 @@ static __forceinline__ __device__ float3 xformV(const FInstance& in, float3 v) {
                        in.r2.x * v.x + in.r2.y * v.y + in.r2.z * v.z);
 }
 
+// The modelled trees' needle cards are cut by their alpha maps in every ray (REVIZYON §9.3). A ray carries a cone
+// (its width at t = 0 and its spread, metres and radians) for the texture's level of detail, and its role: a shadow ray
+// multiplies the light each card lets through over the cone's footprint; one of a pixel's S sub-samples stops on a card
+// in proportion to the card's coverage over the pixel (alpha to coverage, thresholds stratified over the S). The camera
+// and the trees never move, so whatever this decides is baked once: nothing cut can flicker by itself.
+#define FRAY_SHADOW 0x80000000u
+#define FRAY_SAMPLE(k, n) (((unsigned int)(k) & 0xFFu) | (((unsigned int)(n) & 0xFFu) << 8))
+
+static __forceinline__ __device__ float2 baryUV(const float2* uv, uint3 tri, float2 b) {
+    const float b0 = 1.0f - b.x - b.y;
+    return uv[tri.x] * b0 + uv[tri.y] * b.x + uv[tri.z] * b.y;
+}
+// the level of detail of a texture over a triangle for a cone of width w (world metres) at the hit: the ray cones of
+// Akenine-Möller et al. (2019), with the triangle's own texel density (Orman's)
+static __forceinline__ __device__ float coneLod(float3 p0, float3 p1, float3 p2, float2 t0, float2 t1, float2 t2, float scale,
+                                                float texelArea, float width, float cosTheta) {
+    const float worldArea = 0.5f * length(cross(p1 - p0, p2 - p0)) * scale * scale;
+    const float2 a = t1 - t0, b = t2 - t0;
+    const float uvArea = 0.5f * fabsf(a.x * b.y - a.y * b.x) * texelArea;
+    if (worldArea <= 0.0f || uvArea <= 0.0f) return 0.0f;
+    return 0.5f * log2f(uvArea / worldArea) + log2f(fmaxf(width, 1e-6f) / fmaxf(cosTheta, 0.2f));
+}
+
+extern "C" __global__ void __anyhit__alpha() {
+    const unsigned int ii = optixGetInstanceIndex(), prim = optixGetPrimitiveIndex();
+    const FInstance& in = params.instances[ii];
+    const FMesh& g = params.meshes[in.mesh];
+    const FMaterial& m = params.materials[g.mat[prim]];
+    if (!m.alphaTex) return;   // bark, dead branches: opaque
+    const uint3 tri = g.idx[prim];
+    const float2 t0 = g.uv[tri.x], t1 = g.uv[tri.y], t2 = g.uv[tri.z];
+    const float2 uv = baryUV(g.uv, tri, optixGetTriangleBarycentrics());
+    const float width = __uint_as_float(optixGetPayload_0()) + optixGetRayTmax() * __uint_as_float(optixGetPayload_1());
+    const float lod = coneLod(g.pos[tri.x], g.pos[tri.y], g.pos[tri.z], t0, t1, t2, in.scale, m.texelArea, width, 1.0f);
+    const float a = tex2DLod<float>(cudaTextureObject_t(m.alphaTex), uv.x, uv.y, fmaxf(lod, 0.0f));
+    // level 0 is the card's own cut; from level 1 on a texel holds the share of its footprint the needles cover
+    const float far = saturate(lod);
+    const unsigned int info = optixGetPayload_2();
+    if (info & FRAY_SHADOW) {
+        const float cov = far * a + (1.0f - far) * saturate((a - m.alphaCutoff) * 4.0f + 0.5f);
+        const float T = __uint_as_float(optixGetPayload_3()) * (1.0f - cov);
+        if (T < 0.03f) optixTerminateRay();   // (accepts this hit: the light is all but gone)
+        optixSetPayload_3(__float_as_uint(T));
+        optixIgnoreIntersection();
+    }
+    const unsigned int n = (info >> 8) & 0xFFu;
+    if (n > 0u && far > 0.0f) {
+        // the coverage over the whole pixel: every sub-sample reads nearly the same, and the share that stops is it
+        const float ac = tex2DLod<float>(cudaTextureObject_t(m.alphaTex), uv.x, uv.y, fmaxf(lod + params.covBias, 0.0f));
+        const unsigned int hs = hashU32(ii * 0x9E3779B9u ^ (prim + 1u) * 0x85EBCA6Bu);
+        const float tk = fracf((float(info & 0xFFu) + 0.5f) / float(n) + float(hs >> 8) * (1.0f / 16777216.0f));
+        const float v = a + (ac - a) * far, cut = m.alphaCutoff + (tk - m.alphaCutoff) * far;
+        if (v < cut) optixIgnoreIntersection();
+        return;
+    }
+    if (a < m.alphaCutoff) optixIgnoreIntersection();
+}
+
 // Visibility masks: 1 everything that blocks light, 2 camera-only things (the lantern glass, the window pane).
-static __forceinline__ __device__ Hit trace(float3 o, float3 d, float tmax, unsigned int mask) {
-    optixTraverse(params.handle, o, d, 0.0f, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
+// role FRAY_SAMPLE(j, S): sub-sample j of S; width0 and spread: the ray's cone.
+static __forceinline__ __device__ Hit trace(float3 o, float3 d, float tmax, unsigned int mask, float width0, float spread, unsigned int role) {
+    unsigned int p0 = __float_as_uint(width0), p1 = __float_as_uint(spread), p2 = role, p3 = 0u;
+    optixTraverse(params.handle, o, d, 0.0f, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_NONE, 0, 1, 0, p0, p1, p2, p3);
     Hit h;
     h.hit = optixHitObjectIsHit();
     h.mat = -1;
@@ -241,12 +302,30 @@ static __forceinline__ __device__ Hit trace(float3 o, float3 d, float tmax, unsi
     h.ns = normalize(xformV(in, m.nrm[tri.x] * b0 + m.nrm[tri.y] * b.x + m.nrm[tri.z] * b.y));
     if (dot(h.ng, d) > 0.0f) h.ng = -h.ng;   // two-sided: face the incoming ray
     if (dot(h.ns, h.ng) < 0.0f) h.ns = -h.ns;
+    const FMaterial& mt = params.materials[h.mat];
+    h.albedo = mt.albedo;
+    if (mt.albedoTex && m.uv) {   // the texture's luminance pattern over the material's own colour (no green)
+        const float2 uv = baryUV(m.uv, tri, b);
+        const float lod = coneLod(v0, v1, v2, m.uv[tri.x], m.uv[tri.y], m.uv[tri.z], in.scale, mt.texelArea, width0 + h.t * spread,
+                                  fabsf(dot(h.ng, d)));
+        const float4 c = tex2DLod<float4>(cudaTextureObject_t(mt.albedoTex), uv.x, uv.y, fmaxf(lod, 0.0f));
+        h.albedo = mt.albedo * (lum(make_float3(c.x, c.y, c.z)) * mt.lumK);
+    }
     return h;
 }
-static __forceinline__ __device__ bool visible(float3 o, float3 d, float tmax) {
-    optixTraverse(params.handle, o, d, 0.0f, tmax, 0.0f, OptixVisibilityMask(1u),
-                  OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0, 1, 0);
-    return !optixHitObjectIsHit();
+// The light let through from o along d to tmax (0 .. 1): anything solid stops it, a needle card lets through its
+// uncovered share over the ray's cone (width0 at o, widening by spread: the light's own size), so a shadow through a
+// crown is a smooth fraction, not a pattern of needle-sized holes the turning beam would read differently each frame.
+static __forceinline__ __device__ float through(float3 o, float3 d, float tmax, float width0, float spread) {
+    unsigned int p0 = __float_as_uint(width0), p1 = __float_as_uint(fmaxf(spread, 0.0f)), p2 = FRAY_SHADOW, p3 = __float_as_uint(1.0f);
+    optixTraverse(params.handle, o, d, 0.0f, tmax, 0.0f, OptixVisibilityMask(1u), OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0, 1, 0, p0, p1, p2,
+                  p3);
+    return optixHitObjectIsHit() ? 0.0f : __uint_as_float(p3);
+}
+// a fixed threshold in [0, 1) for a baked visibility bit: the golden-ratio sequence over the bits' order, offset per
+// pixel by a fixed blue noise (k: the dimension)
+static __forceinline__ __device__ float bitThreshold(unsigned int s, unsigned int x, unsigned int y, unsigned int k) {
+    return fracf((float(s) + 0.5f) * 0.6180340f + blueFixed(x, y, k));
 }
 
 // =====================================================================================================
@@ -254,9 +333,15 @@ static __forceinline__ __device__ bool visible(float3 o, float3 d, float tmax) {
 // =====================================================================================================
 // What does not move, from fixed samples (set j: each sub-sample its own shift of the same net): the moon with its
 // shadow ray, the lantern's leak, the cabin window (nwin points on the pane), the fog-sky light (nsky cosine rays).
-// The beam's light goes out as a weight Lb (everything but the azimuth profile) at the lamp azimuth az.
-static __device__ float3 staticLight(float3 p, float3 n, const FMaterial& m, unsigned int j, float3& Lb, float& az) {
+// The beam's light goes out as a weight Lb (everything but the azimuth profile) at the lamp azimuth az. albedo: the
+// hit's (Hit.albedo); w0: the footprint of the point (its shadow rays' cones start that wide).
+static __device__ float3 staticLight(float3 p, float3 n, float3 ng, const FMaterial& m, float3 albedo, float w0, unsigned int j, float3& Lb,
+                                     float& az) {
     const float3 po = offsetRay(p, n);
+    // a needle card is lit from behind (the moon faces the camera): its shadow rays leave from the light's side, or
+    // every card would shadow itself and the wrap would never let the moon through a crown's rim
+    const bool card = m.alphaTex != 0ull;
+    auto from = [&](float3 l) { return card ? offsetRay(p, dot(ng, l) >= 0.0f ? ng : -ng) : po; };
     const float wrap = m.wrap;
     auto cosTerm = [&](float c) { return fmaxf(0.0f, (c + wrap) / (1.0f + wrap)); };
     float3 L = make_float3(0.0f, 0.0f, 0.0f);
@@ -265,7 +350,11 @@ static __device__ float3 staticLight(float3 p, float3 n, const FMaterial& m, uns
     // moon
     {
         const float c = cosTerm(dot(n, params.moonDir));
-        if (c > 0.0f && visible(po, params.moonDir, 1e5f)) L += params.moonE * (c * expf(-fogTau(p.y, params.moonDir.y, 1e6f)));
+        if (c > 0.0f) {
+            const float sm = sqrtf(fmaxf(0.0f, 1.0f - params.moonCosMax * params.moonCosMax)) / params.moonCosMax;
+            const float T = through(from(params.moonDir), params.moonDir, 1e5f, w0, sm);
+            L += params.moonE * (c * T * expf(-fogTau(p.y, params.moonDir.y, 1e6f)));
+        }
     }
     // lamp: the leak stays, the beam leaves as a weight
     {
@@ -273,11 +362,14 @@ static __device__ float3 staticLight(float3 p, float3 n, const FMaterial& m, uns
         const float r2 = dot(v, v), r = sqrtf(r2);
         const float3 w = v / r;
         const float c = cosTerm(dot(n, w));
-        if (c > 0.0f && visible(po, w, r - 0.6f)) {
-            const float k = c / r2 * expf(-fogTau(p.y, w.y, r)) * params.lampSurfK;
-            L += params.lampColor * (params.lampLeak * k);
-            Lb = params.lampColor * (params.lampI * lampVert(-w) * k);
-            az = lampAz(-w);
+        if (c > 0.0f) {
+            const float T = through(from(w), w, r - 0.6f, w0, (params.lampConeR - w0) / r);
+            if (T > 0.0f) {
+                const float k = c * T / r2 * expf(-fogTau(p.y, w.y, r)) * params.lampSurfK;
+                L += params.lampColor * (params.lampLeak * k);
+                Lb = params.lampColor * (params.lampI * lampVert(-w) * k);
+                az = lampAz(-w);
+            }
         }
     }
     // cabin window: a rectangle emitting along winN
@@ -293,23 +385,23 @@ static __device__ float3 staticLight(float3 p, float3 n, const FMaterial& m, uns
             const float cl = -dot(w, params.winN), c = cosTerm(dot(n, w));
             if (cl > 0.0f && c > 0.0f) {
                 const float3 Ek = params.winRadiance * (cl * c * area / r2);
-                if (maxc(Ek) > 1e-7f && visible(po, w, r - 0.05f)) E += Ek;
+                if (maxc(Ek) > 1e-7f) E += Ek * through(from(w), w, r - 0.05f, w0, (0.5f - w0) / r);
             }
         }
         L += E / float(params.nwin);
     }
-    L = L * m.albedo * INV_PIf;
-    Lb = Lb * m.albedo * INV_PIf;
+    L = L * albedo * INV_PIf;
+    Lb = Lb * albedo * INV_PIf;
     // the fog's own glow over the open hemisphere, occluded by cosine rays (the forest floor stays dark)
     {
         float3 Sk = make_float3(0.0f, 0.0f, 0.0f);
         for (unsigned int k = 0; k < params.nsky; ++k) {
             const float2 u = net2(k, j * 3u + 2u);
             const float3 d = sampleCosine(u.x, u.y, n);
-            const float open = visible(po, d, 60.0f) ? 1.0f : 0.0f;
+            const float open = through(from(d), d, 60.0f, w0, 0.5f);
             Sk += fogAmbientL(d) * (open * 0.85f + 0.15f);
         }
-        L += Sk / float(params.nsky) * m.albedo;
+        L += Sk / float(params.nsky) * albedo;
     }
     return L;
 }
@@ -371,10 +463,12 @@ extern "C" __global__ void __raygen__bakeSurface() {
     int nb = 0;
     float4 g0 = make_float4(1e30f, 0.0f, 1.0f, 0.0f);
     float bestC = 1e30f;
+    // a sub-sample's cone: the pixel's angle shared by the S sub-samples
+    const float pixA = 2.0f * cam.tanHalfY / float(params.height), spread = pixA * rsqrtf(float(S));
     for (unsigned int j = 0; j < S; ++j) {
         const float3 d = subRay(cam, x, y, j);
         const float tSea = d.y < -1e-5f ? (o.y / -d.y) : 1e30f;
-        const Hit h = trace(o, d, fminf(tSea, 6.0e4f), 3u);
+        const Hit h = trace(o, d, fminf(tSea, 6.0e4f), 3u, 0.0f, spread, FRAY_SAMPLE(j, S));
         float depth;
         float3 nrm = make_float3(0.0f, 1.0f, 0.0f);
         if (h.hit) {
@@ -384,7 +478,7 @@ extern "C" __global__ void __raygen__bakeSurface() {
             if (m.kind == FK_DIFFUSE) {
                 float3 Lb;
                 float az;
-                L += staticLight(h.p, h.ns, m, j, Lb, az);
+                L += staticLight(h.p, h.ns, h.ng, m, h.albedo, h.t * spread, j, Lb, az);
                 if (maxc(Lb) > 0.0f) { bw[nb] = Lb * (T * invS); baz[nb] = az; ++nb; }
             } else if (m.kind == FK_LAMP_GLASS) {   // the glazing: a base glow, and the beam when it faces the eye
                 L = params.lampColor * params.lampGlassBase;
@@ -400,13 +494,16 @@ extern "C" __global__ void __raygen__bakeSurface() {
             stat += fogAmbientL(d) * ((1.0f - expf(-fogTau(o.y, d.y, tSea))) * invS);
             depth = tSea;
             const float3 P = make_float3(o.x + d.x * tSea, 0.02f, o.z + d.z * tSea);
-            if (visible(P, params.moonDir, 1e5f)) visMoon |= 1ull << j;
+            // through a crown a light is a fraction: bit j holds it against a threshold stratified over the S
+            const float w0 = tSea * spread, th = bitThreshold(j, x, y, 14u);
+            const float sm = sqrtf(fmaxf(0.0f, 1.0f - params.moonCosMax * params.moonCosMax)) / params.moonCosMax;
+            if (through(P, params.moonDir, 1e5f, w0, sm) > th) visMoon |= 1ull << j;
             const float3 vl = params.lampPos - P, vw = wc - P;
             const float rl = length(vl), rw = length(vw);
             // the streak reflects the whole glazing (2.4 m in radius): stop outside the mullions and the low wall,
             // which hide only slivers of it (one mullion faces shot A and hid the lamp from all the water between)
-            if (visible(P, vl / rl, rl - 2.7f)) visLamp |= 1ull << j;
-            if (visible(P, vw / rw, rw - 0.05f)) visWin |= 1ull << j;
+            if (through(P, vl / rl, rl - 2.7f, w0, (2.4f - w0) / rl) > th) visLamp |= 1ull << j;
+            if (through(P, vw / rw, rw - 0.05f, w0, (0.5f - w0) / rw) > th) visWin |= 1ull << j;
         } else {
             stat += skyL(o, d, true) * invS;
             depth = 1e30f;
@@ -452,9 +549,13 @@ struct EquiAngular {
 // Sub-ray j of a pixel from o along d to tEnd: the lamp's visibility of its K beam samples (bit j * K + k, gathered
 // in word and stored to vis every 32 bits), the lantern's leak scattered there (added to leak, per unit lampColor),
 // and the moon's single scattering from M distances drawn in proportion to sigma * transmittance (inverse of the
-// optical depth by Newton; returned, per unit moonE).
+// optical depth by Newton; returned, per unit moonE). (px, py): the pixel (its fixed thresholds); pixA: its angle
+// (a sample's shadow cone starts as wide as the pixel there). A crown lets a fraction of the lamp through: a sample's
+// bit holds it against a threshold stratified along the ray (k-major: the samples a beam's wedge picks, a run of k, are
+// stratified among themselves), so the share of lit samples in a wedge is the light let through.
 static __device__ float fogRayBake(float3 o, float3 d, float tEnd, unsigned int j, unsigned int S, unsigned int K, unsigned int M,
-                                   unsigned int* vis, unsigned int& word, float& leak) {
+                                   unsigned int* vis, unsigned int& word, float& leak, unsigned int px, unsigned int py, float pixA,
+                                   float w00 = 0.0f) {
     const float3 lp = params.lampPos;
     EquiAngular ea;
     ea.set(o, d, lp, tEnd);
@@ -466,10 +567,12 @@ static __device__ float fogRayBake(float3 o, float3 d, float tEnd, unsigned int 
         const float3 v = P - lp;
         const float r = fmaxf(length(v), 0.05f);
         const float3 w = v / r;
-        if (visible(P, -w, r - 0.6f)) {
-            word |= 1u << (s & 31u);
+        const float w0 = w00 + t * pixA;
+        const float Tl = through(P, -w, r - 0.6f, w0, (params.lampConeR - w0) / r);
+        if (Tl > 0.0f) {
+            if (Tl > bitThreshold(k * S + j, px, py, 13u)) word |= 1u << (s & 31u);
             const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
-            leak += fogSigma(P.y) * T * params.lampLeak / (r * r) * beamPhase(dot(w, -d)) / pdf;
+            leak += fogSigma(P.y) * T * Tl * params.lampLeak / (r * r) * beamPhase(dot(w, -d)) / pdf;
         }
         if ((s & 31u) == 31u) { vis[s >> 5] = word; word = 0u; }
     }
@@ -486,7 +589,9 @@ static __device__ float fogRayBake(float3 o, float3 d, float tEnd, unsigned int 
             t = clampf(t - f / fmaxf(fogSigma(o.y + d.y * t), 1e-7f), 0.0f, tEnd);
         }
         const float3 P = o + d * t;
-        if (visible(P, params.moonDir, 1e5f)) m += expf(-fogTau(P.y, params.moonDir.y, 1e6f));
+        const float sm = sqrtf(fmaxf(0.0f, 1.0f - params.moonCosMax * params.moonCosMax)) / params.moonCosMax;
+        const float Tm = through(P, params.moonDir, 1e5f, w00 + t * pixA, sm);
+        if (Tm > 0.0f) m += Tm * expf(-fogTau(P.y, params.moonDir.y, 1e6f));
     }
     return scat * ph * params.volMoonScale * m / float(M);
 }
@@ -519,10 +624,15 @@ extern "C" __global__ void __raygen__bakeMirror() {
     int nb = 0;
     float dist = 1e30f, bestC = 1e30f, leak = 0.0f, moon = 0.0f;
     unsigned int word = 0u;
+    // a mirror pixel's angle (azimuth step, or the elevation step of its row: rows crowd near the horizon); a
+    // sub-ray's cone is its share of it, from the mirrored eye
+    const float mpix = fmaxf(2.0f * V.mAzHalf / float(params.mW), 2.0f * params.mElMax * ((y + 0.5f) / float(params.mH)) / float(params.mH));
+    const float mspread = mpix * rsqrtf(float(S));
     for (unsigned int j = 0; j < S; ++j) {
         float3 P;
         const float3 r = mirrorRay(eye, x, y, j, P);
-        const Hit h = trace(P, r, 2.0e4f, 1u);
+        const float tc = length(P - eye);
+        const Hit h = trace(P, r, 2.0e4f, 1u, tc * mspread, mspread, FRAY_SAMPLE(j, S));
         float3 L;
         float t = 1e30f;
         if (!h.hit) {
@@ -534,7 +644,7 @@ extern "C" __global__ void __raygen__bakeMirror() {
             if (m.kind == FK_DIFFUSE) {
                 float3 Lb;
                 float az;
-                L += staticLight(h.p, h.ns, m, j, Lb, az);
+                L += staticLight(h.p, h.ns, h.ng, m, h.albedo, (tc + h.t) * mspread, j, Lb, az);
                 if (maxc(Lb) > 0.0f) { bw[nb] = Lb * (T * invS); baz[nb] = az; ++nb; }
             }
             L = L * T + fogAmbientL(r) * (1.0f - T);
@@ -544,7 +654,7 @@ extern "C" __global__ void __raygen__bakeMirror() {
         // the fog above the water along r, to the distance each frame decodes
         const unsigned short code = encodeDepth(t);
         V.mdepth[size_t(i) * S + j] = code;
-        moon += fogRayBake(P, r, fminf(decodeDepth(code), 3.0e4f), j, S, K, M, V.mvis + size_t(i) * NW, word, leak);
+        moon += fogRayBake(P, r, fminf(decodeDepth(code), 3.0e4f), j, S, K, M, V.mvis + size_t(i) * NW, word, leak, x, y, mpix, tc * mpix);
         const float cd = sqr(params.sub[j].x - 0.5f) + sqr(params.sub[j].y - 0.5f);
         if (cd < bestC) { bestC = cd; dist = t; }
     }
@@ -570,10 +680,11 @@ extern "C" __global__ void __raygen__bakeVolume() {
     const unsigned int S = params.S, K = params.nv / S, M = params.nm / S, NW = params.nv >> 5;
     float leak = 0.0f, moon = 0.0f;
     unsigned int word = 0u;
+    const float pixA = 2.0f * cam.tanHalfY / float(params.height);
     for (unsigned int j = 0; j < S; ++j) {
         const float3 d = subRay(cam, x, y, j);
         const float tEnd = fminf(decodeDepth(V.depth[size_t(i) * S + j]), 3.0e4f);
-        moon += fogRayBake(cam.pos, d, tEnd, j, S, K, M, V.vis + size_t(i) * NW, word, leak);
+        moon += fogRayBake(cam.pos, d, tEnd, j, S, K, M, V.vis + size_t(i) * NW, word, leak, x, y, pixA);
     }
     V.leak[i] = leak * params.volBeamScale / float(params.nv);
     V.stat[i].w = moon / float(S);

@@ -18,6 +18,10 @@ struct FMeshCPU {
     std::vector<float3> pos, nrm;
     std::vector<uint3> idx;
     std::vector<unsigned char> mat;
+    std::vector<float2> uv;     // per vertex (a modelled tree), or empty
+    bool cutout = false;        // needle cards cut by their alpha maps (the any-hit runs on it)
+    bool stand = false;         // a tree with a high crown and a bare trunk (the map draws its crown smaller)
+    float crown = 0.25f;        // a tree's crown radius over its height (the map)
 
     void tri(float3 a, float3 b, float3 c, int m);                      // flat-shaded triangle
     void quad(float3 a, float3 b, float3 c, float3 d, int m);
@@ -43,13 +47,15 @@ struct FenerScene {
     std::vector<FenerView> views;          // 0 = A "Pencere", 1 = B "Yucelik"
     float3 lampPos;
     float3 winCorner, winU, winV, winN;
-    std::vector<float3> journey;           // A -> B through the forest, 1 m steps, y = ground
+    std::vector<float3> journey;           // the trail through the forest behind both shots (1 m steps, y = ground)
     float3 cabin;                          // centre of the cabin's floor (8 x 5.2 m, walls along x and z)
     size_t triangles() const;
 };
 
-FenerScene buildFenerScene(const Config& cfg);
-float fenerGround(float x, float z);    // the camera island's ground height (the journey walks on it)
+class OrmanAssets;
+// trees: the modelled conifers (assets/fener/cc0, loaded by FenerApp), or null: the procedural spruces
+FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees = nullptr);
+float fenerGround(float x, float z);    // the camera island's ground height
 float fenerTerrain(float x, float z);   // both islands' ground (the player walks on it); below 0 is the sea
 // A top-down map of the world (same height functions and instances as the renderer): PNG.
 bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path);

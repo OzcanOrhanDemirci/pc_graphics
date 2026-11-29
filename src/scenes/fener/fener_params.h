@@ -27,6 +27,14 @@ struct FMaterial {
     int kind;
     float3 emission;     // linear RGB radiance added on top (window, lantern glow)
     float wrap;          // 0 Lambert, 1 fully wrapped (needles: light leaks through thin foliage)
+    // a modelled tree's material (REVIZYON §9.3): the albedo's texture lends only its luminance pattern (albedo *
+    // lum(texel) * lumK, lumK = 1 / its mean over the opaque texels: the hue stays the scene's); the alpha map cuts it
+    unsigned long long albedoTex;   // cudaTextureObject_t, 0 none
+    unsigned long long alphaTex;    // one channel, a coverage chain (orman_assets.cpp); 0 opaque
+    float alphaCutoff;
+    float texelArea;     // texels of the albedo's (or the alpha's) level 0: the ray cone's level of detail
+    float lumK;
+    float pad;
 };
 
 struct FMesh {           // one bottom-level geometry (an island, a tree variant, the lighthouse ...)
@@ -34,12 +42,14 @@ struct FMesh {           // one bottom-level geometry (an island, a tree variant
     const float3* nrm;   // per vertex
     const uint3* idx;
     const unsigned char* mat;   // material per triangle
+    const float2* uv;    // per vertex, or null (no textured material on it)
 };
 
 struct FInstance {       // object-to-world 3x4 (rows) and the mesh it places
     float4 r0, r1, r2;
     int mesh;
-    int pad[3];
+    float scale;         // uniform: the ray cone into the mesh's space
+    int pad[2];
 };
 
 struct FCamera {
@@ -92,6 +102,9 @@ struct FenerParams {
     unsigned int nvm, nmm;               // the same for the mirror image (per mirror pixel: beams, moon)
     unsigned int nsky, nwin;             // per sub-sample: fog-sky rays, window points (bake)
     unsigned int bakeY0;                 // first row of this bake launch
+    float covBias;                       // a needle card's coverage read this many levels above a sub-sample's own
+                                         // (the pixel's reach: 0.5 log2 S + 0.6)
+    float lampConeR;                     // art: the lamp's radius as a shadow ray's cone sees it (m; the lens)
     float2 sub[FENER_MAX_S];
     FBakeView v;                         // the shot being drawn (or baked)
 

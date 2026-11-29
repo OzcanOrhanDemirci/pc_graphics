@@ -830,9 +830,10 @@ Nothing is installed and the graphics driver is not touched: CUDA comes as NVIDI
 cmd /c build.bat                 :: configures once, then builds build\pc_graphics.exe (the one program)
 ```
 
-Six scenes read open data that is fetched rather than committed; run the script once before opening the scene:
+Seven scenes read open data that is fetched rather than committed; run the script once before opening the scene:
 
 ```bat
+python assets/fener/fetch.py     :: 2 · Lighthouse: the conifers (PlantCatalog via Sketchfab, CC BY 4.0; needs SKETCHFAB_TOKEN, without them the scene draws its own procedural spruces)
 python assets/deprem/fetch.py    :: 3 · Collapse: earthquake records (ESM; the Bayrakli record by hand from AFAD TADAS, the script says how)
 python assets/koy/fetch.py       :: 5 · The Island: CC0 scans (Poly Haven, ambientCG)
 python tools/olcek_veri.py       :: 7 · Scale: maps, stars, galaxies, the cosmic web (sources: assets/olcek/KAYNAKLAR.md)
@@ -942,6 +943,12 @@ Mountain), that data keeps its own licence and credit, listed below and in [NOTI
 
 - **Scans** (textures and models of scenes 5, 11, 12 and 13): Poly Haven and ambientCG, CC0, fetched by the scripts
   above, not committed.
+- **Scene 2's conifers:** "Realistic HD Norway spruce (10/43)" (https://sketchfab.com/3d-models/dcc2eae5908d44e39eecc1e90bc54f0c), "Realistic HD Norway
+  spruce (25/43)" (https://sketchfab.com/3d-models/45c8ac84a2b646128b421fa0356627de) and "Realistic HD Engelmann spruce (20/43)"
+  (https://sketchfab.com/3d-models/70aae5c721d34f0287e5317b7e4775b2) by PlantCatalog (https://sketchfab.com/PlantCatalog), CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), fetched by `assets/fener/fetch.py`, not committed. Changes: read
+  from their glTF, their colour replaced by the scene's (only the textures' luminance and alpha are used), placed and
+  scaled in the scene.
 - **Scene 5's amphora profiles**, written into the code: ArchAIDE consortium (2019), vector profiles of the University
   of Southampton's drawings (P. Copeland, *Roman Amphorae: a digital resource*, 2014), CC BY 4.0,
   https://doi.org/10.5284/1050896.

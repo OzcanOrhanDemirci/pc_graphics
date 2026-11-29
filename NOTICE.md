@@ -18,6 +18,7 @@ scenes read them. What is committed is marked so.
 | Scene | Script | Sources | Licence |
 | --- | --- | --- | --- |
 | 3 · Collapse | `assets/deprem/fetch.py` | Earthquake acceleration records: ESM, the Engineering Strong-Motion database (Mascandola et al., doi 10.13127/esm.3), four records fetched from its web service; AFAD TADAS, Disaster and Emergency Management Presidency of Türkiye, the 2020 Bayraklı record, downloaded by hand after TADAS's guest login (the script says how); original network TK (doi 10.7914/SN/TK) | not stated for redistribution, so they are fetched from the source; cite as given |
+| 2 · Lighthouse | `assets/fener/fetch.py` | PlantCatalog via Sketchfab: three conifers (`docs/fener/VARLIK.md`, `assets/fener/manifest.json`) | CC BY 4.0 |
 | 5 · The Island | `assets/koy/fetch.py` | Poly Haven, ambientCG (`assets/koy/LICENSES.md`) | CC0 |
 | 7 · Scale | `tools/olcek_veri.py` | Copernicus Sentinel-2; NASA Blue Marble, GIBS (MODIS, VIIRS), LRO; JPL DE440; Minor Planet Center; HYG v4.1; 2MASS Redshift Survey; Gaia DR3; ESO/S. Brunier (`assets/olcek/KAYNAKLAR.md`) | public domain, free with credit, HYG CC BY-SA 4.0, ESO CC BY 4.0 |
 | 11 · Rainforest | `assets/orman/fetch.py` | Poly Haven, ambientCG (`docs/orman/VARLIK.md`, `assets/orman/manifest.json`) | CC0 |

@@ -124,6 +124,21 @@ int OrmanAssets::texture(const std::string& path, Kind kind, float cutoff, bool 
     else
         std::memcpy(levels[0].px.data(), data, levels[0].px.size());
     stbi_image_free(data);
+    float3 meanAlb = make_float3(0, 0, 0);
+    if (kind == Albedo && albedoMeans) {   // the mean linear colour over the opaque texels (a needle card's own colour, not its holes')
+        float tab[256];
+        for (int i = 0; i < 256; ++i) tab[i] = srgbToLinear(i / 255.0f);
+        double s[2][3] = {{0, 0, 0}, {0, 0, 0}};
+        size_t n[2] = {0, 0};
+        for (size_t i = 0; i < size_t(w) * h; ++i) {
+            const unsigned char* q = &levels[0].px[i * 4];
+            const int o = q[3] >= 128 ? 1 : 0;
+            for (int c = 0; c < 3; ++c) s[o][c] += tab[q[c]];
+            ++n[o];
+        }
+        const int o = n[1] ? 1 : 0;
+        if (n[o]) meanAlb = make_float3(float(s[o][0] / n[o]), float(s[o][1] / n[o]), float(s[o][2] / n[o]));
+    }
     if (kind == SpecGloss) {
         for (size_t i = 0; i < size_t(w) * h; ++i) {
             unsigned char* q = &levels[0].px[i * 4];
@@ -207,6 +222,7 @@ int OrmanAssets::texture(const std::string& path, Kind kind, float cutoff, bool 
         texIndex_[key] = -1;
         return -1;
     }
+    t.mean = meanAlb;
     textures.push_back(t);
     const int idx = int(textures.size()) - 1;
     texIndex_[key] = idx;
@@ -219,7 +235,7 @@ int OrmanAssets::addMaterial(const OMaterial& m, const std::string& name) {
     return int(materials.size()) - 1;
 }
 
-bool OrmanAssets::loadModel(const std::string& id, bool solid, bool whole) {
+bool OrmanAssets::loadModel(const std::string& id, bool solid, bool whole, int maxInputs) {
     const std::string dir = root + "/" + id;
     const std::string path = findFile(dir, {".gltf"});
     if (path.empty()) {
@@ -262,7 +278,7 @@ bool OrmanAssets::loadModel(const std::string& id, bool solid, bool whole) {
                 m.tint = make_float3(sg.diffuse_factor[0], sg.diffuse_factor[1], sg.diffuse_factor[2]);
                 m.roughness = 1.0f - sg.glossiness_factor;
                 alb = imagePath(sg.diffuse_texture);
-                const std::string spec = imagePath(sg.specular_glossiness_texture);
+                const std::string spec = colourOnly ? std::string() : imagePath(sg.specular_glossiness_texture);
                 if (!spec.empty()) {
                     const int t = texture(spec, SpecGloss);
                     if (t >= 0) m.arm = textures[t].tex;
@@ -275,12 +291,12 @@ bool OrmanAssets::loadModel(const std::string& id, bool solid, bool whole) {
                     m.texelArea = float(textures[t].w) * float(textures[t].h);
                 }
             }
-            const std::string nor = imagePath(gm->normal_texture);
+            const std::string nor = colourOnly ? std::string() : imagePath(gm->normal_texture);
             if (!nor.empty()) {
                 const int t = texture(nor, Normal);
                 if (t >= 0) m.normal = textures[t].tex;
             }
-            const std::string arm = imagePath(pbr.metallic_roughness_texture);
+            const std::string arm = colourOnly ? std::string() : imagePath(pbr.metallic_roughness_texture);
             if (!arm.empty()) {
                 const int t = texture(arm, Linear);
                 if (t >= 0) m.arm = textures[t].tex;
@@ -364,7 +380,7 @@ bool OrmanAssets::loadModel(const std::string& id, bool solid, bool whole) {
         for (cgltf_size pi = 0; pi < node->mesh->primitives_count; ++pi) {
             const cgltf_primitive& pr = node->mesh->primitives[pi];
             if (pr.type != cgltf_primitive_type_triangles) continue;
-            if (p.geoms.size() >= ORMAN_MAX_INPUTS) break;
+            if (p.geoms.size() >= size_t(maxInputs)) break;
             // a clear film (an eye's cornea: blended, nearly transparent, no texture) is left out: the forest cuts what it
             // blends, and it would cover the eye
             if (const cgltf_material* gm = pr.material)

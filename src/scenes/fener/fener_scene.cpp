@@ -2,12 +2,15 @@
 // Numbers come from the F0 value study (docs/fener/DURUM.md): camera A 470 m from the lighthouse, B 900 m.
 #include "scenes/fener/fener_scene.h"
 #include "core/image_io.h"
+#include "scenes/orman/orman_assets.h"
 #include "stb_easy_font.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <random>
 #include <sstream>
 
@@ -390,7 +393,73 @@ size_t FenerScene::triangles() const {
     return n;
 }
 
-FenerScene buildFenerScene(const Config& cfg) {
+// A modelled conifer (a prototype of OrmanAssets, loaded whole) as one of Fener's meshes: its parts merged into one
+// build input, unit height with the trunk's foot at the origin (place() scales it by the height in metres, as the
+// procedural spruces), its materials appended to the scene's. The model lends the form and the edge, never the colour
+// (REVIZYON §9.0, Özcan: "o karanlık silüet hissini vermeli. Yemyeşil canlı falan olursa atmosfere uymaz."): a needle
+// card's albedo is the scene's mat.needle times its texture's luminance over that texture's mean, the bark's mat.bark.
+static int fenerTreeMesh(const OrmanAssets& A, int proto, const Config& cfg, FenerScene& s) {
+    const OProtoCPU& p = A.protos[proto];
+    const float y0 = p.bmin.y, H = p.bmax.y - p.bmin.y;
+    if (H <= 0.0f) return -1;
+    double fx = 0.0, fz = 0.0;
+    size_t fn = 0;
+    for (const auto& g : p.geoms)
+        for (const float3& v : g.pos)
+            if (v.y < y0 + 0.3f) { fx += v.x; fz += v.z; ++fn; }
+    const float cx = fn ? float(fx / fn) : 0.5f * (p.bmin.x + p.bmax.x), cz = fn ? float(fz / fn) : 0.5f * (p.bmin.z + p.bmax.z);
+    const float k = 1.0f / H;
+    const float3 needle = cfg.v3("mat.needle", make_float3(0.030f, 0.040f, 0.036f)) * cfg.f("trees.k", 1.0f);
+    const float3 bark = cfg.v3("mat.bark", make_float3(0.030f, 0.028f, 0.026f)) * cfg.f("trees.k", 1.0f);
+    const float wrap = cfg.f("mat.needle_wrap", 0.45f);
+    FMeshCPU m;
+    m.name = "spruce_" + p.asset;
+    m.cutout = true;
+    m.crown = 0.5f * std::max(p.bmax.x - p.bmin.x, p.bmax.z - p.bmin.z) * k;
+    std::map<int, int> mats;   // the asset's material -> the scene's
+    for (const auto& g : p.geoms) {
+        auto it = mats.find(g.material);
+        if (it == mats.end()) {
+            const OMaterial& om = A.materials[g.material];
+            const bool card = (om.flags & OMAT_ALPHA) && om.alpha;
+            FMaterial f{};
+            f.albedo = card ? needle : bark;
+            f.kind = FK_DIFFUSE;
+            f.wrap = card ? wrap : 0.0f;
+            f.alphaTex = card ? om.alpha : 0ull;
+            f.alphaCutoff = om.alphaCutoff;
+            f.texelArea = om.texelArea > 0.0f ? om.texelArea : 1024.0f * 1024.0f;
+            for (const OTexture& t : A.textures)
+                if (om.albedo && t.tex == om.albedo) {
+                    const float ml = 0.2126f * t.mean.x + 0.7152f * t.mean.y + 0.0722f * t.mean.z;
+                    if (ml > 1e-4f) {
+                        f.albedoTex = om.albedo;
+                        f.lumK = 1.0f / ml;
+                    }
+                }
+            if (s.materials.size() >= 255) {
+                std::fprintf(stderr, "fener: too many materials for %s\n", m.name.c_str());
+                return -1;
+            }
+            it = mats.emplace(g.material, int(s.materials.size())).first;
+            s.materials.push_back(f);
+        }
+        const unsigned int base = unsigned(m.pos.size());
+        for (size_t v = 0; v < g.pos.size(); ++v) {
+            m.pos.push_back(make_float3((g.pos[v].x - cx) * k, (g.pos[v].y - y0) * k, (g.pos[v].z - cz) * k));
+            m.nrm.push_back(g.nrm.size() == g.pos.size() ? g.nrm[v] : make_float3(0, 1, 0));
+            m.uv.push_back(g.uv.size() == g.pos.size() ? g.uv[v] * g.uvScale : make_float2(0, 0));
+        }
+        for (const uint3& t : g.idx) {
+            m.idx.push_back(make_uint3(t.x + base, t.y + base, t.z + base));
+            m.mat.push_back((unsigned char)it->second);
+        }
+    }
+    s.meshes.push_back(std::move(m));
+    return int(s.meshes.size()) - 1;
+}
+
+FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     FenerScene s;
     // ---- materials (linear albedo; Inside keeps everything dark and muted)
     s.materials.resize(FM_COUNT);
@@ -490,6 +559,33 @@ FenerScene buildFenerScene(const Config& cfg) {
     const int mSpruce = int(s.meshes.size());
     for (int k = 0; k < nFull; ++k) s.meshes.push_back(makeSpruce(k, 0.05f));
     for (int k = 0; k < nStand; ++k) s.meshes.push_back(makeSpruce(nFull + k, 0.34f + 0.05f * k));
+    for (int k = 0; k < nFull + nStand; ++k) {
+        s.meshes[mSpruce + k].stand = k >= nFull;
+        s.meshes[mSpruce + k].crown = k >= nFull ? 0.12f : 0.2f;
+    }
+    // the modelled conifers (REVIZYON §9): one mesh per model loaded
+    std::map<std::string, int> treeMesh;
+    if (trees)
+        for (size_t k = 0; k < trees->protos.size(); ++k) {
+            const int mi = fenerTreeMesh(*trees, int(k), cfg, s);
+            if (mi >= 0) treeMesh[trees->protos[k].asset] = mi;
+        }
+    // the mesh each forest variant places: the model trees.var names for it (3 full, then 4 stand), else the procedural
+    // spruce of that variant. Only the meshes change: every draw of the rng stream stays where it was, so the forest
+    // stands where it stood (the island's skyline, the edges of both frames)
+    int varMesh[16];
+    {
+        auto it = cfg.values.find("trees.var");
+        std::istringstream ss(it != cfg.values.end() ? it->second : std::string());
+        for (int k = 0; k < nFull + nStand; ++k) {
+            varMesh[k] = mSpruce + k;
+            std::string id;
+            if (ss >> id) {
+                auto mt = treeMesh.find(id);
+                if (mt != treeMesh.end()) varMesh[k] = mt->second;
+            }
+        }
+    }
 
     // ---- instances
     auto place = [&](int mesh, float3 t, float scale, float yaw, unsigned int mask = 1u) {
@@ -529,7 +625,7 @@ FenerScene buildFenerScene(const Config& cfg) {
             if (r < 40.0f) h = std::min(h, 10.0f + (r - 17.0f) * 0.55f);   // the tower rises above its own clearing
             const bool edge = open10(px, pz, lhH) || r < 30.0f || distToPolyline(px, pz, path) < 9.0f;
             const int var = edge ? int(U(rng) * nFull) % nFull : nFull + int(U(rng) * nStand) % nStand;
-            place(mSpruce + var, make_float3(px, g - 0.4f, pz), h, U(rng) * 2 * PI);
+            place(varMesh[var], make_float3(px, g - 0.4f, pz), h, U(rng) * 2 * PI);
         }
     // back islands: smaller trees (they read as a serrated line)
     for (float x = -1600; x < 1500; x += 9.0f)
@@ -539,10 +635,12 @@ FenerScene buildFenerScene(const Config& cfg) {
             const float m = std::max(a, b);
             const float g = -10.0f + 72.0f * m * (0.8f + 0.4f * fbm2(x / 80.0f, z / 80.0f, 51));
             if (g < 2.0f || U(rng) > 0.75f) continue;
-            place(mSpruce + int(U(rng) * nFull) % nFull, make_float3(x + (U(rng) - 0.5f) * 6, g - 0.5f, z + (U(rng) - 0.5f) * 6), 14.0f + 10.0f * U(rng),
+            place(varMesh[int(U(rng) * nFull) % nFull], make_float3(x + (U(rng) - 0.5f) * 6, g - 0.5f, z + (U(rng) - 0.5f) * 6), 14.0f + 10.0f * U(rng),
                   U(rng) * 2 * PI);
         }
-    // ---- the journey from A to B through the camera island's forest (Catmull-Rom through journey.points)
+    // ---- the trail through the camera island's forest, behind both shots (Catmull-Rom through journey.points: the walk
+    // from A to B once ran on it). Its clearing stays: the forest's loop draws its numbers west to east, so without it
+    // every tree east of A would stand elsewhere, the edges of shot B among them
     {
         std::vector<float> pts;
         auto it = cfg.values.find("journey.points");
@@ -590,22 +688,36 @@ FenerScene buildFenerScene(const Config& cfg) {
             const bool edge = open10(px, pz, cameraIslandH) || inViewA(px + 8, pz) || inViewA(px - 8, pz) || inViewB(px + 8 * bR.x, pz + 8 * bR.z) ||
                               inViewB(px - 8 * bR.x, pz - 8 * bR.z);
             const int var = edge && dTrail > 10.0f ? int(U(rng) * nFull) % nFull : nFull + int(U(rng) * nStand) % nStand;
-            place(mSpruce + var, make_float3(px, g - 0.4f, pz), 18.0f + 14.0f * U(rng), U(rng) * 2 * PI);
+            place(varMesh[var], make_float3(px, g - 0.4f, pz), 18.0f + 14.0f * U(rng), U(rng) * 2 * PI);
         }
-    // the framing spruces of the value study, placed in each view's own frame (right, forward)
+    // the framing spruces of the value study, placed in each view's own frame (right, forward). A modelled one comes
+    // from the config, "trees.A1 = <model> <right m> <forward m> <height m> <yaw deg>", and stands at the waterline
+    // (the spots lie in the cove: sunk to its floor a tree would show its upper, narrower tiers in the frame)
     {
-        const float3 fr[3] = {{-9.5f, 0, 11.0f}, {12.0f, 0, 12.5f}, {-14.0f, 0, 19.0f}};
-        const float hh[3] = {30.0f, 28.0f, 26.0f};
-        for (int k = 0; k < 3; ++k) {
-            const float px = A.x + fr[k].x, pz = A.z + fr[k].z;
-            place(mSpruce + k % nFull, make_float3(px, cameraIslandH(px, pz) - 0.4f, pz), hh[k], U(rng) * 2 * PI);
-        }
-        const float2 frB[2] = {{-11.5f, 9.5f}, {-16.5f, 17.0f}};
-        const float hB[2] = {30.0f, 26.0f};
-        for (int k = 0; k < 2; ++k) {
-            const float px = Bp.x + bR.x * frB[k].x + bF.x * frB[k].y, pz = Bp.z + bR.z * frB[k].x + bF.z * frB[k].y;
-            place(mSpruce + (k + 1) % nFull, make_float3(px, cameraIslandH(px, pz) - 0.4f, pz), hB[k], U(rng) * 2 * PI);
-        }
+        auto framing = [&](const char* key, float3 o, float3 R, float3 F, float r0, float f0, float h0, int proc) {
+            const float yaw0 = U(rng) * 2 * PI;   // drawn either way: every draw after it stays where it was
+            auto it = cfg.values.find(key);
+            if (it != cfg.values.end()) {
+                std::istringstream ss(it->second);
+                std::string id;
+                float r = 0, f = 0, h = 0, yaw = 0;
+                auto mt = treeMesh.end();
+                if (ss >> id >> r >> f >> h >> yaw) mt = treeMesh.find(id);
+                if (mt != treeMesh.end()) {
+                    const float px = o.x + R.x * r + F.x * f, pz = o.z + R.z * r + F.z * f;
+                    place(mt->second, make_float3(px, std::max(cameraIslandH(px, pz), 0.0f) - 0.4f, pz), h, yaw * PI / 180.0f);
+                    return;
+                }
+            }
+            const float px = o.x + R.x * r0 + F.x * f0, pz = o.z + R.z * r0 + F.z * f0;
+            place(proc, make_float3(px, cameraIslandH(px, pz) - 0.4f, pz), h0, yaw0);
+        };
+        const float3 aR = make_float3(1, 0, 0), aF = make_float3(0, 0, 1);
+        framing("trees.A1", A, aR, aF, -9.5f, 11.0f, 30.0f, mSpruce + 0);
+        framing("trees.A2", A, aR, aF, 12.0f, 12.5f, 28.0f, mSpruce + 1);
+        framing("trees.A3", A, aR, aF, -14.0f, 19.0f, 26.0f, mSpruce + 2);
+        framing("trees.B1", Bp, bR, bF, -11.5f, 9.5f, 30.0f, mSpruce + 1);
+        framing("trees.B2", Bp, bR, bF, -16.5f, 17.0f, 26.0f, mSpruce + 2);
     }
 
     // ---- views
@@ -681,12 +793,12 @@ bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path) {
     };
     // trees: crown discs (stand trees darker)
     for (const FInstanceCPU& in : s.instances) {
-        if (s.meshes[in.mesh].name.rfind("spruce", 0) != 0) continue;
+        const FMeshCPU& m = s.meshes[in.mesh];
+        if (m.name.rfind("spruce", 0) != 0) continue;
         const float scale = in.m[5];
-        const bool stand = s.meshes[in.mesh].name >= "spruce3";
-        disc(in.m[3], in.m[11], scale * (stand ? 0.12f : 0.2f), stand ? make_float3(0.08f, 0.12f, 0.09f) : make_float3(0.12f, 0.18f, 0.12f), 0.85f);
+        disc(in.m[3], in.m[11], scale * m.crown, m.stand ? make_float3(0.08f, 0.12f, 0.09f) : make_float3(0.12f, 0.18f, 0.12f), 0.85f);
     }
-    // the journey, A and B with their view wedges, the lighthouse and the cabin
+    // the trail, A and B with their view wedges, the lighthouse and the cabin
     for (size_t k = 0; k < s.journey.size(); k += 2) disc(s.journey[k].x, s.journey[k].z, 1.6f, make_float3(1.0f, 1.0f, 1.0f), 1.0f);
     for (size_t v = 0; v < s.views.size(); ++v) {
         const FenerView& vw = s.views[v];
@@ -716,7 +828,7 @@ bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path) {
     label(15.0f, 25.0f, "FENER", 3.0f);
     label(cabin.x + 12.0f, cabin.z, "KULUBE", 2.5f);
     for (const FenerView& vw : s.views) label(vw.pos.x + 14.0f, vw.pos.z - 10.0f, vw.name.c_str(), 5.0f);
-    label(x0 + 20.0f, z1 - 20.0f, "KUZEY YUKARI   1 px = 1.5 m   beyaz: A -> B yolculugu   koyu daireler: govdeli (ic) agaclar", 2.0f);
+    label(x0 + 20.0f, z1 - 20.0f, "KUZEY YUKARI   1 px = 1.5 m   beyaz: ormandaki patika   koyu daireler: govdeli (ic) agaclar", 2.0f);
     std::vector<unsigned char> rgba(size_t(W) * H * 4);
     for (size_t i = 0; i < img.size(); ++i) {
         const float3 c = img[i];

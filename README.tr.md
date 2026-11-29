@@ -809,9 +809,10 @@ Hiçbir şey kurulmaz ve ekran kartı sürücüsüne dokunulmaz: CUDA, NVIDIA'n�
 cmd /c build.bat                 :: bir kez yapılandırır, sonra build\pc_graphics.exe'yi (tek program) derler
 ```
 
-Altı sahne, depoya işlenmeyip indirilen açık veriler okur; sahneyi açmadan önce betiğini bir kez çalıştır:
+Yedi sahne, depoya işlenmeyip indirilen açık veriler okur; sahneyi açmadan önce betiğini bir kez çalıştır:
 
 ```bat
+python assets/fener/fetch.py     :: 2 · Fener: köknarlar (PlantCatalog, Sketchfab'den, CC BY 4.0; SKETCHFAB_TOKEN ister, onlar yoksa sahne kendi yordamsal ladinlerini çizer)
 python assets/deprem/fetch.py    :: 3 · Yıkım: deprem kayıtları (ESM; Bayraklı kaydı AFAD TADAS'tan elle, betik nasıl yapılacağını yazar)
 python assets/koy/fetch.py       :: 5 · Ada: CC0 taramalar (Poly Haven, ambientCG)
 python tools/olcek_veri.py       :: 7 · Ölçek: haritalar, yıldızlar, galaksiler, kozmik ağ (kaynaklar: assets/olcek/KAYNAKLAR.md)
@@ -903,6 +904,12 @@ lisansını ve atfını korur; aşağıda ve [NOTICE.md](NOTICE.md)'de listeli.
 
 - **Taramalar** (sahne 5, 11, 12 ve 13'ün dokuları ve modelleri): Poly Haven ve ambientCG, CC0; yukarıdaki betikler
   indirir, depoya işlenmez.
+- **Sahne 2'nin köknarları:** PlantCatalog'un (https://sketchfab.com/PlantCatalog) "Realistic HD Norway spruce
+  (10/43)" (https://sketchfab.com/3d-models/dcc2eae5908d44e39eecc1e90bc54f0c), "Realistic HD Norway spruce (25/43)"
+  (https://sketchfab.com/3d-models/45c8ac84a2b646128b421fa0356627de) ve "Realistic HD Engelmann spruce (20/43)"
+  (https://sketchfab.com/3d-models/70aae5c721d34f0287e5317b7e4775b2) modelleri, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/);
+  `assets/fener/fetch.py` indirir, depoya işlenmez. Değişiklikler: glTF'lerinden okundu, renkleri sahnenin rengiyle
+  değiştirildi (dokulardan yalnız parlaklık ve alfa kullanılır), sahneye yerleştirilip ölçeklendi.
 - **Sahne 5'in amfora profilleri**, koda yazıldı: ArchAIDE konsorsiyumu (2019), Southampton Üniversitesi çizimlerinin
   vektör profilleri (P. Copeland, *Roman Amphorae: a digital resource*, 2014), CC BY 4.0,
   https://doi.org/10.5284/1050896.

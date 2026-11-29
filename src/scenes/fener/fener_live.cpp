@@ -192,6 +192,8 @@ public:
 
     void unload() override {
         f_.renderer.shutdown();
+        f_.trees.release();
+        f_.treesRead = false;
         if (pinned_) cudaFreeHost(pinned_);
         pinned_ = nullptr;
     }

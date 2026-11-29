@@ -54,6 +54,7 @@ public:
     std::string deviceName() const { return deviceName_; }
     size_t bakedBytes() const { return viewBytes_[0] + viewBytes_[1]; }
     size_t frameBytes() const { return frameBytes_ + seaBytes_; }
+    size_t gasBytes() const { return gasBytes_; }     // the meshes' acceleration structures (the trees' compacted)
 
 private:
     void launch(CUdeviceptr raygen, unsigned int w, unsigned int h, float* ms);
@@ -82,6 +83,7 @@ private:
     size_t frameBytes_ = 0, seaBytes_ = 0;
     float mirrorMargin_ = 0.35f;
     std::vector<void*> sceneBuffers_;
+    size_t gasBytes_ = 0;
     FenerSea sea_;
     FenerMirrorPyramid mirrorPyr_;
     static const int kWideLevels = 7, kNarrowLevels = 4;

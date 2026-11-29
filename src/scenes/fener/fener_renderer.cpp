@@ -133,7 +133,7 @@ bool FenerRenderer::compileDevice(std::string& log) {
     OptixPipelineCompileOptions pco{};
     pco.usesMotionBlur = 0;
     pco.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
-    pco.numPayloadValues = 2;
+    pco.numPayloadValues = 4;   // a ray's cone (width, spread), its role, a shadow ray's light let through
     pco.numAttributeValues = 2;
     pco.exceptionFlags = OPTIX_EXCEPTION_FLAG_NONE;
     pco.pipelineLaunchParamsVariableName = "params";
@@ -157,7 +157,9 @@ bool FenerRenderer::compileDevice(std::string& log) {
         d[i].raygen.entryFunctionName = rgNames[i];
     }
     d[RG + 0].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;        // traversal only: no programs
-    d[RG + 1].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;    // built-in triangles, no programs
+    d[RG + 1].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;    // built-in triangles; the needle cards' alpha test
+    d[RG + 1].hitgroup.moduleAH = module;
+    d[RG + 1].hitgroup.entryFunctionNameAH = "__anyhit__alpha";
     std::vector<OptixProgramGroup> groups(d.size());
     OptixProgramGroupOptions go{};
     olen = sizeof(olog);
@@ -214,19 +216,44 @@ template <class T> static T* upload(const std::vector<T>& v, std::vector<void*>&
     return p;
 }
 
-static void* buildAS(OptixDeviceContext ctx, const OptixBuildInput& bi, OptixTraversableHandle& handle) {
+// compact: built, then copied into the size it needs (a modelled tree's GAS, shared by thousands of copies)
+static void* buildAS(OptixDeviceContext ctx, const OptixBuildInput& bi, OptixTraversableHandle& handle, bool compact = false,
+                     size_t* bytes = nullptr) {
     OptixAccelBuildOptions ao{};
-    ao.buildFlags = OPTIX_BUILD_FLAG_PREFER_FAST_TRACE;
+    ao.buildFlags = OPTIX_BUILD_FLAG_PREFER_FAST_TRACE | (compact ? OPTIX_BUILD_FLAG_ALLOW_COMPACTION : 0u);
     ao.operation = OPTIX_BUILD_OPERATION_BUILD;
     OptixAccelBufferSizes sizes{};
     OPTIX_CHECK(optixAccelComputeMemoryUsage(ctx, &ao, &bi, 1, &sizes));
     void *temp = nullptr, *out = nullptr;
+    size_t* compSize = nullptr;
     CUDA_CHECK(cudaMalloc(&temp, sizes.tempSizeInBytes));
     CUDA_CHECK(cudaMalloc(&out, sizes.outputSizeInBytes));
+    OptixAccelEmitDesc emit{};
+    if (compact) {
+        CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&compSize), sizeof(size_t)));
+        emit.type = OPTIX_PROPERTY_TYPE_COMPACTED_SIZE;
+        emit.result = CUdeviceptr(compSize);
+    }
     OPTIX_CHECK(optixAccelBuild(ctx, nullptr, &ao, &bi, 1, CUdeviceptr(temp), sizes.tempSizeInBytes, CUdeviceptr(out), sizes.outputSizeInBytes,
-                                &handle, nullptr, 0));
+                                &handle, compact ? &emit : nullptr, compact ? 1u : 0u));
     CUDA_CHECK(cudaDeviceSynchronize());
     cudaFree(temp);
+    size_t used = sizes.outputSizeInBytes;
+    if (compact) {
+        size_t cs = 0;
+        CUDA_CHECK(cudaMemcpy(&cs, compSize, sizeof(size_t), cudaMemcpyDeviceToHost));
+        cudaFree(compSize);
+        if (cs < sizes.outputSizeInBytes) {
+            void* small = nullptr;
+            CUDA_CHECK(cudaMalloc(&small, cs));
+            OPTIX_CHECK(optixAccelCompact(ctx, nullptr, handle, CUdeviceptr(small), cs, &handle));
+            CUDA_CHECK(cudaDeviceSynchronize());
+            cudaFree(out);
+            out = small;
+            used = cs;
+        }
+    }
+    if (bytes) *bytes += used;
     return out;
 }
 
@@ -234,6 +261,7 @@ void FenerRenderer::uploadScene(const FenerScene& s) {
     CUDA_CHECK(cudaDeviceSynchronize());
     for (void* p : sceneBuffers_) cudaFree(p);
     sceneBuffers_.clear();
+    gasBytes_ = 0;
     if (s.meshes.size() > FENER_MAX_MESHES) std::fprintf(stderr, "too many meshes: %zu\n", s.meshes.size());
     std::vector<OptixTraversableHandle> gas(s.meshes.size(), 0);
     for (size_t k = 0; k < s.meshes.size() && k < FENER_MAX_MESHES; ++k) {
@@ -243,6 +271,7 @@ void FenerRenderer::uploadScene(const FenerScene& s) {
         dm.nrm = upload(m.nrm, sceneBuffers_);
         dm.idx = upload(m.idx, sceneBuffers_);
         dm.mat = upload(m.mat, sceneBuffers_);
+        dm.uv = upload(m.uv, sceneBuffers_);
         if (m.idx.empty()) continue;
         OptixBuildInput bi{};
         bi.type = OPTIX_BUILD_INPUT_TYPE_TRIANGLES;
@@ -255,10 +284,11 @@ void FenerRenderer::uploadScene(const FenerScene& s) {
         bi.triangleArray.indexStrideInBytes = sizeof(uint3);
         bi.triangleArray.numIndexTriplets = unsigned(m.idx.size());
         bi.triangleArray.indexBuffer = CUdeviceptr(dm.idx);
-        const unsigned int flags[1] = {OPTIX_GEOMETRY_FLAG_DISABLE_ANYHIT};
+        // a needle card is cut by its alpha map; a shadow ray multiplies what each lets through, once per card
+        const unsigned int flags[1] = {unsigned(m.cutout ? OPTIX_GEOMETRY_FLAG_REQUIRE_SINGLE_ANYHIT_CALL : OPTIX_GEOMETRY_FLAG_DISABLE_ANYHIT)};
         bi.triangleArray.flags = flags;
         bi.triangleArray.numSbtRecords = 1;
-        sceneBuffers_.push_back(buildAS(context_, bi, gas[k]));
+        sceneBuffers_.push_back(buildAS(context_, bi, gas[k], m.cutout, &gasBytes_));
     }
     std::vector<OptixInstance> inst;
     std::vector<FInstance> finst;
@@ -278,6 +308,7 @@ void FenerRenderer::uploadScene(const FenerScene& s) {
         f.r1 = make_float4(in.m[4], in.m[5], in.m[6], in.m[7]);
         f.r2 = make_float4(in.m[8], in.m[9], in.m[10], in.m[11]);
         f.mesh = in.mesh;
+        f.scale = std::sqrt(in.m[0] * in.m[0] + in.m[4] * in.m[4] + in.m[8] * in.m[8]);
         finst.push_back(f);
     }
     OptixInstance* dInst = upload(inst, sceneBuffers_);
@@ -346,6 +377,7 @@ void FenerRenderer::setSampling(const FenerSampling& in) {
     params_.nmm = s.nmm;
     params_.nsky = s.nsky;
     params_.nwin = s.nwin;
+    params_.covBias = 0.5f * std::log2(float(s.S)) + 0.6f;
     sobolNet(s.S, params_.sub);
 }
 
