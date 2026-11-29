@@ -104,8 +104,21 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
 - **W6** Codex audit -> decide -> revise; Özcan's look; memory and lessons.
 
 ## 5 · Log
-- 11-29: brief, reference frames, this plan. Helpers: conifer survey (`docs/fener/VARLIK.md`, `assets/fener/fetch.py`),
-  DEM candidates (`tools/fener_veri.py`, `captures/fener_rev/dem/`).
+- 11-29: brief, reference frames, this plan; walk/player removed, hard cut (`ba03286`).
+- 11-29 conifer survey (`docs/fener/VARLIK.md`, `assets/fener/fetch.py --check`, previews `captures/fener_rev/varlik/`):
+  foreground `norway_spruce_10` (PlantCatalog, CC BY 4.0, 18 m, 311k tris; full tiered crown, drooping branchlets) +
+  `engelmann_spruce_20` (CC BY 4.0; horizontal tiers, most fog between them: closest to INSIDE); nearest 5-10 m
+  `fir_sapling_medium` (Poly Haven CC0); island forest `norway_spruce_25` + `engelmann_spruce_20`. Needle textures are
+  256 px wide (enough for a black silhouette); the loader ignores `KHR_texture_transform` (Poly Haven bark tiling).
+  Credits for the three CC BY models in VARLIK §3. Not yet tested in our light.
+- 11-29 DEM (`tools/fener_veri.py all lofoten`): recommended **Lofoten** (Moskenesøya/Flakstadøya from the north-west;
+  lighthouse at 68.09227 N 12.93724 E, scene +z = bearing 144°): separate sharp peaks straight from the sea, 3-4 ridge
+  layers at 6-16 km, the highest peak under the moon in A. Real peaks 1010 m = 5-9° above the horizon: scale ~2x
+  (`captures/fener_rev/dem/lofoten_{A,B}_x2.png`). Data `assets/fener/dem/lofoten.f32`: float32 LE, 2321 x 1601 at
+  25 m, x = -32000 + 25 i, z = -6000 + 25 j, +x right looking along +z, heights m (sea 0); subtract Earth curvature
+  d^2/(2R)*0.87 (~19 m at 16 km); GLO-30 is smooth at 7 km: add fine noise. Alternatives Lyngen, Senja.
+  Attribution: "Elevation of the distant mountains: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence
+  and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved."
 
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
