@@ -42,3 +42,10 @@ assets/dag/*
 # (sources and credit: NOTICE.md)
 assets/deprem/*
 !assets/deprem/fetch.py
+
+# Fener: open-licence conifers fetched by assets/fener/fetch.py, not committed (sources and credit: docs/fener/VARLIK.md)
+assets/fener/cc0/
+assets/fener/_dl/
+
+# Fener: the distant mountains' elevation, fetched and placed by tools/fener_veri.py, not committed
+assets/fener/dem/
