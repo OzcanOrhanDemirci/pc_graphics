@@ -52,7 +52,6 @@ struct FenerApp {
         s.nv = unsigned(cfg.i(k + "nv", reference ? 1024 : 256));
         s.nm = unsigned(cfg.i(k + "nm", reference ? 4096 : 1024));
         s.nsky = unsigned(cfg.i(k + "nsky", reference ? 48 : 16));
-        s.nwin = unsigned(cfg.i(k + "nwin", reference ? 48 : 16));
         s.nvm = unsigned(cfg.i(k + "nvm", reference ? 512 : 128));
         s.nmm = unsigned(cfg.i(k + "nmm", reference ? 1024 : 256));
         return s;
@@ -78,7 +77,6 @@ struct FenerApp {
         p.lampGlassK = cfg.f("lamp.glass_k", 60.0f);
         p.lampColor = cfg.v3("lamp.color", make_float3(1.0f, 0.97f, 0.92f));
         p.lampClear = cfg.f("lamp.clear_m", 4.7f);
-        p.winRadiance = cfg.v3("window.radiance", make_float3(0.9f, 0.36f, 0.10f));
         p.fogRho0 = cfg.f("fog.rho0", 1.0f / 520.0f);
         p.fogH = cfg.f("fog.height", 55.0f);
         p.fogHaze = cfg.f("fog.haze", 1.0f / 22000.0f);

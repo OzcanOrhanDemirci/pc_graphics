@@ -53,8 +53,8 @@ burada PNG'nin yanına doğrusal bir EXR de yazar. Ayarlar `scenes/altinsaat.cfg
 pozlama, parlama; **F5** ile anında).
 
 ## 02 · Fener — gece sisinde dönen bir fener huzmesi
-Playdead'in *Inside*'ı tarzında bir gece: sisli denizde bir fener döner, huzmeleri sisi yarar, kara köknarlar ve tek
-sıcak pencere onlara karşı kararır. "Pencere" bakışında (A) açılır; öbürü "Yücelik" (B).
+Playdead'in *Inside*'ı tarzında bir gece: sisli denizde bir fener döner, huzmeleri sisi yarar, kara köknarlar onlara
+karşı kararır. "Pencere" bakışında (A) açılır; öbürü "Yücelik" (B).
 
 | Tuş | Ne yapar |
 |---|---|

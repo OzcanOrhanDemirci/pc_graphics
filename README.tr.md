@@ -111,8 +111,8 @@ Sahne iki sanat turundan geçti. İlki *"ışık doğru mu?"* sorusunu yanıtlad
 
 ### 2 · Fener · Ekim 2026
 
-Playdead'in *Inside*'ı tarzında bir gece: dönen huzmeyi taşıyacak kadar yoğun sis, kara köknar silüetleri, tek bir
-sıcak pencereyle neredeyse tek renkli bir palet. Herhangi bir 3B'den önce çizilen üç değer etüdünden seçilmiş iki
+Playdead'in *Inside*'ı tarzında bir gece: dönen huzmeyi taşıyacak kadar yoğun sis, kara köknar silüetleri,
+neredeyse tek renkli bir palet. Herhangi bir 3B'den önce çizilen üç değer etüdünden seçilmiş iki
 sabit bakış: ormanlı bir adadan "Pencere" ve uzak bir burundan "Yücelik". İkisi de sabit kadrajdır: Boşluk ya da B
 ikisi arasında keser.
 

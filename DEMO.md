@@ -57,7 +57,7 @@ difference shows most in the prism. Here **F12** also writes a linear EXR next t
 
 ## 02 · Lighthouse — a lighthouse beam turning in the night fog
 A night in the manner of Playdead's *Inside*: on a foggy sea a lighthouse turns, its beams cut through the fog, and
-black firs and one warm window stand dark against them. It opens at view A, "Window"; the other is B, "Lookout".
+black firs stand dark against them. It opens at view A, "Window"; the other is B, "Lookout".
 
 | Key | What it does |
 |---|---|

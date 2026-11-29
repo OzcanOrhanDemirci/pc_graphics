@@ -3,7 +3,7 @@
 // fixed sub-pixel positions (a (0,2)-net, the same in every pixel and every frame); each frame adds only what moves.
 // No frame-to-frame randomness, no accumulation, no temporal filter: every frame is the same deterministic sum.
 //   __raygen__bakeSurface  per pixel, S sub-samples: the first hit; the light that does not move (moon with shadows,
-//                          the fog-sky light, the lantern's leak, the cabin window), fogged; the beam's light on each
+//                          the fog-sky light, the lantern's leak), fogged; the beam's light on each
 //                          hit as a weight and an azimuth (folded into two pairs); the sub-samples that see the sea.
 //   __raygen__bakeVolume   per pixel: nv fixed equi-angular fog samples spread over the S sub-rays and the lamp's
 //                          visibility of each (one bit); the leak scattered in the fog; the moon's in-scatter.
@@ -278,7 +278,7 @@ extern "C" __global__ void __anyhit__alpha() {
     if (a < m.alphaCutoff) optixIgnoreIntersection();
 }
 
-// Visibility masks: 1 everything that blocks light, 2 camera-only things (the lantern glass, the window pane).
+// Visibility masks: 1 everything that blocks light, 2 camera-only things (the lantern glass, the vane, the railing's posts).
 // role FRAY_SAMPLE(j, S): sub-sample j of S; width0 and spread: the ray's cone.
 static __forceinline__ __device__ Hit trace(float3 o, float3 d, float tmax, unsigned int mask, float width0, float spread, unsigned int role) {
     unsigned int p0 = __float_as_uint(width0), p1 = __float_as_uint(spread), p2 = role, p3 = 0u;
@@ -332,7 +332,7 @@ static __forceinline__ __device__ float bitThreshold(unsigned int s, unsigned in
 // light on a diffuse surface
 // =====================================================================================================
 // What does not move, from fixed samples (set j: each sub-sample its own shift of the same net): the moon with its
-// shadow ray, the lantern's leak, the cabin window (nwin points on the pane), the fog-sky light (nsky cosine rays).
+// shadow ray, the lantern's leak, the fog-sky light (nsky cosine rays).
 // The beam's light goes out as a weight Lb (everything but the azimuth profile) at the lamp azimuth az. albedo: the
 // hit's (Hit.albedo); w0: the footprint of the point (its shadow rays' cones start that wide).
 static __device__ float3 staticLight(float3 p, float3 n, float3 ng, const FMaterial& m, float3 albedo, float w0, unsigned int j, float3& Lb,
@@ -371,24 +371,6 @@ static __device__ float3 staticLight(float3 p, float3 n, float3 ng, const FMater
                 az = lampAz(-w);
             }
         }
-    }
-    // cabin window: a rectangle emitting along winN
-    {
-        const float area = length(cross(params.winU, params.winV));
-        float3 E = make_float3(0.0f, 0.0f, 0.0f);
-        for (unsigned int k = 0; k < params.nwin; ++k) {
-            const float2 u = net2(k, j * 3u + 1u);
-            const float3 q = params.winCorner + params.winU * u.x + params.winV * u.y;
-            const float3 v = q - p;
-            const float r2 = dot(v, v), r = sqrtf(r2);
-            const float3 w = v / r;
-            const float cl = -dot(w, params.winN), c = cosTerm(dot(n, w));
-            if (cl > 0.0f && c > 0.0f) {
-                const float3 Ek = params.winRadiance * (cl * c * area / r2);
-                if (maxc(Ek) > 1e-7f) E += Ek * through(from(w), w, r - 0.05f, w0, (0.5f - w0) / r);
-            }
-        }
-        L += E / float(params.nwin);
     }
     L = L * albedo * INV_PIf;
     Lb = Lb * albedo * INV_PIf;
@@ -456,8 +438,7 @@ extern "C" __global__ void __raygen__bakeSurface() {
     const unsigned int S = params.S;
     const float invS = 1.0f / float(S);
     float3 stat = make_float3(0.0f, 0.0f, 0.0f);
-    unsigned long long seaMask = 0ull, visMoon = 0ull, visLamp = 0ull, visWin = 0ull;
-    const float3 wc = params.winCorner + (params.winU + params.winV) * 0.5f;
+    unsigned long long seaMask = 0ull, visMoon = 0ull, visLamp = 0ull;
     float3 bw[FENER_MAX_S];
     float baz[FENER_MAX_S];
     int nb = 0;
@@ -498,12 +479,11 @@ extern "C" __global__ void __raygen__bakeSurface() {
             const float w0 = tSea * spread, th = bitThreshold(j, x, y, 14u);
             const float sm = sqrtf(fmaxf(0.0f, 1.0f - params.moonCosMax * params.moonCosMax)) / params.moonCosMax;
             if (through(P, params.moonDir, 1e5f, w0, sm) > th) visMoon |= 1ull << j;
-            const float3 vl = params.lampPos - P, vw = wc - P;
-            const float rl = length(vl), rw = length(vw);
+            const float3 vl = params.lampPos - P;
+            const float rl = length(vl);
             // the streak reflects the whole glazing (2.4 m in radius): stop outside the gallery (lampClear), whose
             // mullions and rail hide only slivers of it (one mullion faces shot A and hid the lamp from all the water)
             if (through(P, vl / rl, rl - params.lampClear, w0, (2.4f - w0) / rl) > th) visLamp |= 1ull << j;
-            if (through(P, vw / rw, rw - 0.05f, w0, (0.5f - w0) / rw) > th) visWin |= 1ull << j;
         } else {
             stat += skyL(o, d, true) * invS;
             depth = 1e30f;
@@ -518,9 +498,8 @@ extern "C" __global__ void __raygen__bakeSurface() {
     V.lamp[2 * size_t(i)] = p0;
     V.lamp[2 * size_t(i) + 1] = p1;
     V.sea[i] = seaMask;
-    V.seaVis[3 * size_t(i)] = visMoon;
-    V.seaVis[3 * size_t(i) + 1] = visLamp;
-    V.seaVis[3 * size_t(i) + 2] = visWin;
+    V.seaVis[2 * size_t(i)] = visMoon;
+    V.seaVis[2 * size_t(i) + 1] = visLamp;
     V.gdepth[i] = g0;
 }
 
@@ -867,9 +846,7 @@ extern "C" __global__ void __raygen__sea() {
     // a sub-sample's share of the pixel (a side of 1 / sqrt(S)): the camera ray's change across it
     const float fs = rsqrtf(float(S));
     const float3 dDx = cam.right * (2.0f * cam.tanHalfX / params.width * fs), dDy = cam.up * (-2.0f * cam.tanHalfY / params.height * fs);
-    const unsigned long long visMoon = V.seaVis[3 * size_t(i)], visLamp = V.seaVis[3 * size_t(i) + 1], visWin = V.seaVis[3 * size_t(i) + 2];
-    const float3 wc = params.winCorner + (params.winU + params.winV) * 0.5f;
-    const float winArea = length(cross(params.winU, params.winV));
+    const unsigned long long visMoon = V.seaVis[2 * size_t(i)], visLamp = V.seaVis[2 * size_t(i) + 1];
     const float3 moonE = params.moonDisc * ((1.0f - params.moonCosMax) * 2.0f * M_PIf * params.moonGlintK);
     float3 acc = make_float3(0.0f, 0.0f, 0.0f);
     for (unsigned int j = 0; j < S; ++j) {
@@ -903,7 +880,7 @@ extern "C" __global__ void __raygen__sea() {
         const float2 m2 = mirrorUV(eye, P, seaReflect(d, sl.mx, sl.mz + k * cc), L0);
         const float4 mi = tex2DGrad<float4>(cudaTextureObject_t(params.mirrorTex), m0.x, m0.y, m1 - m0, m2 - m0);
         float3 L = f3(mi) * F + params.waterDeep * (1.0f - F);
-        // the small lights' glints: moon, lamp (its beams sweep the crests), window; each where the bake saw it
+        // the small lights' glints: moon, lamp (its beams sweep the crests); each where the bake saw it
         const float det = fmaxf(sl.cxx * sl.czz - sl.cxz * sl.cxz, 1e-14f), id = 1.0f / det;
         const float ixx = sl.czz * id, izz = sl.cxx * id, ixz = -sl.cxz * id, sq = sqrtf(det);
         if ((visMoon >> j) & 1ull)
@@ -918,19 +895,12 @@ extern "C" __global__ void __raygen__sea() {
             const float E = Lg * params.lampGlintK / (rl * rl) * expf(-fogTau(0.0f, wl.y, rl));
             L += params.lampColor * (E * seaGlint(wl, v, sl, ixx, izz, ixz, sq));
         }
-        if ((visWin >> j) & 1ull) {
-            const float3 vw = wc - P;
-            const float rw = length(vw);
-            const float3 ww = vw / rw;
-            const float E = fmaxf(-dot(ww, params.winN), 0.0f) * winArea / (rw * rw) * expf(-fogTau(0.0f, ww.y, rw));
-            L += params.winRadiance * (E * seaGlint(ww, v, sl, ixx, izz, ixz, sq));
-        }
         acc += L * expf(-fogTau(o.y, d.y, sD * length(Dn)));
     }
     acc = acc / float(S);
-    if (params.view == 5) {   // debug: the share of the sea sub-samples that see the moon, the lamp, the window
+    if (params.view == 5) {   // debug: the share of the sea sub-samples that see the moon (red), the lamp (green)
         const float n = float(__popcll(mask));
-        acc = make_float3(__popcll(visMoon & mask) / n, __popcll(visLamp & mask) / n, __popcll(visWin & mask) / n) * 4.0f;
+        acc = make_float3(__popcll(visMoon & mask) / n, __popcll(visLamp & mask) / n, 0.0f) * 4.0f;
     }
     params.seaL[i] = make_float4(acc.x, acc.y, acc.z, 0.0f);
 }
@@ -968,7 +938,7 @@ extern "C" __global__ void __raygen__compose() {
     float3 c = params.view == 1 ? surf : params.view == 2 ? fog : params.view == 5 ? f3(params.seaL[i]) : surf + fog;
     c = fmaxf3(c, make_float3(0.0f, 0.0f, 0.0f));
     params.hdr[i] = make_float4(c.x, c.y, c.z, 1.0f);
-    // the narrow glow's source: only what is really bright (the lamp, the window, the moon)
+    // the narrow glow's source: only what is really bright (the lamp, the moon)
     const float Y = lum(c) * V.exposure;
     const float k = smoothstepf(params.glowThreshold, params.glowThreshold * 3.0f, Y);
     params.emissive[i] = make_float4(c.x * k, c.y * k, c.z * k, 1.0f);

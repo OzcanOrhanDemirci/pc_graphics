@@ -1,5 +1,5 @@
-// Scene 2 "Fener": the world built from code. Two islands across a strait, a lighthouse on a wooded hill, a
-// keeper's cabin, spruce forests (a handful of procedural spruces instanced thousands of times), the fjord's
+// Scene 2 "Fener": the world built from code. Two islands across a strait, a lighthouse on a wooded hill,
+// spruce forests (a handful of procedural spruces instanced thousands of times), the fjord's
 // walls kilometres away. Lengths in metres, y up; the lighthouse stands at the origin, the camera looks north (+z).
 #pragma once
 #include "core/config.h"
@@ -10,7 +10,7 @@
 
 enum FenerMat : int {
     FM_GRASS = 0, FM_ROCK, FM_PATH, FM_BARK, FM_NEEDLE, FM_TOWER_LIGHT, FM_TOWER_DARK, FM_METAL, FM_LAMP_GLASS,
-    FM_WOOD, FM_ROOF, FM_WINDOW, FM_FAR, FM_COUNT
+    FM_FAR, FM_COUNT
 };
 
 struct FMeshCPU {
@@ -46,9 +46,7 @@ struct FenerScene {
     std::vector<FMaterial> materials;
     std::vector<FenerView> views;          // 0 = A "Pencere", 1 = B "Yucelik"
     float3 lampPos;
-    float3 winCorner, winU, winV, winN;
     std::vector<float3> journey;           // the trail through the forest behind both shots (1 m steps, y = ground)
-    float3 cabin;                          // centre of the cabin's floor (8 x 5.2 m, walls along x and z)
     size_t triangles() const;
 };
 

@@ -112,7 +112,7 @@ balance. The renderer did not change between them; the scene did.
 ### 2 · Lighthouse *(Fener)* · October 2026
 
 A night in the manner of Playdead's *Inside*: fog thick enough to carry a rotating beam, black fir silhouettes, a
-near-monochrome palette with one warm window. Two fixed views, chosen from three value studies drawn before any 3D:
+near-monochrome palette. Two fixed views, chosen from three value studies drawn before any 3D:
 "the window" from a forested island and "the height" from a far headland. They are fixed shots: Space or B cuts
 between them.
 

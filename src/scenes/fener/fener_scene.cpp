@@ -1,4 +1,4 @@
-// Scene 2 "Fener": islands, forests, the lighthouse and the cabin, generated from code and scenes/fener.cfg.
+// Scene 2 "Fener": islands, forests and the lighthouse, generated from code and scenes/fener.cfg.
 // Numbers come from the F0 value study (docs/fener/DURUM.md): camera A 470 m from the lighthouse, B 900 m.
 #include "scenes/fener/fener_scene.h"
 #include "core/image_io.h"
@@ -247,7 +247,7 @@ static void makeLighthouse(FMeshCPU& body, FMeshCPU& glass, float3 base, float& 
     lathe(body, {{2.75f, l2}, {2.6f, l2 + 0.6f}, {1.9f, l2 + 1.5f}, {1.0f, l2 + 2.1f}, {0.25f, l2 + 2.4f}, {0.0f, l2 + 2.45f}}, base, seg, FM_METAL);
     // the vane rides with the glass (camera only): as a shadow caster it drew a dark line up into the fog
     glass.box(base + make_float3(0, l2 + 3.2f, 0), make_float3(0.05f, 0.8f, 0.05f), make_float3(1, 0, 0), make_float3(0, 1, 0), make_float3(0, 0, 1), FM_METAL);
-    // door and two small windows facing the cabin side (east-south)
+    // a door facing east-south
     {
         const float a = -0.25f;
         const float3 out = make_float3(std::cos(a), 0, std::sin(a)), side = make_float3(-std::sin(a), 0, std::cos(a));
@@ -259,57 +259,6 @@ static void makeLighthouse(FMeshCPU& body, FMeshCPU& glass, float3 base, float& 
 }
 
 // ---------------------------------------------------------------------------------------------------
-// the keeper's cabin: plank walls, a sagging gable roof, a chimney, one window facing the strait
-// ---------------------------------------------------------------------------------------------------
-static void makeCabin(FMeshCPU& body, FMeshCPU& pane, float3 c, float yaw, float3& winCorner, float3& winU, float3& winV, float3& winN) {
-    const float3 X = make_float3(std::cos(yaw), 0, std::sin(yaw)), Z = make_float3(-std::sin(yaw), 0, std::cos(yaw)), Y = make_float3(0, 1, 0);
-    const float w = 4.0f, d = 2.6f, h = 3.6f, t = 0.12f;
-    const float lean = 0.06f;   // a weak, tired house: the walls lean a little
-    auto P = [&](float x, float y, float z) { return c + X * (x + lean * y) + Y * y + Z * z; };
-    // front wall (facing -Z, towards the strait) with the window opening
-    const float wx0 = -2.3f, wx1 = -1.0f, wy0 = 1.2f, wy1 = 2.3f;
-    auto wallPiece = [&](float x0, float x1, float y0, float y1) {
-        body.quad(P(x0, y0, -d), P(x1, y0, -d), P(x1, y1, -d), P(x0, y1, -d), FM_WOOD);
-        body.quad(P(x0, y0, -d + t), P(x0, y1, -d + t), P(x1, y1, -d + t), P(x1, y0, -d + t), FM_WOOD);
-    };
-    wallPiece(-w, wx0, -0.3f, h);
-    wallPiece(wx1, w, -0.3f, h);
-    wallPiece(wx0, wx1, -0.3f, wy0);
-    wallPiece(wx0, wx1, wy1, h);
-    // reveals of the opening
-    body.quad(P(wx0, wy0, -d), P(wx0, wy0, -d + t), P(wx1, wy0, -d + t), P(wx1, wy0, -d), FM_WOOD);
-    body.quad(P(wx0, wy1, -d), P(wx1, wy1, -d), P(wx1, wy1, -d + t), P(wx0, wy1, -d + t), FM_WOOD);
-    // back and side walls
-    body.box(P(0, h * 0.5f - 0.15f, d - t * 0.5f), make_float3(w, h * 0.5f + 0.15f, t * 0.5f), X, Y, Z, FM_WOOD);
-    body.box(P(-w + t * 0.5f, h * 0.5f - 0.15f, 0), make_float3(t * 0.5f, h * 0.5f + 0.15f, d), X, Y, Z, FM_WOOD);
-    body.box(P(w - t * 0.5f, h * 0.5f - 0.15f, 0), make_float3(t * 0.5f, h * 0.5f + 0.15f, d), X, Y, Z, FM_WOOD);
-    // interior: a dark floor so the window shows depth
-    body.quad(P(-w, 0.05f, -d), P(w, 0.05f, -d), P(w, 0.05f, d), P(-w, 0.05f, d), FM_WOOD);
-    // gable roof along X, sagging in the middle, overhanging
-    const int n = 8;
-    for (int k = 0; k < n; ++k) {
-        const float x0 = -w - 0.5f + (2 * w + 1.0f) * k / n, x1 = -w - 0.5f + (2 * w + 1.0f) * (k + 1) / n;
-        auto sag = [&](float x) { return -0.18f * (1.0f - sqr(x / (w + 0.5f))); };
-        const float r0 = h + 2.0f + sag(x0), r1 = h + 2.0f + sag(x1);
-        body.quad(P(x0, r0, 0), P(x1, r1, 0), P(x1, h - 0.25f, -d - 0.6f), P(x0, h - 0.25f, -d - 0.6f), FM_ROOF);
-        body.quad(P(x0, r0, 0), P(x0, h - 0.25f, d + 0.6f), P(x1, h - 0.25f, d + 0.6f), P(x1, r1, 0), FM_ROOF);
-    }
-    // gable ends
-    body.tri(P(-w, h, -d), P(-w, h, d), P(-w, h + 1.85f, 0), FM_WOOD);
-    body.tri(P(w, h, -d), P(w, h + 1.85f, 0), P(w, h, d), FM_WOOD);
-    // chimney
-    body.box(P(2.2f, h + 1.6f, 0.9f), make_float3(0.35f, 1.4f, 0.35f), X, Y, Z, FM_ROCK);
-    // window pane: camera-only warm emitter, a little behind the wall's face; mullions in front
-    pane.quad(P(wx0, wy0, -d + 0.06f), P(wx1, wy0, -d + 0.06f), P(wx1, wy1, -d + 0.06f), P(wx0, wy1, -d + 0.06f), FM_WINDOW);
-    body.box(P((wx0 + wx1) * 0.5f, (wy0 + wy1) * 0.5f, -d + 0.03f), make_float3(0.03f, (wy1 - wy0) * 0.5f, 0.02f), X, Y, Z, FM_WOOD);
-    body.box(P((wx0 + wx1) * 0.5f, (wy0 + wy1) * 0.5f, -d + 0.03f), make_float3((wx1 - wx0) * 0.5f, 0.03f, 0.02f), X, Y, Z, FM_WOOD);
-    // the window as a light: a rectangle in the opening, emitting outwards (-Z)
-    winCorner = P(wx0, wy0, -d - 0.01f);
-    winU = P(wx1, wy0, -d - 0.01f) - winCorner;
-    winV = P(wx0, wy1, -d - 0.01f) - winCorner;
-    winN = -Z;
-}
-
 // ---------------------------------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------------------------------
@@ -324,7 +273,7 @@ struct IslandPoint {
     float m = 0.0f, th = 2.7f, w = 0.35f;
     float weight(float a) const { return m > 0.0f ? std::exp(-sqr(std::remainder(a - th, 6.2831853f) / w)) : 0.0f; }
 };
-static float lighthouseIslandH(float x, float z, float Ht, float3 cabin, const IslandPoint& pt = IslandPoint{}) {
+static float lighthouseIslandH(float x, float z, float Ht, float3 glade, const IslandPoint& pt = IslandPoint{}) {
     const float r = std::sqrt(x * x + z * z);
     const float th = std::atan2(z, x);
     const float R0 = islandCoastR(th), wp = pt.weight(th);
@@ -335,9 +284,10 @@ static float lighthouseIslandH(float x, float z, float Ht, float3 cabin, const I
     const float low = wp * sstep(R0 - 60.0f, R0 + 10.0f, r);
     const float rough = (2.5f * (fbm2(x / 9.0f, z / 9.0f, 31) - 0.5f) + 7.0f * (fbm2(x / 60.0f, z / 60.0f, 33) - 0.5f)) * (1.0f - 0.8f * low);
     float h = lerp1(-14.0f, 2.5f - 1.4f * low + hill + rough * sstep(0.0f, 30.0f, R - r), coast);
-    // the cabin's level yard
-    const float dc = std::sqrt(sqr(x - cabin.x) + sqr(z - cabin.z));
-    h = lerp1(h, cabin.y, sstep(16.0f, 9.0f, dc));
+    // a level glade at the path's end (the keeper's cabin stood there until 11-29; the ground stays, or every tree's
+    // draws would move)
+    const float dc = std::sqrt(sqr(x - glade.x) + sqr(z - glade.z));
+    h = lerp1(h, glade.y, sstep(16.0f, 9.0f, dc));
     // the lighthouse's level top
     h = lerp1(h, Ht + 0.3f, sstep(14.0f, 7.0f, r));
     return h;
@@ -384,8 +334,8 @@ float fenerGround(float x, float z) { return cameraIslandH(x, z); }
 // ground of both islands (the player walks on it); set up by buildFenerScene
 static IslandPoint s_point;
 static float s_Ht = 44.0f;
-static float3 s_cabin = {74.0f, 0.0f, -22.0f};
-float fenerTerrain(float x, float z) { return std::max(cameraIslandH(x, z), lighthouseIslandH(x, z, s_Ht, s_cabin, s_point)); }
+static float3 s_glade = {74.0f, 0.0f, -22.0f};
+float fenerTerrain(float x, float z) { return std::max(cameraIslandH(x, z), lighthouseIslandH(x, z, s_Ht, s_glade, s_point)); }
 
 static void placement(float m[12], float3 t, float s, float yaw) {
     const float c = std::cos(yaw) * s, n = std::sin(yaw) * s;
@@ -492,9 +442,6 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     M(FM_TOWER_DARK, cfg.v3("mat.tower_dark", make_float3(0.085f, 0.075f, 0.072f)));
     M(FM_METAL, cfg.v3("mat.metal", make_float3(0.025f, 0.026f, 0.028f)));
     M(FM_LAMP_GLASS, make_float3(0, 0, 0), FK_LAMP_GLASS);
-    M(FM_WOOD, cfg.v3("mat.wood", make_float3(0.045f, 0.038f, 0.032f)));
-    M(FM_ROOF, cfg.v3("mat.roof", make_float3(0.030f, 0.030f, 0.032f)));
-    M(FM_WINDOW, make_float3(0, 0, 0), FK_WINDOW, cfg.v3("window.emission", make_float3(1.6f, 0.62f, 0.17f)));
     M(FM_FAR, cfg.v3("mat.far", make_float3(0.012f, 0.013f, 0.015f)));
 
     const float Ht = cfg.f("island.hill", 44.0f);
@@ -504,20 +451,18 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     std::uniform_real_distribution<float> U(0.0f, 1.0f);
 
     // ---- places
-    const float3 cabinXZ = make_float3(74.0f, 0.0f, -22.0f);
-    float3 cabin = cabinXZ;
-    cabin.y = Ht * std::exp(-std::pow(std::sqrt(74.0f * 74.0f + 22.0f * 22.0f) / 95.0f, 1.7f)) + 2.5f;
+    float3 glade = make_float3(74.0f, 0.0f, -22.0f);
+    glade.y = Ht * std::exp(-std::pow(std::sqrt(74.0f * 74.0f + 22.0f * 22.0f) / 95.0f, 1.7f)) + 2.5f;
     s_Ht = Ht;
-    s_cabin = cabin;
-    s.cabin = cabin;
+    s_glade = glade;
     const std::vector<float3> path = {{4.4f, 0, -1.4f}, {14, 0, -5}, {27, 0, -8}, {41, 0, -11}, {55, 0, -15}, {66, 0, -19}, {71, 0, -20}};
     IslandPoint point;
     point.m = cfg.f("island.point_m", 35.0f);
     point.th = cfg.f("island.point_deg", 210.0f) * PI / 180.0f;
     point.w = cfg.f("island.point_w_deg", 20.0f) * PI / 180.0f;
     s_point = point;
-    auto lhH = [&](float x, float z) { return lighthouseIslandH(x, z, Ht, cabin, point); };
-    auto lhH0 = [&](float x, float z) { return lighthouseIslandH(x, z, Ht, cabin); };   // without the point (the forest's draws)
+    auto lhH = [&](float x, float z) { return lighthouseIslandH(x, z, Ht, glade, point); };
+    auto lhH0 = [&](float x, float z) { return lighthouseIslandH(x, z, Ht, glade); };   // without the point (the forest's draws)
 
     // ---- meshes: islands
     auto islandMat = [&](float x, float z, float h, float ny) {
@@ -564,7 +509,7 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
         }
         s.meshes.push_back(w);
     }
-    // the lighthouse and the cabin
+    // the lighthouse
     const int mLight = int(s.meshes.size());
     s.meshes.push_back(FMeshCPU{"lighthouse"});
     const int mGlass = int(s.meshes.size());
@@ -572,11 +517,6 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     float lampY = 0.0f;
     makeLighthouse(s.meshes[mLight], s.meshes[mGlass], make_float3(0, Ht + 0.3f, 0), lampY);
     s.lampPos = make_float3(0, lampY, 0);
-    const int mCabin = int(s.meshes.size());
-    s.meshes.push_back(FMeshCPU{"cabin"});
-    const int mPane = int(s.meshes.size());
-    s.meshes.push_back(FMeshCPU{"window_pane"});
-    makeCabin(s.meshes[mCabin], s.meshes[mPane], cabin, 0.0f, s.winCorner, s.winU, s.winV, s.winN);
     // spruce variants
     const int nFull = 3, nStand = 4;
     const int mSpruce = int(s.meshes.size());
@@ -618,9 +558,8 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
         placement(in.m, t, scale, yaw);
         s.instances.push_back(in);
     };
-    for (int m : {mLh, mCam, mBack, mWalls, mLight, mCabin}) place(m, make_float3(0, 0, 0), 1.0f, 0.0f);
+    for (int m : {mLh, mCam, mBack, mWalls, mLight}) place(m, make_float3(0, 0, 0), 1.0f, 0.0f);
     place(mGlass, make_float3(0, 0, 0), 1.0f, 0.0f, 2u);
-    place(mPane, make_float3(0, 0, 0), 1.0f, 0.0f, 2u);
 
     // stand trees (high crowns, bare trunks) inside the forest; skirted trees where the forest meets the open
     auto open10 = [&](float x, float z, const std::function<float(float, float)>& g) {
@@ -630,7 +569,7 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
         }
         return false;
     };
-    // forest on the lighthouse island: jittered grid, clear around the tower, the cabin and the path
+    // forest on the lighthouse island: jittered grid, clear around the tower, the glade and the path
     const float spacing = cfg.f("forest.spacing", 4.4f), taper = cfg.f("forest.taper_m", 110.0f);
     for (float x = -280; x < 280; x += spacing)
         for (float z = -280; z < 280; z += spacing) {
@@ -640,7 +579,7 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
             if (g0 < 1.8f) continue;
             const float r = std::sqrt(px * px + pz * pz);
             if (r < 17.0f) continue;
-            if (std::sqrt(sqr(px - cabin.x) + sqr(pz - cabin.z)) < 13.0f) continue;
+            if (std::sqrt(sqr(px - glade.x) + sqr(pz - glade.z)) < 13.0f) continue;
             if (distToPolyline(px, pz, path) < 2.2f) continue;
             // slope
             const float gx = lhH0(px + 1, pz) - lhH0(px - 1, pz), gz = lhH0(px, pz + 1) - lhH0(px, pz - 1);
@@ -795,9 +734,9 @@ bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path) {
     const int W = int((x1 - x0) / mpp), H = int((z1 - z0) / mpp);
     std::vector<float3> img(size_t(W) * H);
     const float Ht = cfg.f("island.hill", 44.0f);
-    float3 cabin = make_float3(74.0f, 0.0f, -22.0f);
-    cabin.y = Ht * std::exp(-std::pow(std::sqrt(74.0f * 74.0f + 22.0f * 22.0f) / 95.0f, 1.7f)) + 2.5f;
-    auto height = [&](float x, float z) { return std::max(lighthouseIslandH(x, z, Ht, cabin, s_point), cameraIslandH(x, z)); };
+    float3 glade = make_float3(74.0f, 0.0f, -22.0f);
+    glade.y = Ht * std::exp(-std::pow(std::sqrt(74.0f * 74.0f + 22.0f * 22.0f) / 95.0f, 1.7f)) + 2.5f;
+    auto height = [&](float x, float z) { return std::max(lighthouseIslandH(x, z, Ht, glade, s_point), cameraIslandH(x, z)); };
     auto toPx = [&](float x, float z, int& px, int& py) { px = int((x - x0) / mpp); py = int((z1 - z) / mpp); };   // north up
     for (int py = 0; py < H; ++py)
         for (int px = 0; px < W; ++px) {
@@ -835,7 +774,7 @@ bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path) {
         const float scale = in.m[5];
         disc(in.m[3], in.m[11], scale * m.crown, m.stand ? make_float3(0.08f, 0.12f, 0.09f) : make_float3(0.12f, 0.18f, 0.12f), 0.85f);
     }
-    // the trail, A and B with their view wedges, the lighthouse and the cabin
+    // the trail, A and B with their view wedges, the lighthouse
     for (size_t k = 0; k < s.journey.size(); k += 2) disc(s.journey[k].x, s.journey[k].z, 1.6f, make_float3(1.0f, 1.0f, 1.0f), 1.0f);
     for (size_t v = 0; v < s.views.size(); ++v) {
         const FenerView& vw = s.views[v];
@@ -848,7 +787,6 @@ bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path) {
         disc(vw.pos.x, vw.pos.z, 7.0f, make_float3(1.0f, 0.3f, 0.2f), 1.0f);
     }
     disc(0.0f, 0.0f, 9.0f, make_float3(1.0f, 1.0f, 0.9f), 1.0f);
-    disc(cabin.x, cabin.z, 6.0f, make_float3(1.0f, 0.6f, 0.15f), 1.0f);
     // labels (stb_easy_font quads, rasterised)
     auto label = [&](float x, float z, const char* text, float scale) {
         static char buf[20000];
@@ -863,7 +801,6 @@ bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path) {
         }
     };
     label(15.0f, 25.0f, "FENER", 3.0f);
-    label(cabin.x + 12.0f, cabin.z, "KULUBE", 2.5f);
     for (const FenerView& vw : s.views) label(vw.pos.x + 14.0f, vw.pos.z - 10.0f, vw.name.c_str(), 5.0f);
     label(x0 + 20.0f, z1 - 20.0f, "KUZEY YUKARI   1 px = 1.5 m   beyaz: ormandaki patika   koyu daireler: govdeli (ic) agaclar", 2.0f);
     std::vector<unsigned char> rgba(size_t(W) * H * 4);

@@ -21,10 +21,10 @@ public:
         i.number = "02";
         i.title = L("Fener", "Lighthouse");
         i.subtitle = L("Gece sisinde dönen bir fener huzmesi", "A lighthouse beam turning in the night fog");
-        i.description = L("Sisli bir gecede bir fener döner; huzmeleri sisi yarar, kara köknarlar ve tek sıcak pencere onlara karşı "
-                          "kararır. İki sabit kadraj var, uzaktan pencere ve yücelik; Boşluk ikisi arasında keser.",
-                          "On a foggy night a lighthouse turns. Its beams cut through the fog, and black firs and one warm window stand "
-                          "dark against them. There are two fixed shots, the window and the lookout; Space cuts between them.");
+        i.description = L("Sisli bir gecede bir fener döner; huzmeleri sisi yarar, kara köknarlar onlara karşı kararır. "
+                          "İki sabit kadraj var, uzaktan pencere ve yücelik; Boşluk ikisi arasında keser.",
+                          "On a foggy night a lighthouse turns. Its beams cut through the fog, and black firs stand dark against "
+                          "them. There are two fixed shots, the window and the lookout; Space cuts between them.");
         i.details = {
             {L("Siste tek saçılmalı ışık", "Single scattering in the fog"),
              L("Sis, yoğunluğu yükseklikle azalan bir ortam olarak hesaplanır. Her pikselin bakış ışınları sisin içinde ilerler; "
@@ -37,11 +37,11 @@ public:
                "Equi-angular sampling crowds the points where the ray passes closest to the light.")},
             {L("Sabit kadraj, pişmiş ışık", "Fixed shots, baked light"),
              L("Kamera ve fener yerinden kıpırdamaz, yalnız huzme döner. Bu yüzden hareket etmeyen her şey (ay ışığı ve gölgeleri, "
-               "sisin parıltısı, kulübenin penceresi, ışının hangi noktasının huzmeyi gördüğü) sahne açılırken iki kadraj için bir "
+               "sisin parıltısı, ışının hangi noktasının huzmeyi gördüğü) sahne açılırken iki kadraj için bir "
                "kez, piksel başına 16 sabit alt örnekle hesaplanıp saklanır. Her karede yalnız dönen huzme ve dalgalar eklenir. "
                "Kareden kareye değişen rastgele sayı, birikim ve TAA yok: her kare kendi başına temizdir.",
                "The camera and the lighthouse never move; only the beam turns. So everything that does not move (the moonlight "
-               "and its shadows, the fog's glow, the cabin's window, which points along each ray see the beam) is computed once "
+               "and its shadows, the fog's glow, which points along each ray see the beam) is computed once "
                "for both shots when the scene opens, with 16 fixed sub-samples per pixel, and kept. Each frame adds only the "
                "turning beam and the waves. There are no per-frame random numbers, no accumulation and no TAA: every frame is "
                "clean on its own.")},

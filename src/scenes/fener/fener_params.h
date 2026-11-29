@@ -17,9 +17,8 @@
 #endif
 
 enum FenerMaterialKind : int {
-    FK_DIFFUSE = 0,      // Lambert: terrain, bark, needles, wood, stone
+    FK_DIFFUSE = 0,      // Lambert: terrain, bark, needles, stone
     FK_LAMP_GLASS = 1,   // the lantern glazing: emits the lamp as seen through it, invisible to shadow rays
-    FK_WINDOW = 2,       // the cabin's window pane: warm emitter, invisible to shadow rays
 };
 
 struct FMaterial {
@@ -66,7 +65,7 @@ struct FBakeView {
     float4* lamp;                // per pixel 2 pairs: rgb the beam's light on what the pixel sees (every constant in),
                                  // w the lamp azimuth it needs; times the beams' azimuth profile each frame
     unsigned long long* sea;     // per pixel: bit j set when sub-sample j sees the sea
-    unsigned long long* seaVis;  // per pixel 3 masks: bit j set when sea sub-sample j sees the moon, the lamp, the window
+    unsigned long long* seaVis;  // per pixel 2 masks: bit j set when sea sub-sample j sees the moon, the lamp
     unsigned short* depth;       // per pixel S: distance to sub-sample j's first hit, log-encoded
     unsigned int* vis;           // per pixel nv / 32 words: the lamp's visibility of the fog samples (bit j * K + k)
     float* leak;                 // per pixel: the lantern's omni leak scattered in the fog (times lampColor)
@@ -100,7 +99,7 @@ struct FenerParams {
     unsigned int nv;                     // fog samples per pixel for the beams (S * K, K = nv / S, multiple of 32)
     unsigned int nm;                     // fog samples per pixel for the moon (bake)
     unsigned int nvm, nmm;               // the same for the mirror image (per mirror pixel: beams, moon)
-    unsigned int nsky, nwin;             // per sub-sample: fog-sky rays, window points (bake)
+    unsigned int nsky;                   // per sub-sample: fog-sky rays (bake)
     unsigned int bakeY0;                 // first row of this bake launch
     float covBias;                       // a needle card's coverage read this many levels above a sub-sample's own
                                          // (the pixel's reach: 0.5 log2 S + 0.6)
@@ -131,8 +130,6 @@ struct FenerParams {
     float lampClear;                     // the lamp's shadow rays stop this far from it (m), past the gallery's edge: from a
                                          // point lamp its mullions, rail and deck drew sharp planes into the fog (stripes in
                                          // the turning beam, lines below it); a real lens is wide and they barely shade it
-    float3 winCorner, winU, winV, winN;  // cabin window: emits along winN
-    float3 winRadiance;
 
     // ---- atmosphere
     float fogRho0, fogH, fogHaze;        // height fog: sigma(y) = rho0 * exp(-y / H) + haze  (1/m)

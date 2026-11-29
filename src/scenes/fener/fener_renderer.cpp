@@ -322,10 +322,6 @@ void FenerRenderer::uploadScene(const FenerScene& s) {
     sceneBuffers_.push_back(buildAS(context_, bi, h));
     params_.handle = h;
     params_.lampPos = s.lampPos;
-    params_.winCorner = s.winCorner;
-    params_.winU = s.winU;
-    params_.winV = s.winV;
-    params_.winN = s.winN;
     freeView(0);
     freeView(1);
 }
@@ -364,7 +360,6 @@ void FenerRenderer::setSampling(const FenerSampling& in) {
     while (s.nvm % s.S) s.nvm += 32u;
     s.nmm = std::max(s.S, (s.nmm + s.S - 1u) / s.S * s.S);
     s.nsky = std::max(1u, s.nsky);
-    s.nwin = std::max(1u, s.nwin);
     if (!(s == sampling_) || params_.S == 0) {
         freeView(0);
         freeView(1);
@@ -376,7 +371,6 @@ void FenerRenderer::setSampling(const FenerSampling& in) {
     params_.nvm = s.nvm;
     params_.nmm = s.nmm;
     params_.nsky = s.nsky;
-    params_.nwin = s.nwin;
     params_.covBias = 0.5f * std::log2(float(s.S)) + 0.6f;
     sobolNet(s.S, params_.sub);
 }
@@ -413,7 +407,7 @@ double FenerRenderer::bakeView(int v, const FCamera& cam, float exposure) {
     b.stat = viewAlloc<float4>(v, n);
     b.lamp = viewAlloc<float4>(v, 2 * n);
     b.sea = viewAlloc<unsigned long long>(v, n);
-    b.seaVis = viewAlloc<unsigned long long>(v, 3 * n);
+    b.seaVis = viewAlloc<unsigned long long>(v, 2 * n);
     b.depth = viewAlloc<unsigned short>(v, n * params_.S);
     b.vis = viewAlloc<unsigned int>(v, n * (params_.nv / 32));
     b.leak = viewAlloc<float>(v, n);
