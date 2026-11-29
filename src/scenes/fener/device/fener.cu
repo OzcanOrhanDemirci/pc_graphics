@@ -678,7 +678,7 @@ static __forceinline__ __device__ float seaSlick(float x, float z, float foot) {
         a *= 0.5f;
         L *= 0.45f;
     }
-    return lerpf(params.seaSlickMin, params.seaSlickMax, smoothstepf(0.3f, 0.7f, s / n));
+    return lerpf(params.seaSlickMin, params.seaSlickMax, smoothstepf(0.4f, 0.6f, s / n));
 }
 // The slopes over a footprint on the water at (px, pz), its edges gx, gy (metres along x, z).
 static __device__ SeaSlopes seaSlopes(float px, float pz, float2 gx, float2 gy) {
@@ -775,9 +775,13 @@ extern "C" __global__ void __raygen__sea() {
         // the reflection: the mirror image along the mean slope's ray, filtered over the slopes' spread (the
         // covariance's Cholesky columns, k sigma each, give the lookup's two axes)
         const float3 n = normalize(make_float3(-sl.mx, 1.0f, -sl.mz));
-        // art: the reflectance raised to a power: the near water (steeper, low F) darker, the far water (F near 1,
-        // grazing) still the fog it reflects, so the sea merges into it without a horizon line
-        const float F = powf(0.02f + 0.98f * powf(1.0f - clampf(dot(n, v), 0.0f, 1.0f), 5.0f), params.waterFresnelPow);
+        // the mean reflectance over the footprint's facets, with their masking (Bruneton, Neyret and Holzschuch 2010's
+        // fit): at grazing angles rough water reflects less than its mean plane would and glassy water (the slicks)
+        // more, which is what shows the calm streaks far away. art: raised to a power: the near water (steeper, low F)
+        // darker, the far water (grazing) still the fog it reflects, so the sea merges into it without a horizon line
+        const float sV = seaAlpha(v, sl) * 0.70710678f;
+        const float Fm = powf(1.0f - clampf(dot(n, v), 0.0f, 1.0f), 5.0f * expf(-2.69f * sV)) / (1.0f + 22.7f * powf(sV, 1.5f));
+        const float F = powf(0.02f + 0.98f * Fm, params.waterFresnelPow);
         const float2 pf = mirrorPixel(make_float3(d.x, -d.y, d.z));
         const unsigned int qx = min(unsigned(fmaxf(pf.x, 0.0f)), params.mW - 1), qy = min(unsigned(fmaxf(pf.y, 0.0f)), params.mH - 1);
         const float L0 = params.mirrorL[qy * params.mW + qx].w;
