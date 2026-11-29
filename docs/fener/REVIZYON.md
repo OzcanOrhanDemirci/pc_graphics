@@ -230,6 +230,18 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   `captures/fener_rev/w3/e_A_t{1,5}.png`; phone `telefon/19-20_sonra_W3b_*` (pairs with 15-16) and
   `21_yakin_W3b_sag_koknar.jpg` (the right fir, 1:1).
 
+- 11-29 **The island's left end** (session 8, Özcan on 19-21: "Tamamdır. Daha güzel olmuş." A's framing accepted, but
+  "Karşı ada yalnız solu açınca bıçak gibi kesilmiş gibi olmuş. Solda karşı ada biterken oraya bir sahil şeridi koyalım.
+  Ağaçlar bir anda bitmek yerine solda seyrelerek sona ersin. Doğal ağaçlık bir ada elde edelim."). The end shot A sees
+  is the island's south-west (210 deg from +x towards +z; the tangent from A lies on the near side). `island.point_m` 35:
+  the coast runs out into a low bare shore (~1.1 m, smooth) over `island.point_w_deg` 20; over `forest.taper_m` 110 inland
+  the trees thin ((1 - k)^1.6 + a few lone ones, by a position hash) and shorten (to 40 %). The forest's rng draws are
+  taken on the ground without the point, so no other tree moves (`island.point_m=0` gives the old frame bit for bit);
+  the instance indices shift, so needle edges elsewhere move by a few levels; B unchanged (154 px > 12 levels). 155 deg,
+  the first guess, was the far side; 55-70 m ran the shore out of the frame. Stills `captures/fener_rev/w3/f_A_t{1,5}.png`;
+  phone `telefon/22_sonra_W3c_A_pencere.jpg` (pairs with 19), `23_yakin_W3c_ada_sol_uc_once_sonra.jpg` (1:1, before over
+  after). Steadiness not re-measured (only trees at the island's end changed).
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
@@ -647,3 +659,109 @@ procedural firs without them. Only the models actually placed are credited.
 8. **Not determined here**: the exact bake time and VRAM after W2 (measure at step A before changing anything); how the
    PlantCatalog cards' bent normals and the moon's back light look with `wrap` 0.25 (stills decide; translucency only if
    the rims are wanted, later); whether the trail clearing shows (9.5 test); which random edge trees frame B (the print).
+
+## 10 · W4 design: fog, depth, mountains, sky, values (session 8, 11-29; build from this)
+
+**Özcan's words** (the brief): "Hacimsel sis ve o sisin yarattığı yücelik ve o derinlik hissini istiyorum. Derinlik ve
+sis çok önemli. Işığın o dönüşü sırasında sisin derin şekilde parlaması, o hacim ve uzaklara baktığımız için o kocaman
+dünyada küçük hissettiren derinlik hissini istiyorum." The code map behind this section: `C:/Temp/fener_s7/w4_map.md`
+(not in git; its facts are summarised in 10.1).
+
+### 10.0 The picture (what the eye gets at one glance)
+- **A**: the fir beside us black (OLED); the lighthouse island a dark grey silhouette half a kilometre out, its base
+  dissolving in low mist; behind it, through glowing haze, a wall of mountains (Lofoten, a real DEM) in two or three
+  ranges, each paler than the one in front, the nearest a blue-grey silhouette, the farthest almost sky; the ranges rise
+  out of a band of mist; the moon above the highest peak, its aureole making the ridge below a clean edge. The beam
+  crosses in front of the mountains (more contrast than against today's fog wall), glows deeply with slow wisps that
+  show it is lighting a medium, and lands far out in the low fog.
+- **B** ("Yüce kamerada ise gayet iyi"): the same world from the headland: the island a sliver, the ranges along the
+  horizon (the big peak under the moon on the right), mist at their feet, the beam reaching across.
+- **Depth is value steps**: near silhouette ~0-10 luma, island ~60-90, near range ~110-140, far range ~150-180, the mist
+  band and the aureole the brightest fog, the sky above the haze darker than the band. Every plane separated from the
+  next by a strip of brighter haze (the painter's layering: INSIDE's backgrounds, ink landscapes).
+- **Identity guard**: the place, the moon, the beam's turn and the luminous fog stay; the fog wall behind the island
+  becomes a world. Every step shown beside `ref/` at the same moments.
+
+### 10.1 What the code does today
+- The density depends on height only (`fogSigma(y)`, `fogTau(y0, dy, t)`): the walls at 6, 10 and 16 km all get T
+  0.28-0.32 (set by their elevation, not their distance); the haze is a 2 km slab; past ~2 km nothing below ~3 deg shows
+  (T < 0.06): the world ends at a fog wall. The back islands sit at T 0.02-0.06.
+- The fog's light: `fogAmbientL(d) (1 - T)` (an infinitely deep moonlit fog, unshadowed: the bulk), the baked moon
+  single scattering (shadowed, HG 0.7), the leak; per frame the beams (`beamRay`: closed-form fogTau and fogSigma per
+  in-wedge sample) and the sea (four fogTau per sea sub-sample).
+- The floor of the blacks (p1 luma 19) is the grade's hard-coded cool lift in `final` (~17 of the 19).
+- The walls are three vertical ribbons, backlit (moon az -8.5 deg, el 16.5 deg): flat cut-outs.
+
+### 10.2 Density: one field, closed form where it moves, marched where it does not
+sigma(P) = today's two height layers + **haze** `fog.haze x exp(-y / fog.haze_height)` (closed form; replaces the slab,
+so distance pales the ranges) + **far mist** (bake only).
+- `fogTau(o, d, t)` and `fogSigma(P)` take 3-D arguments (every caller); layers and haze stay closed form, and the beam
+  and the sea use exactly these each frame.
+- **Far mist**: `mist.density x ramp(r) x exp(-max(0, y - h(x, z)) / mist.height)`, h a soft 2-D fbm (the top varies
+  by `mist.top_var` around `mist.top` over 0.5-1.5 km features), ramp from 0 at `mist.r0` (~3.5 km from the lamp) to 1
+  at `mist.r1`: the mountains' feet have it, nothing the beam lights does (the lamp's 1/r^2 out there is < 1/50 of the
+  island's). The bake integrates it numerically; the beam and the sea leave it out (consistent wherever they have
+  weight).
+- **Bake, per sub-ray: a table of the cumulative optical depth** (~96 points, geometric in t from 0.5 m to the ray's
+  end; each segment = closed-form layers + the mist at its midpoint). Surface and sky transmittance read it; the moon
+  samples (drawn in proportion to sigma T) invert it by search instead of Newton (fewer fogTau calls than today); a moon
+  sample's T to the moon = closed-form layers + the mist column above it (its exp from P upward, over sin el).
+- Texture lives only in the mist's light: the ambient and the moon in-scatter of the mist part are weighted by a soft
+  3-D noise (mean 1, 100-400 m billows) through sigma_s / sigma_t per moon sample, so `stat` gets `amb (1 - T) x
+  mean(sigma_s / sigma_t)`; extinction stays smooth.
+- Near mist banks (closed-form Gaussian lumps that the beam would have to see) are not built first: only if the frames
+  with the mountains ask for them (where the beam lands, ~1.6 km out).
+
+### 10.3 Mountains: the Lofoten DEM
+- `assets/fener/dem/lofoten.f32` (2321 x 1601 at 25 m, gitignored; `python tools/fener_veri.py all lofoten`), meshed in
+  `buildFenerScene` in place of the ribbons (they stay as the fallback when the file is missing, as the trees do).
+- Heights x `dem.scale` (2: the real peaks stand 5-9 deg above the horizon, x2 8-12 deg), minus the Earth's curvature
+  d^2 / (2R) x 0.87, resampled bicubically to `dem.step` (12.5 m within ~12 km, 25 m beyond) plus ridged detail
+  `dem.detail` (m, more on steep ground); sea vertices dropped to -20 m so the coast meets the water plane cleanly;
+  only cells with land and one ring around them. ~2 M triangles, compacted.
+- Material: dark rock (`mat.far`) and snow on gentle ground above `mat.snow_from` (`mat.snow`): backlit, the steep
+  camera-facing faces stay dark, ledges and shoulders under 16 deg catch the moon at grazing, gullies stay darker under
+  the sky light: relief, not a cut-out. The peaks cast moon shadows into the fog through the moon loop's shadow rays
+  (light between the peaks); the ambient fog stays unshadowed, so shadows carve and do not blacken.
+- A direction still first (A and B at x2) to Özcan through Jarvis: in A the lamp now stands in front of mountains.
+
+### 10.4 The beam's wisps
+- `beamRay`'s in-scatter x `wisp(P, time)`: a tiling 3-D noise texture (128^3, built at load, trilinear, wrap), two
+  octaves (billows `wisp.scale` ~40-60 m, `wisp.fine` ~12-15 m), mean 1, contrast `wisp.amount`, drifting with
+  `wisp.wind` (~1 m/s) and slowly evolving (a third offset over time) so it never reads as a scrolling texture.
+  Scattering only (T stays closed form).
+- Band limit: each octave fades by exp(-(dt / (0.35 L))^2), dt = 1 / (pdf x nv) the sample spacing, with the live nv
+  in the live and the reference frames alike (kararlilik compares their changes).
+- The soft ceiling: keep the plain sum beside the noisy one and scale the capped result by their ratio (the cap would
+  flatten the breathing in the core). The mirror uses the same `beamRay`: the water reflects the same wisps.
+
+### 10.5 Sky and moon
+- Aureole: a tight lobe `moon.aureole` x HG(c, `moon.aureole_g` ~0.9) in the baked moon single scattering (shadowed:
+  the peak under the moon becomes a clean edge against it). A deeper `sky.night`; the cloud veil lit from `moonE`.
+
+### 10.6 Values and grade
+- The cool lift into cfg (`grade.lift`, today 0.004 0.006 0.009) and lowered (the near fir towards ~5 luma, the cool
+  tint kept); the wide glow measured and lowered if it veils the darks.
+- Measured per depth layer (`tools/fener_katman.py`: the final frame binned by `--pview 3`'s depth: near < 30 m, sea,
+  island 0.2-1.2 km, back 1.5-3 km, ranges > 4 km, sky): front to back each paler, the near silhouettes near 0.
+- The window's glow in the fog (W5's accent, but a fog term): a small light in `fogRayBake`, if A asks for it.
+
+### 10.7 Steps (each ends with stills at A t1, A t5, B t3; for the beam also A t5.5, B t3.5)
+1. The layer measure; the before numbers.
+2. DEM mountains + the exp haze -> direction stills to Jarvis (rough, by phone).
+3. Far mist, the tau table, the 3-D `fogTau`.
+4. Values: lift, glow, ambient, sky, aureole.
+5. Wisps.
+6. Steadiness (A t0, t4.5, t5.5; B t0, t3; <= 0.0015), frame ms, bake s, VRAM; phone stills; log.
+Budget: the frame <= ~25 ms headless (wisps are the only per-frame addition, est. +1-2 ms); the bake may grow to ~6-8 s
+per shot (at load, both shots).
+
+### 10.8 Risks
+- The lamp in front of mountains in A (identity): the direction still decides; fallbacks scale 1.5, or haze thick
+  enough that the nearest range is a ghost behind the lamp.
+- Moon shadows darken the fog behind the island too much: the ambient is unshadowed; `volume.moon_scale` and the
+  aureole balance it.
+- A flat mist "line" (the thermocline lesson): soft exp top, varying height, never a step; edge-on at the horizon it
+  must not draw a bright stripe where the sea already merges into the fog.
+- Faceted ridgelines (a 25 m cell is ~7 px at 7 km): the 12.5 m resample and the detail; check 1:1 crops.
+- Wisp flicker: the band limit; kararlilik also at the aligned beam (A t5.5, B t3.5).
