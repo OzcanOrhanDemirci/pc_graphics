@@ -34,7 +34,7 @@ struct FMaterial {
     float alphaCutoff;
     float texelArea;     // texels of the albedo's (or the alpha's) level 0: the ray cone's level of detail
     float lumK;
-    float pad;
+    float far;           // > 0: the far mountains (art): their fog-sky light's gain, occluded over FenerParams.farAoM
 };
 
 struct FMesh {           // one bottom-level geometry (an island, a tree variant, the lighthouse ...)
@@ -137,6 +137,14 @@ struct FenerParams {
     // far mist at the mountains' feet, in the bake only (REVIZYON 10.2): density * ramp(r) * exp(-(y - top(x, z)) / height)
     float mistDensity, mistHeight, mistTop, mistTopVar, mistR0, mistR1, mistNoise, mistScale;
     float fogGround, fogGroundH;         // ground mist: + ground * exp(-y / groundH)
+    // the far mountains (art, REVIZYON 10.3): the moon is behind them, so their relief comes from the fog-sky light
+    // occluded over a long reach (gullies dark, shoulders open), an optional soft key from above, and snow
+    float farAoM;                        // the sky light's occlusion reach on far terrain (m)
+    float3 farKeyDir;                    // towards the key (normalised)
+    float farKeyK, farKeySoft;           // its irradiance in units of moonE; its cone's half-angle (rad)
+    float3 farSnow;                      // snow's albedo
+    float snowFrom, snowFade, snowVar, snowScale;   // the snow line (m), its soft band (+-m), its variation (+-m) over snowScale (m)
+    float snowNy0, snowNy1;              // snow thins out on slopes whose normal's y falls from ny1 to ny0
     float3 fogAmbient;                   // moonlit multiple scattering, radiance of an infinitely deep fog (RGB)
     float fogAmbientHalo, fogAmbientG;   // forward-scattering share and asymmetry of the ambient around the moon
     float3 nightSky;                     // radiance of the clear sky above the fog
@@ -157,7 +165,7 @@ struct FenerParams {
     // ---- fog light
     float volBeamScale, volBeamCap;      // art: in-scattered beam light gain and soft ceiling
     float volMoonScale;
-    float moonAureole, moonAureoleG;     // art: a tight forward lobe in the moon's single scattering (share, g)
+    float moonAureole, moonAureoleG;     // art: the aureole, a high haze's lobe around the moon behind the fog (share, g)
     float beamPhaseG, beamPhaseHalo;     // beam phase: HG(g) mixed with a sharper forward lobe (share)
 
     // ---- display

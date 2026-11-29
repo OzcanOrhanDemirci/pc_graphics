@@ -92,6 +92,17 @@ struct FenerApp {
         p.mistScale = cfg.f("mist.scale", 900.0f);
         p.fogGround = cfg.f("fog.ground", 1.0f / 160.0f);
         p.fogGroundH = cfg.f("fog.ground_height", 7.0f);
+        p.farAoM = cfg.f("far.ao_m", 1200.0f);
+        p.farKeyDir = normalize(cfg.v3("far.key_dir", make_float3(0.0f, 1.0f, -0.6f)));
+        p.farKeyK = cfg.f("far.key", 0.0f);
+        p.farKeySoft = cfg.f("far.key_soft_deg", 8.0f) * D2R;
+        p.farSnow = cfg.v3("mat.snow", make_float3(0.30f, 0.32f, 0.36f));
+        p.snowFrom = cfg.f("snow.from", 600.0f);
+        p.snowFade = cfg.f("snow.fade", 60.0f);
+        p.snowVar = cfg.f("snow.var", 150.0f);
+        p.snowScale = cfg.f("snow.scale", 700.0f);
+        p.snowNy0 = cfg.f("snow.ny0", 0.55f);
+        p.snowNy1 = cfg.f("snow.ny1", 0.75f);
         p.fogAmbient = cfg.v3("fog.ambient", make_float3(0.0025f, 0.0030f, 0.0035f));
         p.fogAmbientHalo = cfg.f("fog.halo", 0.25f);
         p.fogAmbientG = cfg.f("fog.halo_g", 0.75f);

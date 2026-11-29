@@ -171,6 +171,8 @@ static __forceinline__ __device__ float3 skyL(float3 o, float3 d, bool disc) {
     const float c = dot(d, params.moonDir);
     const float lit = 0.25f + 3.0f * henyeyGreenstein(c, 0.75f);
     L = L * (1.0f - cl * 0.6f) + params.nightSky * 0.30f * lit * cl * 8.0f;
+    // the aureole (art): the moon's light in a high thin haze, behind everything: the ridges below it stand out as edges
+    L += params.moonE * (params.moonAureole * henyeyGreenstein(c, params.moonAureoleG));
     if (disc) {
         const float edge = smoothstepf(params.moonCosMax - 0.00004f, params.moonCosMax + 0.00002f, c);
         L += params.moonDisc * (edge * (1.0f - 0.75f * cl));
@@ -331,13 +333,24 @@ static __forceinline__ __device__ float bitThreshold(unsigned int s, unsigned in
 // =====================================================================================================
 // light on a diffuse surface
 // =====================================================================================================
+// The far mountains' albedo (art): dark rock, and snow on gentle ground above a line that wanders with a soft noise;
+// per point from the smooth normal, so its edges follow the slopes and not the mesh's cells.
+static __forceinline__ __device__ float3 farAlbedo(float3 p, float3 n, float3 rock) {
+    const float line = params.snowFrom + params.snowVar * (2.0f * fbm(p.x / params.snowScale, p.z / params.snowScale, 3) - 1.0f);
+    const float s = smoothstepf(line - params.snowFade, line + params.snowFade, p.y) * smoothstepf(params.snowNy0, params.snowNy1, n.y);
+    return rock + (params.farSnow - rock) * s;
+}
+
 // What does not move, from fixed samples (set j: each sub-sample its own shift of the same net): the moon with its
 // shadow ray, the lantern's leak, the cabin window (nwin points on the pane), the fog-sky light (nsky cosine rays).
 // The beam's light goes out as a weight Lb (everything but the azimuth profile) at the lamp azimuth az. albedo: the
-// hit's (Hit.albedo); w0: the footprint of the point (its shadow rays' cones start that wide).
+// hit's (Hit.albedo); w0: the footprint of the point (its shadow rays' cones start that wide). The far mountains
+// (m.far > 0) get their snow, a long-reach sky light and the optional key (art: the moon is behind them).
 static __device__ float3 staticLight(float3 p, float3 n, float3 ng, const FMaterial& m, float3 albedo, float w0, unsigned int j, float3& Lb,
                                      float& az) {
     const float3 po = offsetRay(p, n);
+    const bool far = m.far > 0.0f;
+    if (far) albedo = farAlbedo(p, n, albedo);
     // a needle card is lit from behind (the moon faces the camera): its shadow rays leave from the light's side, or
     // every card would shadow itself and the wrap would never let the moon through a crown's rim
     const bool card = m.alphaTex != 0ull;
@@ -355,6 +368,15 @@ static __device__ float3 staticLight(float3 p, float3 n, float3 ng, const FMater
             const float T = through(from(params.moonDir), params.moonDir, 1e5f, w0, sm);
             L += params.moonE * (c * T * expf(-fogTau(p.y, params.moonDir.y, 1e6f)));
         }
+    }
+    // the far mountains' key (art): a soft light from above, one direction per sub-sample over its cone
+    if (far && params.farKeyK > 0.0f) {
+        const float2 u = net2(j, 41u);
+        const float r = params.farKeySoft * sqrtf(u.x), ph = 2.0f * M_PIf * u.y;
+        const Frame f = Frame::from(params.farKeyDir);
+        const float3 l = normalize(f.toWorld(make_float3(r * cosf(ph), r * sinf(ph), 1.0f)));
+        const float c = dot(n, l);
+        if (c > 0.0f) L += params.moonE * (params.farKeyK * c * through(po, l, 3e4f, w0, 0.0f) * expf(-fogTau(p.y, l.y, 1e6f)));
     }
     // lamp: the leak stays, the beam leaves as a weight
     {
@@ -392,16 +414,18 @@ static __device__ float3 staticLight(float3 p, float3 n, float3 ng, const FMater
     }
     L = L * albedo * INV_PIf;
     Lb = Lb * albedo * INV_PIf;
-    // the fog's own glow over the open hemisphere, occluded by cosine rays (the forest floor stays dark)
+    // the fog's own glow over the open hemisphere, occluded by cosine rays (the forest floor stays dark; on the far
+    // mountains over a long reach and with no floor: their gullies and cirques dark, their shoulders open)
     {
+        const float reach = far ? params.farAoM : 60.0f, open0 = far ? 0.0f : 0.15f;
         float3 Sk = make_float3(0.0f, 0.0f, 0.0f);
         for (unsigned int k = 0; k < params.nsky; ++k) {
             const float2 u = net2(k, j * 3u + 2u);
             const float3 d = sampleCosine(u.x, u.y, n);
-            const float open = through(from(d), d, 60.0f, w0, 0.5f);
-            Sk += fogAmbientL(d) * (open * 0.85f + 0.15f);
+            const float open = through(from(d), d, reach, w0, 0.5f);
+            Sk += fogAmbientL(d) * (open * (1.0f - open0) + open0);
         }
-        L += Sk / float(params.nsky) * albedo;
+        L += Sk / float(params.nsky) * albedo * (far ? m.far : 1.0f);
     }
     return L;
 }
@@ -579,7 +603,7 @@ static __device__ float fogRayBake(float3 o, float3 d, float tEnd, unsigned int 
     const float scat = 1.0f - expf(-fogTau(o.y, d.y, tEnd));
     if (scat <= 1e-5f || M == 0u) return 0.0f;
     const float cm = dot(d, params.moonDir);
-    const float ph = henyeyGreenstein(cm, 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf) + params.moonAureole * henyeyGreenstein(cm, params.moonAureoleG);
+    const float ph = henyeyGreenstein(cm, 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf);
     float m = 0.0f;
     for (unsigned int k = 0; k < M; ++k) {
         const float u = (k + (j + 0.5f) / S) / M;

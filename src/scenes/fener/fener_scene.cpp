@@ -479,8 +479,8 @@ static int fenerTreeMesh(const OrmanAssets& A, int proto, const Config& cfg, Fen
 // The far mountains: Copernicus GLO-30 heights of Lofoten (assets/fener/dem/lofoten.f32 from tools/fener_veri.py: 2321 x
 // 1601 at 25 m, x = -32000 + 25 i, z = -6000 + 25 j, the sea 0). Art: heights x dem.scale, the Earth's curvature taken
 // off, a Catmull-Rom resample to dem.step within dem.fine_km of the lighthouse (25 m beyond, one cell of overlap) and
-// ridged detail on the slopes; the sea sinks to -dem.sea_drop so the coast meets the water plane. Snow lies on gentle
-// ground above mat.snow_from. False when the file is missing (the ribbons stand in).
+// ridged detail on the slopes; the sea sinks to -dem.sea_drop so the coast meets the water plane. False when the file is
+// missing (the ribbons stand in).
 static float ridged2(float x, float y, int seed, int oct) {
     float s = 0, a = 0.5f, n = 0;
     for (int k = 0; k < oct; ++k) {
@@ -503,7 +503,6 @@ static bool demMountains(const Config& cfg, FMeshCPU& m) {
     m.name = "mountains";
     const float scale = cfg.f("dem.scale", 2.0f), drop = cfg.f("dem.sea_drop", 20.0f), detail = cfg.f("dem.detail", 8.0f);
     const float fine = cfg.f("dem.step", 12.5f), rFine = cfg.f("dem.fine_km", 14.0f) * 1000.0f;
-    const float snowFrom = cfg.f("mat.snow_from", 150.0f), snowNy = cfg.f("mat.snow_ny", 0.8f);
     const float kCurv = 0.87f / (2.0f * 6.371e6f);
     auto raw = [&](int i, int j) { return D[size_t(std::clamp(j, 0, NZ - 1)) * NX + size_t(std::clamp(i, 0, NX - 1))]; };
     auto cr = [](float p0, float p1, float p2, float p3, float t) {
@@ -549,10 +548,8 @@ static bool demMountains(const Config& cfg, FMeshCPU& m) {
                 if (std::max(std::max(h00, h10), std::max(h01, h11)) < -drop + 1.0f) continue;   // open sea
                 if (!keep(x0 + (i + 0.5f) * step, z0 + (j + 0.5f) * step)) continue;
                 const unsigned int a = vid(i, j), b = vid(i + 1, j), c = vid(i, j + 1), d = vid(i + 1, j + 1);
-                const float ny = 2.0f * step / std::sqrt(sqr(h10 + h11 - h00 - h01) + sqr(h01 + h11 - h00 - h10) + 4.0f * step * step);
-                const int mm = (ny > snowNy && (h00 + h10 + h01 + h11) * 0.25f > snowFrom) ? FM_SNOW : FM_FAR;
-                m.idx.push_back(make_uint3(a, c, d)); m.mat.push_back((unsigned char)mm);
-                m.idx.push_back(make_uint3(a, d, b)); m.mat.push_back((unsigned char)mm);
+                m.idx.push_back(make_uint3(a, c, d)); m.mat.push_back((unsigned char)FM_FAR);
+                m.idx.push_back(make_uint3(a, d, b)); m.mat.push_back((unsigned char)FM_FAR);
             }
     };
     const int nf = int(2.0f * rFine / fine) + 1, nzf = int((rFine - Z0) / fine) + 1;
@@ -584,7 +581,7 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     M(FM_WINDOW, make_float3(0, 0, 0), FK_WINDOW, cfg.v3("window.emission", make_float3(1.6f, 0.62f, 0.17f)));
     // the mountains: backlit by the moon; the wrap lets their ridges and side faces catch it at grazing (art)
     M(FM_FAR, cfg.v3("mat.far", make_float3(0.012f, 0.013f, 0.015f)), FK_DIFFUSE, make_float3(0, 0, 0), cfg.f("mat.far_wrap", 0.0f));
-    M(FM_SNOW, cfg.v3("mat.snow", make_float3(0.30f, 0.32f, 0.36f)), FK_DIFFUSE, make_float3(0, 0, 0), cfg.f("mat.far_wrap", 0.0f));
+    s.materials[FM_FAR].far = cfg.f("far.sky", 1.0f);   // the snow on them is the device's (farAlbedo)
 
     const float Ht = cfg.f("island.hill", 44.0f);
     s_viewA = cfg.v3("view.A.pos", s_viewA);
