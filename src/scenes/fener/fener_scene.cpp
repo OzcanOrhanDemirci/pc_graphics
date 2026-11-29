@@ -311,14 +311,28 @@ static void makeCabin(FMeshCPU& body, FMeshCPU& pane, float3 c, float yaw, float
 // ---------------------------------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------------------------------
-static float lighthouseIslandH(float x, float z, float Ht, float3 cabin) {
+// The island's coast radius at angle th (radians from +x towards +z), before the west point.
+static float islandCoastR(float th) {
+    return 215.0f + 45.0f * (fbm2(std::cos(th) * 1.4f + 3.0f, std::sin(th) * 1.4f + 5.0f, 21, 4) - 0.5f) * 2.0f;
+}
+// The west point, where shot A sees the island's left end: the coast runs out m metres into a low bare shore around
+// the angle th (width w, radians), and the forest thins and shortens towards it (Özcan, 11-29: "Solda karşı ada
+// biterken oraya bir sahil şeridi koyalım. Ağaçlar bir anda bitmek yerine solda seyrelerek sona ersin."). m = 0: none.
+struct IslandPoint {
+    float m = 0.0f, th = 2.7f, w = 0.35f;
+    float weight(float a) const { return m > 0.0f ? std::exp(-sqr(std::remainder(a - th, 6.2831853f) / w)) : 0.0f; }
+};
+static float lighthouseIslandH(float x, float z, float Ht, float3 cabin, const IslandPoint& pt = IslandPoint{}) {
     const float r = std::sqrt(x * x + z * z);
     const float th = std::atan2(z, x);
-    const float R = 215.0f + 45.0f * (fbm2(std::cos(th) * 1.4f + 3.0f, std::sin(th) * 1.4f + 5.0f, 21, 4) - 0.5f) * 2.0f;
+    const float R0 = islandCoastR(th), wp = pt.weight(th);
+    const float R = R0 + pt.m * wp;
     const float coast = sstep(R + 35.0f, R - 25.0f, r);
     float hill = Ht * std::exp(-std::pow(r / 95.0f, 1.7f));
-    const float rough = 2.5f * (fbm2(x / 9.0f, z / 9.0f, 31) - 0.5f) + 7.0f * (fbm2(x / 60.0f, z / 60.0f, 33) - 0.5f);
-    float h = lerp1(-14.0f, 2.5f + hill + rough * sstep(0.0f, 30.0f, R - r), coast);
+    // on the point the ground lies low and smooth: a shore of rock and shingle a metre above the water
+    const float low = wp * sstep(R0 - 60.0f, R0 + 10.0f, r);
+    const float rough = (2.5f * (fbm2(x / 9.0f, z / 9.0f, 31) - 0.5f) + 7.0f * (fbm2(x / 60.0f, z / 60.0f, 33) - 0.5f)) * (1.0f - 0.8f * low);
+    float h = lerp1(-14.0f, 2.5f - 1.4f * low + hill + rough * sstep(0.0f, 30.0f, R - r), coast);
     // the cabin's level yard
     const float dc = std::sqrt(sqr(x - cabin.x) + sqr(z - cabin.z));
     h = lerp1(h, cabin.y, sstep(16.0f, 9.0f, dc));
@@ -366,9 +380,10 @@ static float cameraIslandH(float x, float z) {
 float fenerGround(float x, float z) { return cameraIslandH(x, z); }
 
 // ground of both islands (the player walks on it); set up by buildFenerScene
+static IslandPoint s_point;
 static float s_Ht = 44.0f;
 static float3 s_cabin = {74.0f, 0.0f, -22.0f};
-float fenerTerrain(float x, float z) { return std::max(cameraIslandH(x, z), lighthouseIslandH(x, z, s_Ht, s_cabin)); }
+float fenerTerrain(float x, float z) { return std::max(cameraIslandH(x, z), lighthouseIslandH(x, z, s_Ht, s_cabin, s_point)); }
 
 static void placement(float m[12], float3 t, float s, float yaw) {
     const float c = std::cos(yaw) * s, n = std::sin(yaw) * s;
@@ -494,7 +509,13 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     s_cabin = cabin;
     s.cabin = cabin;
     const std::vector<float3> path = {{4.4f, 0, -1.4f}, {14, 0, -5}, {27, 0, -8}, {41, 0, -11}, {55, 0, -15}, {66, 0, -19}, {71, 0, -20}};
-    auto lhH = [&](float x, float z) { return lighthouseIslandH(x, z, Ht, cabin); };
+    IslandPoint point;
+    point.m = cfg.f("island.point_m", 35.0f);
+    point.th = cfg.f("island.point_deg", 210.0f) * PI / 180.0f;
+    point.w = cfg.f("island.point_w_deg", 20.0f) * PI / 180.0f;
+    s_point = point;
+    auto lhH = [&](float x, float z) { return lighthouseIslandH(x, z, Ht, cabin, point); };
+    auto lhH0 = [&](float x, float z) { return lighthouseIslandH(x, z, Ht, cabin); };   // without the point (the forest's draws)
 
     // ---- meshes: islands
     auto islandMat = [&](float x, float z, float h, float ny) {
@@ -608,24 +629,35 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
         return false;
     };
     // forest on the lighthouse island: jittered grid, clear around the tower, the cabin and the path
-    const float spacing = cfg.f("forest.spacing", 4.4f);
+    const float spacing = cfg.f("forest.spacing", 4.4f), taper = cfg.f("forest.taper_m", 110.0f);
     for (float x = -280; x < 280; x += spacing)
         for (float z = -280; z < 280; z += spacing) {
             const float px = x + (U(rng) - 0.5f) * spacing * 0.9f, pz = z + (U(rng) - 0.5f) * spacing * 0.9f;
-            const float g = lhH(px, pz);
-            if (g < 1.8f) continue;
+            // the ground without the point decides which draws a spot takes, so every other tree keeps its own
+            const float g0 = lhH0(px, pz);
+            if (g0 < 1.8f) continue;
             const float r = std::sqrt(px * px + pz * pz);
             if (r < 17.0f) continue;
             if (std::sqrt(sqr(px - cabin.x) + sqr(pz - cabin.z)) < 13.0f) continue;
             if (distToPolyline(px, pz, path) < 2.2f) continue;
             // slope
-            const float gx = lhH(px + 1, pz) - lhH(px - 1, pz), gz = lhH(px, pz + 1) - lhH(px, pz - 1);
+            const float gx = lhH0(px + 1, pz) - lhH0(px - 1, pz), gz = lhH0(px, pz + 1) - lhH0(px, pz - 1);
             if (std::sqrt(gx * gx + gz * gz) * 0.5f > 0.9f) continue;
             float h = 18.0f + 14.0f * U(rng);
             if (r < 40.0f) h = std::min(h, 10.0f + (r - 17.0f) * 0.55f);   // the tower rises above its own clearing
-            const bool edge = open10(px, pz, lhH) || r < 30.0f || distToPolyline(px, pz, path) < 9.0f;
+            const bool edge = open10(px, pz, lhH0) || r < 30.0f || distToPolyline(px, pz, path) < 9.0f;
             const int var = edge ? int(U(rng) * nFull) % nFull : nFull + int(U(rng) * nStand) % nStand;
-            place(varMesh[var], make_float3(px, g - 0.4f, pz), h, U(rng) * 2 * PI);
+            const float yaw = U(rng) * 2 * PI;
+            // towards the west point the forest thins and shortens, a few lone trees last, then the bare shore
+            const float g = lhH(px, pz);
+            if (g < 1.8f) continue;
+            const float th = std::atan2(pz, px), R0 = islandCoastR(th);
+            const float k = point.weight(th) * sstep(R0 - 20.0f - taper, R0 - 20.0f, r);
+            if (k > 0.0f) {
+                if (hash2(int(std::floor(px * 4.0f)), int(std::floor(pz * 4.0f)), 977) > std::pow(1.0f - k, 1.6f) + 0.05f * (k < 0.95f)) continue;
+                h *= 1.0f - 0.6f * k;
+            }
+            place(varMesh[var], make_float3(px, g - 0.4f, pz), h, yaw);
         }
     // back islands: smaller trees (they read as a serrated line)
     for (float x = -1600; x < 1500; x += 9.0f)
@@ -763,7 +795,7 @@ bool fenerMap(const FenerScene& s, const Config& cfg, const std::string& path) {
     const float Ht = cfg.f("island.hill", 44.0f);
     float3 cabin = make_float3(74.0f, 0.0f, -22.0f);
     cabin.y = Ht * std::exp(-std::pow(std::sqrt(74.0f * 74.0f + 22.0f * 22.0f) / 95.0f, 1.7f)) + 2.5f;
-    auto height = [&](float x, float z) { return std::max(lighthouseIslandH(x, z, Ht, cabin), cameraIslandH(x, z)); };
+    auto height = [&](float x, float z) { return std::max(lighthouseIslandH(x, z, Ht, cabin, s_point), cameraIslandH(x, z)); };
     auto toPx = [&](float x, float z, int& px, int& py) { px = int((x - x0) / mpp); py = int((z1 - z) / mpp); };   // north up
     for (int py = 0; py < H; ++py)
         for (int px = 0; px < W; ++px) {
