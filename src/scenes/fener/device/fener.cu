@@ -315,63 +315,13 @@ static __device__ float3 staticLight(float3 p, float3 n, const FMaterial& m, uns
 }
 
 // =====================================================================================================
-// the sea: a plane at y = 0 with a sum of wind waves (2nd-order Stokes crests), filtered by the pixel footprint
+// the sea's glints: masking of the wave facets (the waves themselves are fener_sea.cu's; read each frame below)
 // =====================================================================================================
-static __forceinline__ __device__ float3 waveNormal(float x, float z, float foot, float& sigU) {
-    float gx = 0.0f, gz = 0.0f, res = 0.0f;
-    const float steep = 0.050f;
-    for (int k = 0; k < 40; ++k) {
-        const float h1 = hashF(k * 3u + 101u), h2 = hashF(k * 3u + 102u), h3 = hashF(k * 3u + 103u);
-        const float wl = expf(lerpf(-1.05f, 2.64f, h1));                 // 0.35 .. 14 m
-        const float ang = 1.5f * M_PIf + (h2 - 0.5f) * 1.1f;             // travelling towards -z (the camera's shore)
-        const float kx = cosf(ang), kz = sinf(ang);
-        const float kk = 2.0f * M_PIf / wl;
-        const float A = steep * wl / (2.0f * M_PIf) * (0.6f + 0.6f * h3);
-        float om = sqrtf(9.81f * kk);
-        if (params.waveLoop > 0.0f) {   // a loop: the nearest whole number of periods in waveLoop seconds (at least one)
-            const float turn = 6.2831853f / params.waveLoop;
-            om = fmaxf(1.0f, rintf(om / turn)) * turn;
-        }
-        const float ph = kk * (x * kx + z * kz) - om * params.time + 6.2831853f * hashF(k * 7u + 5u);
-        const float fd = expf(-sqr(foot / (wl * 0.22f)));
-        const float s = -A * kk * (sinf(ph) + 0.7f * sinf(2.0f * ph)) * fd;
-        gx += s * kx;
-        gz += s * kz;
-        res += sqr(A * kk * fd) * 0.75f;
-    }
-    sigU = sqrtf(fmaxf(0.13f * 0.13f - res, 0.004f));
-    return normalize(make_float3(-gx, 1.0f, -gz));
-}
 // Smith masking for Beckmann slopes (Walter et al. 2007): the waves hide each other at grazing angles.
 static __forceinline__ __device__ float smithG1(float cosT, float sig) {
     const float c = clampf(cosT, 1e-4f, 1.0f);
     const float a = c / (sig * sqrtf(fmaxf(1.0f - c * c, 1e-8f)));
     return a >= 1.6f ? 1.0f : (3.535f * a + 2.181f * a * a) / (1.0f + 2.276f * a + 2.577f * a * a);
-}
-// Beckmann glint of a small light seen in the sea (unresolved wave slopes): radiance per unit irradiance.
-static __forceinline__ __device__ float glint(float3 l, float3 v, float3 n, float sig, float F, float cosv) {
-    const float3 h = normalize(l + v);
-    const float ch = clampf(dot(h, n), 1e-3f, 1.0f);
-    const float tan2 = (1.0f - ch * ch) / (ch * ch);
-    const float D = expf(-tan2 / (sig * sig)) / (M_PIf * sig * sig * ch * ch * ch * ch);
-    const float G = smithG1(cosv, sig) * smithG1(dot(l, n), sig);
-    return D * G * F / (4.0f * cosv);
-}
-
-struct SeaPoint {
-    float3 d, P, n;
-    float t, sigU, F, cosv;
-};
-static __forceinline__ __device__ SeaPoint seaPoint(const FCamera& cam, unsigned int x, unsigned int y, unsigned int j) {
-    SeaPoint s;
-    s.d = subRay(cam, x, y, j);
-    s.t = cam.pos.y / fmaxf(-s.d.y, 1e-6f);
-    s.P = cam.pos + s.d * s.t;
-    const float foot = s.t * (2.0f * cam.tanHalfY / params.height) / fmaxf(-s.d.y, 0.02f);
-    s.n = waveNormal(s.P.x, s.P.z, foot, s.sigU);
-    s.cosv = clampf(dot(s.n, -s.d), 1e-3f, 1.0f);
-    s.F = 0.02f + 0.98f * powf(1.0f - s.cosv, 5.0f);
-    return s;
 }
 
 // =====================================================================================================
@@ -414,7 +364,8 @@ extern "C" __global__ void __raygen__bakeSurface() {
     const unsigned int S = params.S;
     const float invS = 1.0f / float(S);
     float3 stat = make_float3(0.0f, 0.0f, 0.0f);
-    unsigned long long seaMask = 0ull;
+    unsigned long long seaMask = 0ull, visMoon = 0ull, visLamp = 0ull, visWin = 0ull;
+    const float3 wc = params.winCorner + (params.winU + params.winV) * 0.5f;
     float3 bw[FENER_MAX_S];
     float baz[FENER_MAX_S];
     int nb = 0;
@@ -444,10 +395,18 @@ extern "C" __global__ void __raygen__bakeSurface() {
             stat += (L * T + fogAmbientL(d) * (1.0f - T)) * invS;
             depth = h.t;
             nrm = h.ns;
-        } else if (tSea < 1e29f) {   // the sea: drawn each frame; its fog is here
+        } else if (tSea < 1e29f) {   // the sea: drawn each frame; its fog is here, and which small lights it sees
             seaMask |= 1ull << j;
             stat += fogAmbientL(d) * ((1.0f - expf(-fogTau(o.y, d.y, tSea))) * invS);
             depth = tSea;
+            const float3 P = make_float3(o.x + d.x * tSea, 0.02f, o.z + d.z * tSea);
+            if (visible(P, params.moonDir, 1e5f)) visMoon |= 1ull << j;
+            const float3 vl = params.lampPos - P, vw = wc - P;
+            const float rl = length(vl), rw = length(vw);
+            // the streak reflects the whole glazing (2.4 m in radius): stop outside the mullions and the low wall,
+            // which hide only slivers of it (one mullion faces shot A and hid the lamp from all the water between)
+            if (visible(P, vl / rl, rl - 2.7f)) visLamp |= 1ull << j;
+            if (visible(P, vw / rw, rw - 0.05f)) visWin |= 1ull << j;
         } else {
             stat += skyL(o, d, true) * invS;
             depth = 1e30f;
@@ -462,6 +421,9 @@ extern "C" __global__ void __raygen__bakeSurface() {
     V.lamp[2 * size_t(i)] = p0;
     V.lamp[2 * size_t(i) + 1] = p1;
     V.sea[i] = seaMask;
+    V.seaVis[3 * size_t(i)] = visMoon;
+    V.seaVis[3 * size_t(i) + 1] = visLamp;
+    V.seaVis[3 * size_t(i) + 2] = visWin;
     V.gdepth[i] = g0;
 }
 
@@ -696,58 +658,165 @@ extern "C" __global__ void __raygen__mirror() {
     params.mirrorL[i] = make_float4(c.x, c.y, c.z, m.w);
 }
 
+// =====================================================================================================
+// each frame: the sea. Tessendorf's waves in cascades (fener_sea.cu), read as LEAN moments over each sub-sample's
+// footprint on the water: their mean slope tilts the reflection; the slopes the footprint cannot resolve widen it
+// (the mirror image's pyramid) and spread the small lights' glints (a Gaussian in slope space). REVIZYON §8 B, C.
+// =====================================================================================================
+struct SeaSlopes {
+    float mx, mz;              // the footprint's mean slope (dh/dx, dh/dz of the displaced surface)
+    float cxx, czz, cxz;       // the covariance of the slopes in it: what the footprint does not resolve
+};
+// art: static calm streaks (slicks: the short waves damped, the water glassy), stretched along the wind (-z); each
+// octave fades to its mean where the footprint outgrows it. A factor on the short waves' slopes.
+static __forceinline__ __device__ float seaSlick(float x, float z, float foot) {
+    float s = 0.0f, n = 0.0f, a = 1.0f, L = params.seaSlickScale;
+    for (int k = 0; k < 3; ++k) {
+        const float f = expf(-sqr(foot / (0.35f * L)));
+        s += a * lerpf(0.5f, vnoise(x / L + 31.7f * k, z / (2.5f * L) + 7.3f * k), f);
+        n += a;
+        a *= 0.5f;
+        L *= 0.45f;
+    }
+    return lerpf(params.seaSlickMin, params.seaSlickMax, smoothstepf(0.3f, 0.7f, s / n));
+}
+// The slopes over a footprint on the water at (px, pz), its edges gx, gy (metres along x, z).
+static __device__ SeaSlopes seaSlopes(float px, float pz, float2 gx, float2 gy) {
+    // undo the horizontal displacement once (the two long cascades; the short one moves millimetres)
+    float x0 = px, z0 = pz;
+    for (int c = 0; c < 2; ++c) {
+        const float k = params.seaInvPatch[c];
+        const float4 t0 = tex2DGrad<float4>(cudaTextureObject_t(params.seaT0[c]), px * k, pz * k, gx * k, gy * k);
+        x0 -= t0.x;
+        z0 -= t0.y;
+    }
+    const float foot = sqrtf(fmaxf(gx.x * gx.x + gx.y * gx.y, gy.x * gy.x + gy.y * gy.y));
+    const float m = seaSlick(x0, z0, foot);
+    SeaSlopes s = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    for (int c = 0; c < FENER_SEA_CASCADES; ++c) {
+        const float k = params.seaInvPatch[c];
+        const float4 t0 = tex2DGrad<float4>(cudaTextureObject_t(params.seaT0[c]), x0 * k, z0 * k, gx * k, gy * k);
+        const float4 t1 = tex2DGrad<float4>(cudaTextureObject_t(params.seaT1[c]), x0 * k, z0 * k, gx * k, gy * k);
+        const float iw = 1.0f / fmaxf(t1.w, 1e-6f);
+        const float mx = t0.z * iw, mz = t0.w * iw;
+        const float g = c == 0 ? 1.0f : m;   // the slicks calm the short waves, not the long ones
+        s.mx += g * mx;
+        s.mz += g * mz;
+        s.cxx += g * g * fmaxf(t1.x * iw - mx * mx, 0.0f);
+        s.czz += g * g * fmaxf(t1.y * iw - mz * mz, 0.0f);
+        s.cxz += g * g * (t1.z * iw - mx * mz);
+    }
+    s.cxx += params.seaTailVar * m * m;   // the waves shorter than the finest cascade
+    s.czz += params.seaTailVar * m * m;
+    return s;
+}
+// The eye's ray d reflected by a facet of slope (sx, sz); a facet turned away makes it skim the water.
+static __forceinline__ __device__ float3 seaReflect(float3 d, float sx, float sz) {
+    float3 r = reflect3(d, normalize(make_float3(-sx, 1.0f, -sz)));
+    r.y = fabsf(r.y) + 1e-4f;
+    return normalize(r);
+}
 // What a wave at P reflects along r: the mirror image at the point the flat reflection reaches (its distance L0 along
-// r), seen from the mirrored eye.
-static __forceinline__ __device__ float3 mirrorLookup(float3 eye, float3 P, float3 r, float L0) {
+// r), seen from the mirrored eye; normalised texture coordinates.
+static __forceinline__ __device__ float2 mirrorUV(float3 eye, float3 P, float3 r, float L0) {
     const float3 v = L0 < 1e29f ? normalize(P + r * L0 - eye) : r;
-    float2 px = mirrorPixel(v);
-    px.x = clampf(px.x, 0.5f, params.mW - 0.5f);
-    px.y = clampf(px.y, 0.5f, params.mH - 0.5f);
-    return f3(bilinear(params.mirrorL, int(params.mW), int(params.mH), px.x, px.y));
+    const float2 px = mirrorPixel(v);
+    return make_float2(px.x / params.mW, px.y / params.mH);
+}
+// Beckmann roughness of the slopes along w's horizontal direction (Smith's masking).
+static __forceinline__ __device__ float seaAlpha(float3 w, const SeaSlopes& s) {
+    const float a = w.x * w.x + w.z * w.z;
+    const float var = a < 1e-8f ? 0.5f * (s.cxx + s.czz) : (w.x * w.x * s.cxx + w.z * w.z * s.czz + 2.0f * w.x * w.z * s.cxz) / a;
+    return sqrtf(2.0f * fmaxf(var, 1e-6f));
+}
+// A small light (direction l) in the waves, per unit irradiance: the footprint's facets as a Gaussian in slope space
+// (mean, covariance: LEAN), D = N(slope of h) / cos^4(h), radiance = F D G / (4 cos v) over the mean plane.
+static __device__ float seaGlint(float3 l, float3 v, const SeaSlopes& s, float ixx, float izz, float ixz, float sqrtDet) {
+    float3 h = l + v;
+    if (h.y <= 1e-5f || l.y <= 0.0f) return 0.0f;
+    h = normalize(h);
+    const float ex = -h.x / h.y - s.mx, ez = -h.z / h.y - s.mz;
+    const float q = ex * ex * ixx + ez * ez * izz + 2.0f * ex * ez * ixz;
+    if (q > 80.0f) return 0.0f;
+    const float D = expf(-0.5f * q) / (2.0f * M_PIf * sqrtDet * sqr(sqr(h.y)));
+    const float F = 0.02f + 0.98f * powf(1.0f - clampf(dot(h, v), 0.0f, 1.0f), 5.0f);
+    const float G = smithG1(v.y, seaAlpha(v, s)) * smithG1(l.y, seaAlpha(l, s));
+    return F * D * G / (4.0f * fmaxf(v.y, 1e-3f));
 }
 
 extern "C" __global__ void __raygen__sea() {
     const uint3 idx = optixGetLaunchIndex();
     const unsigned int x = idx.x, y = idx.y, i = y * params.width + x;
-    const unsigned long long mask = params.v.sea[i];
+    const FBakeView& V = params.v;
+    const unsigned long long mask = V.sea[i];
     if (!mask) { params.seaL[i] = make_float4(0.0f, 0.0f, 0.0f, 0.0f); return; }
-    const FCamera& cam = params.v.cam;
+    const FCamera& cam = V.cam;
     const float3 o = cam.pos, eye = make_float3(o.x, -o.y, o.z);
     const unsigned int S = params.S;
+    // a sub-sample's share of the pixel (a side of 1 / sqrt(S)): the camera ray's change across it
+    const float fs = rsqrtf(float(S));
+    const float3 dDx = cam.right * (2.0f * cam.tanHalfX / params.width * fs), dDy = cam.up * (-2.0f * cam.tanHalfY / params.height * fs);
+    const unsigned long long visMoon = V.seaVis[3 * size_t(i)], visLamp = V.seaVis[3 * size_t(i) + 1], visWin = V.seaVis[3 * size_t(i) + 2];
     const float3 wc = params.winCorner + (params.winU + params.winV) * 0.5f;
     const float winArea = length(cross(params.winU, params.winV));
+    const float3 moonE = params.moonDisc * ((1.0f - params.moonCosMax) * 2.0f * M_PIf * params.moonGlintK);
     float3 acc = make_float3(0.0f, 0.0f, 0.0f);
     for (unsigned int j = 0; j < S; ++j) {
         if (!((mask >> j) & 1ull)) continue;
-        const SeaPoint s = seaPoint(cam, x, y, j);
-        const float3 v = -s.d;
-        float3 r = reflect3(s.d, s.n);
-        r.y = fabsf(r.y) + 1e-4f;
-        r = normalize(r);
-        // the flat reflection's distance: the mirror image's, along the flat reflected ray (nearest pixel)
-        const float2 pf = mirrorPixel(make_float3(s.d.x, -s.d.y, s.d.z));
-        const unsigned int fx = min(unsigned(fmaxf(pf.x, 0.0f)), params.mW - 1), fy = min(unsigned(fmaxf(pf.y, 0.0f)), params.mH - 1);
-        const float L0 = params.mirrorL[fy * params.mW + fx].w;
-        float3 L = mirrorLookup(eye, s.P, r, L0) * s.F + params.waterDeep * (1.0f - s.F);
-        // glints of the small lights: moon, lamp, window
-        L += params.moonDisc * (glint(params.moonDir, v, s.n, s.sigU, s.F, s.cosv) * (1.0f - params.moonCosMax) * 2.0f * M_PIf * params.moonGlintK);
-        {
-            const float3 vl = params.lampPos - s.P;
+        // the sub-sample's point on the water and its footprint there (anisotropic where the view grazes)
+        const float cu = (2.0f * (x + params.sub[j].x) / params.width - 1.0f) * cam.tanHalfX;
+        const float cv = (1.0f - 2.0f * (y + params.sub[j].y) / params.height) * cam.tanHalfY;
+        const float3 Dn = cam.fwd + cam.right * cu + cam.up * cv;
+        const float sD = -o.y / fminf(Dn.y, -1e-7f);
+        const float3 P = make_float3(o.x + Dn.x * sD, 0.0f, o.z + Dn.z * sD);
+        const float3 d = normalize(Dn), v = -d;
+        const float3 fx = (dDx - Dn * (dDx.y / Dn.y)) * sD, fy = (dDy - Dn * (dDy.y / Dn.y)) * sD;
+        const SeaSlopes sl = seaSlopes(P.x, P.z, make_float2(fx.x, fx.z), make_float2(fy.x, fy.z));
+        // the reflection: the mirror image along the mean slope's ray, filtered over the slopes' spread (the
+        // covariance's Cholesky columns, k sigma each, give the lookup's two axes)
+        const float3 n = normalize(make_float3(-sl.mx, 1.0f, -sl.mz));
+        // art: the reflectance raised to a power: the near water (steeper, low F) darker, the far water (F near 1,
+        // grazing) still the fog it reflects, so the sea merges into it without a horizon line
+        const float F = powf(0.02f + 0.98f * powf(1.0f - clampf(dot(n, v), 0.0f, 1.0f), 5.0f), params.waterFresnelPow);
+        const float2 pf = mirrorPixel(make_float3(d.x, -d.y, d.z));
+        const unsigned int qx = min(unsigned(fmaxf(pf.x, 0.0f)), params.mW - 1), qy = min(unsigned(fmaxf(pf.y, 0.0f)), params.mH - 1);
+        const float L0 = params.mirrorL[qy * params.mW + qx].w;
+        const float ca = sqrtf(fmaxf(sl.cxx, 1e-12f)), cb = sl.cxz / ca, cc = sqrtf(fmaxf(sl.czz - cb * cb, 1e-12f));
+        const float k = params.mirrorRoughK;
+        const float2 m0 = mirrorUV(eye, P, seaReflect(d, sl.mx, sl.mz), L0);
+        const float2 m1 = mirrorUV(eye, P, seaReflect(d, sl.mx + k * ca, sl.mz + k * cb), L0);
+        const float2 m2 = mirrorUV(eye, P, seaReflect(d, sl.mx, sl.mz + k * cc), L0);
+        const float4 mi = tex2DGrad<float4>(cudaTextureObject_t(params.mirrorTex), m0.x, m0.y, m1 - m0, m2 - m0);
+        float3 L = f3(mi) * F + params.waterDeep * (1.0f - F);
+        // the small lights' glints: moon, lamp (its beams sweep the crests), window; each where the bake saw it
+        const float det = fmaxf(sl.cxx * sl.czz - sl.cxz * sl.cxz, 1e-14f), id = 1.0f / det;
+        const float ixx = sl.czz * id, izz = sl.cxx * id, ixz = -sl.cxz * id, sq = sqrtf(det);
+        if ((visMoon >> j) & 1ull)
+            L += moonE * (seaGlint(params.moonDir, v, sl, ixx, izz, ixz, sq) * expf(-fogTau(0.0f, params.moonDir.y, 1e6f)));
+        if ((visLamp >> j) & 1ull) {
+            const float3 vl = params.lampPos - P;
             const float rl = length(vl);
             const float3 wl = vl / rl;
-            const float E = lampIntensity(-wl, true) / (rl * rl) * expf(-fogTau(s.P.y, wl.y, rl)) * params.lampSurfK;
-            L += params.lampColor * (E * glint(wl, v, s.n, s.sigU, s.F, s.cosv));
+            // the lantern as the eye sees its glazing towards P (base glow, the beams when they face P), times an
+            // art area: its streak flares as a beam turns towards the water
+            const float Lg = params.lampGlassBase + params.lampGlassK * lampVert(-wl) * lampAzProfile(lampAz(-wl));
+            const float E = Lg * params.lampGlintK / (rl * rl) * expf(-fogTau(0.0f, wl.y, rl));
+            L += params.lampColor * (E * seaGlint(wl, v, sl, ixx, izz, ixz, sq));
         }
-        {
-            const float3 vw = wc - s.P;
+        if ((visWin >> j) & 1ull) {
+            const float3 vw = wc - P;
             const float rw = length(vw);
             const float3 ww = vw / rw;
-            const float E = fmaxf(-dot(ww, params.winN), 0.0f) * winArea / (rw * rw);
-            L += params.winRadiance * (E * glint(ww, v, s.n, s.sigU, s.F, s.cosv) * expf(-fogTau(s.P.y, ww.y, rw)));
+            const float E = fmaxf(-dot(ww, params.winN), 0.0f) * winArea / (rw * rw) * expf(-fogTau(0.0f, ww.y, rw));
+            L += params.winRadiance * (E * seaGlint(ww, v, sl, ixx, izz, ixz, sq));
         }
-        acc += L * expf(-fogTau(o.y, s.d.y, s.t));
+        acc += L * expf(-fogTau(o.y, d.y, sD * length(Dn)));
     }
     acc = acc / float(S);
+    if (params.view == 5) {   // debug: the share of the sea sub-samples that see the moon, the lamp, the window
+        const float n = float(__popcll(mask));
+        acc = make_float3(__popcll(visMoon & mask) / n, __popcll(visLamp & mask) / n, __popcll(visWin & mask) / n) * 4.0f;
+    }
     params.seaL[i] = make_float4(acc.x, acc.y, acc.z, 0.0f);
 }
 
@@ -781,7 +850,7 @@ extern "C" __global__ void __raygen__compose() {
         if (b.x + b.y + b.z > 0.0f) surf += f3(b) * lampAzProfile(b.w);
     }
     const float3 fog = params.moonE * st.w + beamCap(params.lampColor * (beamFog(x, y, i) + V.leak[i]));
-    float3 c = params.view == 1 ? surf : params.view == 2 ? fog : surf + fog;
+    float3 c = params.view == 1 ? surf : params.view == 2 ? fog : params.view == 5 ? f3(params.seaL[i]) : surf + fog;
     c = fmaxf3(c, make_float3(0.0f, 0.0f, 0.0f));
     params.hdr[i] = make_float4(c.x, c.y, c.z, 1.0f);
     // the narrow glow's source: only what is really bright (the lamp, the window, the moon)

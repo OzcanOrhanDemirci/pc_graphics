@@ -12,6 +12,9 @@
 #define FENER_MAX_MESHES 64
 #define FENER_GLOW_LEVELS 7
 #define FENER_MAX_S 64            // sub-samples per pixel: 16 live, 64 for the reference
+#ifndef FENER_SEA_CASCADES
+#define FENER_SEA_CASCADES 3      // the waves' FFT cascades (fener_sea.h)
+#endif
 
 enum FenerMaterialKind : int {
     FK_DIFFUSE = 0,      // Lambert: terrain, bark, needles, wood, stone
@@ -53,6 +56,7 @@ struct FBakeView {
     float4* lamp;                // per pixel 2 pairs: rgb the beam's light on what the pixel sees (every constant in),
                                  // w the lamp azimuth it needs; times the beams' azimuth profile each frame
     unsigned long long* sea;     // per pixel: bit j set when sub-sample j sees the sea
+    unsigned long long* seaVis;  // per pixel 3 masks: bit j set when sea sub-sample j sees the moon, the lamp, the window
     unsigned short* depth;       // per pixel S: distance to sub-sample j's first hit, log-encoded
     unsigned int* vis;           // per pixel nv / 32 words: the lamp's visibility of the fog samples (bit j * K + k)
     float* leak;                 // per pixel: the lantern's omni leak scattered in the fog (times lampColor)
@@ -80,7 +84,6 @@ struct FenerParams {
     const float4* glowNarrow;
     uchar4* output;
     float time;                          // seconds: waves, beam rotation
-    float waveLoop;                      // > 0: every wave's period divides this many seconds (a seamless loop)
 
     // ---- the fixed sampling (the same pattern in every pixel and every frame)
     unsigned int S;                      // sub-samples per pixel (a (0,2)-net, sub[])
@@ -123,6 +126,17 @@ struct FenerParams {
     float3 nightSky;                     // radiance of the clear sky above the fog
     float3 waterDeep;                    // radiance of the water body seen through the surface
     float moonGlintK;                    // art: the moon's path on the sea
+    float lampGlintK;                    // art: the lantern's streak on the sea (its glazing's radiance times this area, m^2)
+    float waterFresnelPow;               // art: the sea's reflectance F^pow (> 1: a darker body, the horizon unchanged)
+
+    // ---- the sea's waves (fener_sea.cu: Tessendorf's FFT in cascades, as LEAN moment pyramids; REVIZYON §8)
+    unsigned long long seaT0[FENER_SEA_CASCADES];   // texture objects over the undisplaced grid (wrap, normalised):
+    unsigned long long seaT1[FENER_SEA_CASCADES];   // T0 = (l Dx, l Dz, J sx, J sz), T1 = (J sx^2, J sz^2, J sx sz, J)
+    float seaInvPatch[FENER_SEA_CASCADES];          // 1 / the cascade's patch (m)
+    float seaTailVar;                    // slope variance per axis of the waves shorter than the finest cascade
+    float seaSlickScale, seaSlickMin, seaSlickMax;  // art: static calm streaks scaling the short waves (m, factors)
+    unsigned long long mirrorTex;        // the mirror image's mip pyramid (normalised, clamped)
+    float mirrorRoughK;                  // the rough reflection's lookup: footprint per sigma of slope
 
     // ---- fog light
     float volBeamScale, volBeamCap;      // art: in-scattered beam light gain and soft ceiling

@@ -28,8 +28,8 @@ static std::string stamp() {
 }
 
 static void printTimes(const FenerTimes& t) {
-    std::printf("passes: mirror %.2f  sea %.2f  compose %.2f  glow %.2f  final %.2f  = %.2f ms\n", t.mirror, t.sea, t.compose, t.glow, t.final,
-                t.total());
+    std::printf("passes: waves %.2f  mirror %.2f  pyramid %.2f  sea %.2f  compose %.2f  glow %.2f  final %.2f  = %.2f ms\n", t.waves,
+                t.mirror, t.pyramid, t.sea, t.compose, t.glow, t.final, t.total());
 }
 
 int runFenerCli(int argc, char** argv) {

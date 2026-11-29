@@ -75,10 +75,12 @@ bool FenerRenderer::init(unsigned int width, unsigned int height, const std::str
     params_.mW = mirrorW;
     params_.mH = mirrorH;
     params_.mirrorL = devAlloc<float4>(size_t(mirrorW) * mirrorH);
+    mirrorPyr_.init(int(mirrorW), int(mirrorH));
+    params_.mirrorTex = mirrorPyr_.texture();
     params_.hdr = devAlloc<float4>(n);
     params_.emissive = devAlloc<float4>(n);
     params_.output = devAlloc<uchar4>(n);
-    frameBytes_ = n * (3 * sizeof(float4) + sizeof(uchar4)) + size_t(mirrorW) * mirrorH * sizeof(float4);
+    frameBytes_ = n * (3 * sizeof(float4) + sizeof(uchar4)) + size_t(mirrorW) * mirrorH * sizeof(float4) * 7 / 3;   // + its pyramid
     unsigned int w = width, h = height;
     for (int k = 0; k < kWideLevels; ++k) {
         w = std::max(1u, w / 2);
@@ -379,6 +381,7 @@ double FenerRenderer::bakeView(int v, const FCamera& cam, float exposure) {
     b.stat = viewAlloc<float4>(v, n);
     b.lamp = viewAlloc<float4>(v, 2 * n);
     b.sea = viewAlloc<unsigned long long>(v, n);
+    b.seaVis = viewAlloc<unsigned long long>(v, 3 * n);
     b.depth = viewAlloc<unsigned short>(v, n * params_.S);
     b.vis = viewAlloc<unsigned int>(v, n * (params_.nv / 32));
     b.leak = viewAlloc<float>(v, n);
@@ -412,6 +415,18 @@ double FenerRenderer::bakeView(int v, const FCamera& cam, float exposure) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
+void FenerRenderer::setSea(const FenerSeaSettings& s) {
+    CUDA_CHECK(cudaDeviceSynchronize());
+    sea_.init(s);
+    // per cascade: h0, omega, 4 complex fields, two float4 pyramids
+    seaBytes_ = size_t(FENER_SEA_CASCADES) * s.N * s.N * (sizeof(float2) + sizeof(float) + 4 * sizeof(float2) + 2 * sizeof(float4) * 4 / 3);
+    for (int c = 0; c < FENER_SEA_CASCADES; ++c) {
+        params_.seaT0[c] = sea_.tex0(c);
+        params_.seaT1[c] = sea_.tex1(c);
+        params_.seaInvPatch[c] = 1.0f / s.patch[c];
+    }
+}
+
 void FenerRenderer::useView(int v) {
     cur_ = v;
     params_.v = views_[v];
@@ -420,7 +435,14 @@ void FenerRenderer::useView(int v) {
 void FenerRenderer::renderFrame() {
     params_.v = views_[cur_];
     if (!baked_[cur_]) return;
+    sea_.update(params_.time, stream_);   // the waves at this moment (their own GPU time)
+    times_.waves = sea_.ms;
     launch(rgMirror_, params_.mW, params_.mH, &times_.mirror);
+    CUDA_CHECK(cudaEventRecord(ev0_, stream_));
+    mirrorPyr_.build(params_.mirrorL, stream_);   // the rough reflections read its pyramid
+    CUDA_CHECK(cudaEventRecord(ev1_, stream_));
+    CUDA_CHECK(cudaEventSynchronize(ev1_));
+    cudaEventElapsedTime(&times_.pyramid, ev0_, ev1_);
     launch(rgSea_, width_, height_, &times_.sea);
     launch(rgCompose_, width_, height_, &times_.compose);
     CUDA_CHECK(cudaEventRecord(ev0_, stream_));
@@ -446,6 +468,8 @@ void FenerRenderer::downloadHdr(std::vector<float4>& out) {
 // The OptiX objects; the device memory goes with the application's device reset after every scene (app.cpp).
 void FenerRenderer::shutdown() {
     cudaDeviceSynchronize();
+    sea_.release();
+    mirrorPyr_.release();
     if (pipeline_) optixPipelineDestroy(pipeline_);
     for (auto g : groups_) optixProgramGroupDestroy(g);
     if (module_) optixModuleDestroy(module_);

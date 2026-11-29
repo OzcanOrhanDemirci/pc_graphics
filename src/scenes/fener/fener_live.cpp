@@ -165,7 +165,7 @@ public:
         if (paused_) s.chips.push_back({L("Zaman durdu", "Time paused"), true});
         const char* views[] = {"", L("Yalnız yüzey", "Surface only"), L("Yalnız sis", "Fog only"), L("Derinlik", "Depth"), "Normal"};
         if (f_.renderer.params().view > 0 && f_.renderer.params().view < 5) s.chips.push_back({views[f_.renderer.params().view], true});
-        s.metrics.push_back({L("Deniz", "Sea"), num(tm.mirror + tm.sea, 1) + " ms"});
+        s.metrics.push_back({L("Deniz", "Sea"), num(tm.water(), 1) + " ms"});
         s.metrics.push_back({L("Huzme ve sis", "Beams and fog"), num(tm.compose, 1) + " ms"});
         s.metrics.push_back({L("Parlama", "Glow"), num(tm.glow + tm.final, 1) + " ms"});
         s.metrics.push_back({L("Pozlama", "Exposure"), num(f_.ev[f_.view], 2) + " EV"});

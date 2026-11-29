@@ -84,7 +84,13 @@ struct FenerApp {
         p.nightSky = cfg.v3("sky.night", make_float3(0.0010f, 0.0014f, 0.0022f));
         p.waterDeep = cfg.v3("water.deep", make_float3(0.0004f, 0.0008f, 0.0010f));
         p.moonGlintK = cfg.f("water.moon_glint", 13.0f);
-        p.waveLoop = cfg.f("water.loop", 0.0f);
+        p.lampGlintK = cfg.f("water.lamp_glint", 2000.0f);
+        p.waterFresnelPow = cfg.f("water.fresnel_pow", 1.0f);
+        p.seaTailVar = cfg.f("sea.tail_var", 0.0005f);
+        p.seaSlickScale = cfg.f("sea.slick_scale", 120.0f);
+        p.seaSlickMin = cfg.f("sea.slick_min", 0.3f);
+        p.seaSlickMax = cfg.f("sea.slick_max", 1.2f);
+        p.mirrorRoughK = cfg.f("mirror.rough_k", 2.5f);
         p.volBeamScale = cfg.f("volume.beam_scale", 2.6f);
         p.volBeamCap = cfg.f("volume.beam_cap", 0.09f);
         p.volMoonScale = cfg.f("volume.moon_scale", 1.0f);
@@ -98,6 +104,31 @@ struct FenerApp {
         p.vignette = cfg.f("display.vignette", 0.28f);
         renderer.setMirror(cfg.f("mirror.el_max_deg", 48.0f) * D2R, cfg.f("mirror.margin_deg", 20.0f) * D2R);
         renderer.setSampling(sampling());
+        renderer.setSea(seaSettings());
+    }
+    // the waves (fener_sea.h); --loop rounds their periods to the loop's length (water.loop) instead of sea.loop
+    FenerSeaSettings seaSettings() const {
+        FenerSeaSettings s;
+        const float3 patch = cfg.v3("sea.patch", make_float3(256.0f, 37.3f, 6.1f));
+        s.N = cfg.i("sea.n", 512);
+        s.patch[0] = patch.x;
+        s.patch[1] = patch.y;
+        s.patch[2] = patch.z;
+        s.minWave = cfg.f("sea.min_wave", 0.03f);
+        s.wind = cfg.f("sea.wind", 4.0f);
+        s.windDirDeg = cfg.f("sea.wind_dir_deg", -90.0f);
+        s.fetchKm = cfg.f("sea.fetch_km", 2.0f);
+        s.gamma = cfg.f("sea.gamma", 3.3f);
+        s.spread = cfg.f("sea.spread", 6.0f);
+        s.amplitude = cfg.f("sea.amplitude", 1.0f);
+        s.swellHeight = cfg.f("sea.swell_height", 0.0f);
+        s.swellLength = cfg.f("sea.swell_length", 60.0f);
+        s.swellDirDeg = cfg.f("sea.swell_dir_deg", -80.0f);
+        s.choppy = cfg.f("sea.choppy", 1.0f);
+        const float loop = cfg.f("water.loop", 0.0f);
+        s.loopSeconds = loop > 0.0f ? loop : cfg.f("sea.loop", 56.0f);
+        s.seed = unsigned(cfg.i("sea.seed", 11));
+        return s;
     }
     void rebuildScene() {   // the baked shots go with the old world: bake() them again
         const double t0 = fnow();

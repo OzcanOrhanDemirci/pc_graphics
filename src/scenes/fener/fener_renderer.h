@@ -3,6 +3,7 @@
 #pragma once
 #include "scenes/fener/fener_scene.h"
 #include "scenes/fener/fener_params.h"
+#include "scenes/fener/fener_sea.h"
 
 #include <cuda_runtime.h>
 #include <optix.h>
@@ -11,8 +12,9 @@
 #include <vector>
 
 struct FenerTimes {      // milliseconds of the last frame's passes
-    float mirror = 0, sea = 0, compose = 0, glow = 0, final = 0;
-    float total() const { return mirror + sea + compose + glow + final; }
+    float waves = 0, mirror = 0, pyramid = 0, sea = 0, compose = 0, glow = 0, final = 0;
+    float water() const { return waves + mirror + pyramid + sea; }
+    float total() const { return water() + compose + glow + final; }
 };
 
 // The fixed sampling (bake.* in the config). The reference of tools/kararlilik.py is the same method, finer.
@@ -40,6 +42,8 @@ public:
     void useView(int v);
     void setExposure(int v, float exposure) { views_[v].exposure = exposure; }
     void setMirror(float elMaxRad, float marginRad) { params_.mElMax = elMaxRad; mirrorMargin_ = marginRad; }
+    void setSea(const FenerSeaSettings& s);    // the waves (each frame at params().time)
+    const FenerSea& sea() const { return sea_; }
     bool baked(int v) const { return baked_[v]; }
     void renderFrame();                    // the shot in use at params().time and lampPhi; output in params().output
     void download(std::vector<uchar4>& out);
@@ -49,7 +53,7 @@ public:
     const FenerTimes& times() const { return times_; }
     std::string deviceName() const { return deviceName_; }
     size_t bakedBytes() const { return viewBytes_[0] + viewBytes_[1]; }
-    size_t frameBytes() const { return frameBytes_; }
+    size_t frameBytes() const { return frameBytes_ + seaBytes_; }
 
 private:
     void launch(CUdeviceptr raygen, unsigned int w, unsigned int h, float* ms);
@@ -75,9 +79,11 @@ private:
     int cur_ = 0;
     std::vector<void*> viewBuffers_[2];
     size_t viewBytes_[2] = {0, 0};
-    size_t frameBytes_ = 0;
+    size_t frameBytes_ = 0, seaBytes_ = 0;
     float mirrorMargin_ = 0.35f;
     std::vector<void*> sceneBuffers_;
+    FenerSea sea_;
+    FenerMirrorPyramid mirrorPyr_;
     static const int kWideLevels = 7, kNarrowLevels = 4;
     float4* wideLevels_[kWideLevels] = {};
     float4* wideAccum_[kWideLevels] = {};

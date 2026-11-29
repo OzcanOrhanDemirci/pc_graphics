@@ -8,7 +8,9 @@
 
 #include <vector>
 
-#define FENER_SEA_CASCADES 3
+#ifndef FENER_SEA_CASCADES
+#define FENER_SEA_CASCADES 3      // also in fener_params.h (the device programs see that one)
+#endif
 
 struct FenerSeaSettings {
     int N = 512;                                    // grid per cascade (power of two)
