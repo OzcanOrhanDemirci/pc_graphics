@@ -215,6 +215,21 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   `captures/fener_rev/w3/c_{A_t1,A_t5,B_t3}.png`; phone `telefon/15-17_sonra_W3_*` (pairs with 01-03 and 11-13) and
   `18_yakin_W3_koknar_once_sonra.jpg` (A t1, 1:1, W2 over W3).
 
+- 11-29 **W3 revised** (session 7, Özcan's look at 15-18): "Fotoğraftan gördüğüm kadarıyla çok daha iyi olmuş ... İnce
+  detaylar bayağı iyileşmiş, silüetimsilik de olmuş", but both sides framed read as a Christmas tree and a frame, and the
+  left mass's middle went black (§9.0's new rule). A changed, B not. `trees.A3 = none` (new: the spot stays empty, its
+  rng draw kept); `trees.A1` moved out of the frame, (-9.5, 7.3), 31 m, yaw 180, lowered 1 m (new optional sixth value
+  `<drop m>`): one branch tip at the left edge across the bright fog band (reach 6-11 % of the width) and a smaller one
+  in the top-left corner, found among 14 spots and yaws (`norway_spruce_25` and Engelmann gave bare twigs or nothing);
+  `trees.A2`, the right fir, at its spot, yaw 250, lowered 1.5 m: its lowest tiers sweep into the lower-right corner
+  (70 % of the corner box, was 0), reach 19 % (was 21 %). Yaw by numbers over 8 stills: at 250 the tiers stay separate
+  down to the frame's edge (solid area 2.6 % of the right half, 3.6 % at 270; closer or further-out spots lost the
+  corner). Solid black, no gap within 25 px: A t1 5.6 % -> 1.3 % of the frame (left half 8.6 -> 0, the right fir 2.6 %
+  as W3's right fir); the frame's mean luma rises 83 -> 98 (fog where the left trees stood). Without the models the
+  procedural spruce now stands at the entry's spot, not W2's. Steadiness: A t0 0.00064, A t4.5 0.00088 (worst frame 0.00167; W3 0.00061 / 0.00086 / 0.00145; limit 0.0015 on the mean), FLIP 0.018 / 0.020 (W2 0.013 at A t0: more needle edges against the bright fog); B unchanged (series `captures/kararlilik/w3f_*`). Stills
+  `captures/fener_rev/w3/e_A_t{1,5}.png`; phone `telefon/19-20_sonra_W3b_*` (pairs with 15-16) and
+  `21_yakin_W3b_sag_koknar.jpg` (the right fir, 1:1).
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
@@ -340,6 +355,13 @@ edge. So:
   foliage in daylight colours. If the beam turns needles white ("huzmeyle beyaza dönen iğneler", DURUM), lower it.
 - **The framing of A and B stays recognisable** (the silhouettes on his covers): 9.8 item 1's recommendation holds;
   ask Özcan through Jarvis only if it cannot be kept.
+- **One tree beside us, never a frame** (Özcan on 15-18, 11-29: "2 tarafta da olunca yılbaşı ağacı hissi ve çerçeve gibi
+  olmuş ... sadece sağda köknar olsun, solda açıklık olsun ki hani bir ağacın yanındaymışız gibi olsun"; then "çok az
+  olsun. Yani uçları görünsün. Dal gibi"). In A one fir on the right fills the right side down into the lower-right
+  corner; on the left only a branch tip or two from a tree outside the frame. A crown seen through its core, or two
+  crowns overlapping, becomes a black mass that stops reading as a tree ("ağacın ortası simsiyahlaşmış. Ağaçlığını
+  kaybetmiş gibi"): keep a near tree's core out of the frame so its tiers and the fog between them carry it. B stays
+  as it is ("Yüce kamerada ise gayet iyi solda hafif var yücelik ön planda").
 
 ### 9.1 Today's trees (what is replaced)
 **The mesh** (`makeSpruce`, `src/scenes/fener/fener_scene.cpp:134-208`): unit height, trunk at the origin, scaled per
