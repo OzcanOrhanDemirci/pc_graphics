@@ -33,6 +33,7 @@ add_library(pc_core OBJECT
     src/scenes/fener/fener_live.cpp
     src/scenes/fener/fener_renderer.cpp
     src/scenes/fener/fener_scene.cpp
+    src/scenes/fener/fener_sea.cu
     src/scenes/yikim/yikim_app.cpp
     src/scenes/yikim/yikim_live.cpp
     src/scenes/yikim/yikim_renderer.cpp
