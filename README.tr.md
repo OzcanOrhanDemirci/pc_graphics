@@ -122,7 +122,10 @@ ikisi arasında keser.
 | --- | --- |
 | ![Parlayan yer pusunun önünde silüet köknar gövdeleri](docs/images/fener-forest.jpg) | ![Sisin üstünde alçaktan süpüren huzme, arkada dağlar](docs/images/fener-b.jpg) |
 
-Yüzeyler, sonra tam çözünürlükte tek saçılımlı hacim, zamansal birikim, TAA ve parlama: 1440p'de kare başına 7,6 ms.
+İki sabit çekim, her biri açılışta bir kez pişirilir: piksel başına 16 sabit alt örnek durağan ışığı, 256 sis örneğinin
+lambayı görüp görmediğini ve düz denizin ayna görüntüsünü tutar. Her kare yalnız hareket edeni ekler (siste ve
+yüzeylerde dönen huzmeler, dalgalar): zamansal birikim, TAA ve kareden kareye rastgelelik yok; 1440p'de kare başına
+8-11 ms.
 Bir kısmı bilerek fizik dışıdır (adıyla [docs/fener/DURUM.md](docs/fener/DURUM.md)'de): huzmenin ileri saçılımı yan
 saçılımın ~100 katından 5 katına indirildi; kamera içindeyken bütün sisi yakan huzme doğrudur ama düzdür.
 

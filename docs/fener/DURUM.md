@@ -7,6 +7,14 @@
 
 
 ## Şu an
+- **2026-11-29 · Revizyon: sanat yönetiminin zirvesi. W1 bitti: iki sabit çekim, pişmiş temiz görüntü.** Özcan'ın
+  Jarvis üzerinden brief'i, plan, bitti tanımı ve kayıt `docs/fener/REVIZYON.md` (W1-W6). Yolculuk, yürüme, oyuncu kipi
+  ve fareyle bakış kalktı (aşağıdaki oyuncu kipi ve yolculuk kayıtları artık geçmiş); Space ya da B iki çekim (A
+  pencere, B yücelik) arasında sert kesme yapar. Her çekim açılışta pişirilir (A 0,7 sn, B 0,55 sn); her kare yalnız
+  dönen huzmeyi ve dalgaları ekler. TAA, birikim ve kareden kareye rastgelelik yok. Kıpırtı (`tools/kararlilik.py`)
+  A 0,00042, huzme tepesinde 0,00058, B 0,00015 (eski TAA'lı Fener 0,0053-0,0061); başsız 1440p kare 8-11 ms.
+  Görüntü eski karelerle aynı, huzmenin greni gitti, çekirdeği biraz parlak. Özcan'ın bakacağı yer:
+  `build\pc_graphics.exe --scene fener`, Space ya da B ile kesme. Sırada W2: su (tasarım REVIZYON §8).
 - **2026-10-01 · Oyuncu kipi (merak, Özcan'ın isteği).** *"İnce detaylarla hiç uğraşma, ben mümkünatını görmek istiyorum
   [...] tab tuşuyla oyuncu-sahne arasında geçiş yapabilelim. Mevcut hali dursun [...] 3. tab da karşı adaya ışınlanalım.
   O deniz fenerinin yakından halini de görmek isterim, bir şey değiştirme."* `fener.exe` içinde **Tab**: sahne →

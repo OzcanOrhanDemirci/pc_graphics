@@ -122,8 +122,10 @@ between them.
 | --- | --- |
 | ![Fir trunks as silhouettes against glowing ground mist](docs/images/fener-forest.jpg) | ![The beam sweeping low over the fog, mountains behind](docs/images/fener-b.jpg) |
 
-Surfaces, then single-scattering volume at full resolution, temporal accumulation, TAA and bloom: 7.6 ms a frame at
-1440p. Some of it is deliberately not physical (named as such in [docs/fener/DURUM.md](docs/fener/DURUM.md)): the
+Two fixed shots, each baked once at load: 16 fixed sub-samples a pixel hold the light that does not move, the lamp's
+visibility for 256 fog samples and a mirror image of the flat sea. Each frame adds only what moves (the turning beams in
+the fog and on the surfaces, the waves): no temporal accumulation, no TAA, no frame-to-frame randomness; 8-11 ms a frame
+at 1440p. Some of it is deliberately not physical (named as such in [docs/fener/DURUM.md](docs/fener/DURUM.md)): the
 beam's forward scattering is cut from about 100 to 5 times the side scattering, because a beam that lights the whole
 fog when the camera is inside it is correct and flat.
 
