@@ -1,13 +1,21 @@
 // Scene 2 "Fener": OptiX device programs, compiled at run time with NVRTC (F5 recompiles them).
-//   __raygen__surface    full res: jittered primary ray, direct light (lamp beam, moon, cabin window) with ray-traced
-//                        shadows, sky occlusion, the sea, analytic ambient fog. Writes depth, normal, motion.
-//   __raygen__volume     half res: single scattering of the lamp (equi-angular) and the moon (transmittance
-//                        sampling) along each view ray, shadowed by everything, blue-noise stratified.
-//   __raygen__volresolve half res: temporal accumulation of the volume (reprojected, neighbourhood clamped).
-//   __raygen__compose    full res: surface + depth-aware upsampled volume.
-//   __raygen__taa        full res: temporal anti-aliasing (YCoCg neighbourhood clamp).
-//   __raygen__final      glows, glare, vignette, filmic curve, grade, blue-noise TPDF dither.
-// Playdead's recipe (INSIDE, GDC 2016): undersample with blue noise, let the temporal filter integrate.
+// Two fixed shots, and a lamp that only turns. Everything that does not move is baked once per shot at load, at S
+// fixed sub-pixel positions (a (0,2)-net, the same in every pixel and every frame); each frame adds only what moves.
+// No frame-to-frame randomness, no accumulation, no temporal filter: every frame is the same deterministic sum.
+//   __raygen__bakeSurface  per pixel, S sub-samples: the first hit; the light that does not move (moon with shadows,
+//                          the fog-sky light, the lantern's leak, the cabin window), fogged; the beam's light on each
+//                          hit as a weight and an azimuth (folded into two pairs); the sub-samples that see the sea.
+//   __raygen__bakeVolume   per pixel: nv fixed equi-angular fog samples spread over the S sub-rays and the lamp's
+//                          visibility of each (one bit); the leak scattered in the fog; the moon's in-scatter.
+//   __raygen__bakeMirror   the mirror image: what the flat sea reflects, seen from the eye mirrored in the water, as
+//                          a lat-long map from the horizon up (wider than the shot: the waves tilt the reflections);
+//                          baked like the surfaces.
+//   __raygen__mirror       each frame: the mirror image with the beams on what it shows.
+//   __raygen__sea          each frame: the sea's sub-samples (waves, the mirror image looked up along each wave's
+//                          reflected ray, glints).
+//   __raygen__compose      each frame: the baked light + the beams on surfaces + the beams in the fog (arithmetic over
+//                          the baked bits) + the sea -> hdr, emissive.
+//   __raygen__final        glows, vignette, filmic curve, grade, a fixed blue-noise dither.
 #include <optix.h>
 #include "scenes/fener/fener_params.h"
 
@@ -24,14 +32,30 @@ static __forceinline__ __device__ unsigned int hashU32(unsigned int x) {
 }
 static __forceinline__ __device__ float hashF(unsigned int x) { return (hashU32(x) >> 8) * (1.0f / 16777216.0f); }
 static __forceinline__ __device__ float fracf(float x) { return x - floorf(x); }
+static __forceinline__ __device__ float wrapPi(float a) { return a - 2.0f * M_PIf * floorf((a + M_PIf) / (2.0f * M_PIf)); }
 
-// Blue noise, decorrelated per dimension k by an offset into the tile, advanced over time by the golden ratio
-// (spatio-temporal blue noise in its simplest form: each pixel walks a low-discrepancy sequence).
-static __forceinline__ __device__ float blue(unsigned int x, unsigned int y, unsigned int k) {
+// A fixed blue-noise value per pixel, decorrelated per dimension k by an offset into the tile (no frame index).
+static __forceinline__ __device__ float blueFixed(unsigned int x, unsigned int y, unsigned int k) {
     const unsigned int ox = hashU32(k * 2u + 1u) & 127u, oy = hashU32(k * 2u + 2u) & 127u;
-    const float b = params.blueNoise ? params.blueNoise[((y + oy) & 127u) * 128u + ((x + ox) & 127u)] : 0.5f;
-    return fracf(b + 0.61803398875f * float(params.frameIndex % 4096u) + 0.38196601125f * float(k / 64u));
+    return params.blueNoise ? params.blueNoise[((y + oy) & 127u) * 128u + ((x + ox) & 127u)] : 0.5f;
 }
+// Point k of the 2-D Sobol sequence (a (0,2)-sequence), shifted on the torus by a fixed offset per set j.
+static __forceinline__ __device__ unsigned int sobolY(unsigned int i) {
+    unsigned int r = 0;
+    for (unsigned int v = 1u << 31; i; i >>= 1, v ^= v >> 1)
+        if (i & 1u) r ^= v;
+    return r;
+}
+static __forceinline__ __device__ float2 net2(unsigned int k, unsigned int j) {
+    const float x = __brev(k) * 2.3283064365e-10f, y = sobolY(k) * 2.3283064365e-10f;
+    return make_float2(fracf(x + hashF(j * 2u + 11u)), fracf(y + hashF(j * 2u + 12u)));
+}
+// distances of the sub-samples' first hits, 16 bits on a log scale from 1 cm to 100 km (relative step 2.5e-4)
+static __forceinline__ __device__ unsigned short encodeDepth(float t) {
+    const float a = (logf(fmaxf(t, 0.01f)) + 4.6051702f) * (1.0f / 16.118096f);
+    return (unsigned short)(saturate(a) * 65535.0f + 0.5f);
+}
+static __forceinline__ __device__ float decodeDepth(unsigned short c) { return 0.01f * expf(float(c) * (16.118096f / 65535.0f)); }
 
 static __forceinline__ __device__ float3 sampleCosine(float u1, float u2, float3 n) {
     const float r = sqrtf(u1), phi = 2.0f * M_PIf * u2;
@@ -54,6 +78,18 @@ static __forceinline__ __device__ float3 offsetRay(float3 p, float3 n) {
 }
 static __forceinline__ __device__ float lum(float3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
 static __forceinline__ __device__ float3 f3(float4 a) { return make_float3(a.x, a.y, a.z); }
+static __forceinline__ __device__ float4 fetchClamp(const float4* img, int w, int h, int x, int y) {
+    x = max(0, min(w - 1, x));
+    y = max(0, min(h - 1, y));
+    return img[y * w + x];
+}
+static __forceinline__ __device__ float4 bilinear(const float4* img, int w, int h, float x, float y) {   // pixel units, centres at +0.5
+    x -= 0.5f; y -= 0.5f;
+    const int x0 = int(floorf(x)), y0 = int(floorf(y));
+    const float tx = x - x0, ty = y - y0;
+    return (fetchClamp(img, w, h, x0, y0) * (1.0f - tx) + fetchClamp(img, w, h, x0 + 1, y0) * tx) * (1.0f - ty) +
+           (fetchClamp(img, w, h, x0, y0 + 1) * (1.0f - tx) + fetchClamp(img, w, h, x0 + 1, y0 + 1) * tx) * ty;
+}
 
 // =====================================================================================================
 // camera
@@ -63,21 +99,20 @@ static __forceinline__ __device__ float3 cameraRay(const FCamera& c, float px, f
     const float v = (1.0f - 2.0f * py / params.height) * c.tanHalfY;
     return normalize(c.fwd + c.right * u + c.up * v);
 }
-// Pixel position (unjittered) of a world point; false behind the camera.
-static __forceinline__ __device__ bool projectPoint(const FCamera& c, float3 p, float2& px) {
-    const float3 v = p - c.pos;
-    const float z = dot(v, c.fwd);
-    if (z <= 1e-4f) return false;
-    px.x = (dot(v, c.right) / (z * c.tanHalfX) + 1.0f) * 0.5f * params.width;
-    px.y = (1.0f - dot(v, c.up) / (z * c.tanHalfY)) * 0.5f * params.height;
-    return true;
+static __forceinline__ __device__ float3 subRay(const FCamera& c, unsigned int x, unsigned int y, unsigned int j) {
+    return cameraRay(c, float(x) + params.sub[j].x, float(y) + params.sub[j].y);
 }
-static __forceinline__ __device__ bool projectDir(const FCamera& c, float3 d, float2& px) {
-    const float z = dot(d, c.fwd);
-    if (z <= 1e-4f) return false;
-    px.x = (dot(d, c.right) / (z * c.tanHalfX) + 1.0f) * 0.5f * params.width;
-    px.y = (1.0f - dot(d, c.up) / (z * c.tanHalfY)) * 0.5f * params.height;
-    return true;
+// The mirror image: directions from the eye mirrored in the sea plane, (u, v) in [0,1]^2 -> azimuth around the shot's
+// own, elevation elMax * v^2 from the horizon (rows crowd where the reflections are sharpest).
+static __forceinline__ __device__ float3 mirrorDir(float u, float v) {
+    const float az = params.v.mAz0 + (u - 0.5f) * 2.0f * params.v.mAzHalf, el = params.mElMax * v * v;
+    const float ce = cosf(el);
+    return make_float3(sinf(az) * ce, sinf(el), cosf(az) * ce);
+}
+static __forceinline__ __device__ float2 mirrorPixel(float3 r) {   // r normalised, r.y >= 0; pixel units
+    const float u = wrapPi(atan2f(r.x, r.z) - params.v.mAz0) / (2.0f * params.v.mAzHalf) + 0.5f;
+    const float v = sqrtf(asinf(clampf(r.y, 0.0f, 1.0f)) / params.mElMax);
+    return make_float2(u * params.mW, v * params.mH);
 }
 
 // =====================================================================================================
@@ -145,20 +180,25 @@ static __forceinline__ __device__ float3 skyL(float3 o, float3 d, bool disc) {
 }
 
 // =====================================================================================================
-// the lamp: two opposite beams (narrow in azimuth, a near-horizontal main lobe plus a weak downward spill) + leak
+// the lamp: two opposite beams (narrow in azimuth, a near-horizontal main lobe plus a weak downward spill) + leak.
+// Only the azimuth profile moves; the vertical profile, the distances and the shadows do not.
 // =====================================================================================================
-static __forceinline__ __device__ float lampIntensity(float3 w, bool leak) {
-    const float az = atan2f(-w.x, -w.z), el = asinf(clampf(w.y, -1.0f, 1.0f));
+static __forceinline__ __device__ float lampAz(float3 w) { return atan2f(-w.x, -w.z); }   // w: from the lamp outwards
+static __forceinline__ __device__ float lampVert(float3 w) {
+    const float el = asinf(clampf(w.y, -1.0f, 1.0f));
     const float dv = (el - params.beamTilt) / params.beamWv, ds = (el - params.spillTilt) / params.spillWv;
-    const float vert = expf(-dv * dv) + params.spillK * expf(-ds * ds);
-    float g = 0.0f;
-    for (int k = 0; k < 2; ++k) {
-        float da = az - params.lampPhi - (k ? M_PIf : 0.0f);
-        da = da - 2.0f * M_PIf * floorf((da + M_PIf) / (2.0f * M_PIf));
-        const float x = da / params.beamW;
-        g += expf(-x * x);
-    }
-    return params.lampI * g * vert + (leak ? params.lampLeak : 0.0f);
+    return expf(-dv * dv) + params.spillK * expf(-ds * ds);
+}
+static __forceinline__ __device__ float lampAzProfile(float az) {   // the two beams at the lamp's present angle
+    const float x0 = wrapPi(az - params.lampPhi) / params.beamW, x1 = wrapPi(az - params.lampPhi - M_PIf) / params.beamW;
+    return expf(-x0 * x0) + expf(-x1 * x1);
+}
+static __forceinline__ __device__ float lampIntensity(float3 w, bool leak) {
+    return params.lampI * lampAzProfile(lampAz(w)) * lampVert(w) + (leak ? params.lampLeak : 0.0f);
+}
+// The beam's phase function in the fog: HG(g) mixed with a sharper forward lobe.
+static __forceinline__ __device__ float beamPhase(float c) {
+    return (1.0f - params.beamPhaseHalo) * henyeyGreenstein(c, params.beamPhaseG) + params.beamPhaseHalo * henyeyGreenstein(c, 0.8f);
 }
 
 // =====================================================================================================
@@ -180,21 +220,17 @@ static __forceinline__ __device__ float3 xformV(const FInstance& in, float3 v) {
 }
 
 // Visibility masks: 1 everything that blocks light, 2 camera-only things (the lantern glass, the window pane).
-static __forceinline__ __device__ Hit trace(float3 o, float3 d, float tmax, unsigned int mask, bool reorder) {
+static __forceinline__ __device__ Hit trace(float3 o, float3 d, float tmax, unsigned int mask) {
     optixTraverse(params.handle, o, d, 0.0f, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
     Hit h;
     h.hit = optixHitObjectIsHit();
     h.mat = -1;
-    if (!h.hit) {
-        if (reorder) optixReorder(0u, 1);
-        return h;
-    }
+    if (!h.hit) return h;
     const unsigned int ii = optixHitObjectGetInstanceIndex();
     const unsigned int prim = optixHitObjectGetPrimitiveIndex();
     const FInstance in = params.instances[ii];
     const FMesh& m = params.meshes[in.mesh];
     h.mat = m.mat[prim];
-    if (reorder) optixReorder(params.materials[h.mat].kind == FK_DIFFUSE ? 1u : 0u, 1);
     h.t = optixHitObjectGetRayTmax();
     const float2 b = optixHitObjectGetTriangleBarycentrics();
     const uint3 tri = m.idx[prim];
@@ -214,60 +250,68 @@ static __forceinline__ __device__ bool visible(float3 o, float3 d, float tmax) {
 }
 
 // =====================================================================================================
-// direct light on a diffuse surface
+// light on a diffuse surface
 // =====================================================================================================
-struct ShadeRng {   // a few blue-noise dimensions per pixel per frame
-    unsigned int x, y, k;
-    __device__ float next() { return blue(x, y, k++); }
-};
-
-static __forceinline__ __device__ float3 directLight(float3 p, float3 n, const FMaterial& m, ShadeRng& rng, bool shadows) {
+// What does not move, from fixed samples (set j: each sub-sample its own shift of the same net): the moon with its
+// shadow ray, the lantern's leak, the cabin window (nwin points on the pane), the fog-sky light (nsky cosine rays).
+// The beam's light goes out as a weight Lb (everything but the azimuth profile) at the lamp azimuth az.
+static __device__ float3 staticLight(float3 p, float3 n, const FMaterial& m, unsigned int j, float3& Lb, float& az) {
     const float3 po = offsetRay(p, n);
     const float wrap = m.wrap;
     auto cosTerm = [&](float c) { return fmaxf(0.0f, (c + wrap) / (1.0f + wrap)); };
     float3 L = make_float3(0.0f, 0.0f, 0.0f);
+    Lb = make_float3(0.0f, 0.0f, 0.0f);
+    az = 0.0f;
     // moon
     {
         const float c = cosTerm(dot(n, params.moonDir));
-        if (c > 0.0f && (!shadows || visible(po, params.moonDir, 1e5f))) {
-            const float Tm = expf(-fogTau(p.y, params.moonDir.y, 1e6f));
-            L += params.moonE * (c * Tm);
-        }
+        if (c > 0.0f && visible(po, params.moonDir, 1e5f)) L += params.moonE * (c * expf(-fogTau(p.y, params.moonDir.y, 1e6f)));
     }
-    // lamp
+    // lamp: the leak stays, the beam leaves as a weight
     {
         const float3 v = params.lampPos - p;
         const float r2 = dot(v, v), r = sqrtf(r2);
         const float3 w = v / r;
         const float c = cosTerm(dot(n, w));
-        if (c > 0.0f) {
-            const float I = lampIntensity(-w, true);
-            const float E = I / r2 * c * expf(-fogTau(p.y, w.y, r)) * params.lampSurfK;
-            if (E > 1e-7f && (!shadows || visible(po, w, r - 0.6f))) L += params.lampColor * E;
+        if (c > 0.0f && visible(po, w, r - 0.6f)) {
+            const float k = c / r2 * expf(-fogTau(p.y, w.y, r)) * params.lampSurfK;
+            L += params.lampColor * (params.lampLeak * k);
+            Lb = params.lampColor * (params.lampI * lampVert(-w) * k);
+            az = lampAz(-w);
         }
     }
     // cabin window: a rectangle emitting along winN
     {
-        const float3 q = params.winCorner + params.winU * rng.next() + params.winV * rng.next();
-        const float3 v = q - p;
-        const float r2 = dot(v, v), r = sqrtf(r2);
-        const float3 w = v / r;
-        const float cl = -dot(w, params.winN), c = cosTerm(dot(n, w));
-        if (cl > 0.0f && c > 0.0f) {
-            const float area = length(cross(params.winU, params.winV));
-            const float3 E = params.winRadiance * (cl * c * area / r2);
-            if (maxc(E) > 1e-7f && (!shadows || visible(po, w, r - 0.05f))) L += E;
+        const float area = length(cross(params.winU, params.winV));
+        float3 E = make_float3(0.0f, 0.0f, 0.0f);
+        for (unsigned int k = 0; k < params.nwin; ++k) {
+            const float2 u = net2(k, j * 3u + 1u);
+            const float3 q = params.winCorner + params.winU * u.x + params.winV * u.y;
+            const float3 v = q - p;
+            const float r2 = dot(v, v), r = sqrtf(r2);
+            const float3 w = v / r;
+            const float cl = -dot(w, params.winN), c = cosTerm(dot(n, w));
+            if (cl > 0.0f && c > 0.0f) {
+                const float3 Ek = params.winRadiance * (cl * c * area / r2);
+                if (maxc(Ek) > 1e-7f && visible(po, w, r - 0.05f)) E += Ek;
+            }
         }
+        L += E / float(params.nwin);
     }
-    return L * m.albedo * INV_PIf;
-}
-
-// Light that reaches a surface from the fogged sky around it: the fog's own glow over the open hemisphere,
-// occluded by one cosine ray (the forest floor stays dark, open slopes catch the moonlit fog).
-static __forceinline__ __device__ float3 skyLight(float3 p, float3 n, const FMaterial& m, ShadeRng& rng) {
-    const float3 d = sampleCosine(rng.next(), rng.next(), n);
-    const float open = visible(offsetRay(p, n), d, 60.0f) ? 1.0f : 0.0f;
-    return fogAmbientL(d) * (open * 0.85f + 0.15f) * m.albedo;   // the cosine ray's estimate of irradiance / pi times albedo
+    L = L * m.albedo * INV_PIf;
+    Lb = Lb * m.albedo * INV_PIf;
+    // the fog's own glow over the open hemisphere, occluded by cosine rays (the forest floor stays dark)
+    {
+        float3 Sk = make_float3(0.0f, 0.0f, 0.0f);
+        for (unsigned int k = 0; k < params.nsky; ++k) {
+            const float2 u = net2(k, j * 3u + 2u);
+            const float3 d = sampleCosine(u.x, u.y, n);
+            const float open = visible(po, d, 60.0f) ? 1.0f : 0.0f;
+            Sk += fogAmbientL(d) * (open * 0.85f + 0.15f);
+        }
+        L += Sk / float(params.nsky) * m.albedo;
+    }
+    return L;
 }
 
 // =====================================================================================================
@@ -314,311 +358,387 @@ static __forceinline__ __device__ float glint(float3 l, float3 v, float3 n, floa
     return D * G * F / (4.0f * cosv);
 }
 
-// Shade what a reflection ray from the sea sees (direct light only, no further bounces).
-static __forceinline__ __device__ float3 shadeReflected(float3 o, float3 d, ShadeRng& rng) {
-    const Hit h = trace(o, d, 2.0e4f, 1u, false);
-    if (!h.hit) return skyL(o, d, false);
-    const FMaterial m = params.materials[h.mat];
-    float3 L = m.emission + directLight(h.p, h.ns, m, rng, true) + fogAmbientL(h.ns) * m.albedo * 0.5f;
-    return applyFog(L, o, d, h.t);
+struct SeaPoint {
+    float3 d, P, n;
+    float t, sigU, F, cosv;
+};
+static __forceinline__ __device__ SeaPoint seaPoint(const FCamera& cam, unsigned int x, unsigned int y, unsigned int j) {
+    SeaPoint s;
+    s.d = subRay(cam, x, y, j);
+    s.t = cam.pos.y / fmaxf(-s.d.y, 1e-6f);
+    s.P = cam.pos + s.d * s.t;
+    const float foot = s.t * (2.0f * cam.tanHalfY / params.height) / fmaxf(-s.d.y, 0.02f);
+    s.n = waveNormal(s.P.x, s.P.z, foot, s.sigU);
+    s.cosv = clampf(dot(s.n, -s.d), 1e-3f, 1.0f);
+    s.F = 0.02f + 0.98f * powf(1.0f - s.cosv, 5.0f);
+    return s;
 }
 
 // =====================================================================================================
-// surface pass
+// bake: the surfaces (per pixel, all S sub-samples; launched in bands of rows)
 // =====================================================================================================
-extern "C" __global__ void __raygen__surface() {
-    const uint3 idx = optixGetLaunchIndex();
-    const unsigned int i = idx.y * params.width + idx.x;
-    const FCamera& cam = params.cam;
-    const float px = idx.x + 0.5f + cam.jitter.x, py = idx.y + 0.5f + cam.jitter.y;
-    const float3 d = cameraRay(cam, px, py);
-    const float3 o = cam.pos;
-    ShadeRng rng{idx.x, idx.y, 0u};
-
-    // the sea plane bounds the search: below the horizon nothing is farther than the water
-    const float tSea = d.y < -1e-5f ? (o.y / -d.y) : 1e30f;
-    const Hit h = trace(o, d, fminf(tSea, 6.0e4f), 3u, true);
-    float3 L;
-    float depth;
-    float3 nOut = make_float3(0.0f, 1.0f, 0.0f);
-    float3 P;
-    if (h.hit) {
-        const FMaterial m = params.materials[h.mat];
-        L = m.emission;
-        if (m.kind == FK_DIFFUSE) L += directLight(h.p, h.ns, m, rng, true) + skyLight(h.p, h.ns, m, rng);
-        else if (m.kind == FK_LAMP_GLASS) L = params.lampColor * (params.lampGlassBase + params.lampGlassK * lampIntensity(-d, false) / params.lampI);
-        L = applyFog(L, o, d, h.t);
-        depth = h.t;
-        nOut = h.ns;
-        P = h.p;
-    } else if (tSea < 1e29f) {
-        // the sea
-        P = o + d * tSea;
-        const float foot = tSea * (2.0f * cam.tanHalfY / params.height) / fmaxf(-d.y, 0.02f);
-        float sigU;
-        const float3 n = waveNormal(P.x, P.z, foot, sigU);
-        const float3 v = -d;
-        const float cosv = clampf(dot(n, v), 1e-3f, 1.0f);
-        const float F = 0.02f + 0.98f * powf(1.0f - cosv, 5.0f);
-        float3 r = reflect3(d, n);
-        r.y = fabsf(r.y) + 1e-4f;
-        const float3 refl = shadeReflected(P + make_float3(0.0f, 0.02f, 0.0f), normalize(r), rng);
-        L = refl * F + params.waterDeep * (1.0f - F);
-        // glints of the small lights: moon, lamp, window
-        L += params.moonDisc * (glint(params.moonDir, v, n, sigU, F, cosv) * (1.0f - params.moonCosMax) * 2.0f * M_PIf * params.moonGlintK);
-        {
-            const float3 vl = params.lampPos - P;
-            const float rl = length(vl);
-            const float3 wl = vl / rl;
-            const float E = lampIntensity(-wl, true) / (rl * rl) * expf(-fogTau(P.y, wl.y, rl)) * params.lampSurfK;
-            L += params.lampColor * (E * glint(wl, v, n, sigU, F, cosv));
-        }
-        {
-            const float3 c = params.winCorner + (params.winU + params.winV) * 0.5f;
-            const float3 vw = c - P;
-            const float rw = length(vw);
-            const float3 ww = vw / rw;
-            const float area = length(cross(params.winU, params.winV));
-            const float E = fmaxf(-dot(ww, params.winN), 0.0f) * area / (rw * rw);
-            L += params.winRadiance * (E * glint(ww, v, n, sigU, F, cosv) * expf(-fogTau(P.y, ww.y, rw)));
-        }
-        L = applyFog(L, o, d, tSea);
-        depth = tSea;
-        nOut = n;
-    } else {
-        L = skyL(o, d, true);
-        depth = 1e30f;
-        P = o + d * 1e6f;
+// The beam's weights of a pixel's sub-samples folded into two (weight, azimuth) pairs: the azimuths of one surface
+// lie within a hair of each other; two pairs keep the near and the far side of a silhouette apart.
+static __device__ void foldBeam(const float3* bw, const float* baz, int nb, float4& p0, float4& p1) {
+    p0 = p1 = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (nb == 0) return;
+    int a = 0;
+    for (int k = 1; k < nb; ++k)
+        if (lum(bw[k]) > lum(bw[a])) a = k;
+    int b = a;
+    float far = 0.0f;
+    for (int k = 0; k < nb; ++k) {
+        const float dd = fabsf(wrapPi(baz[k] - baz[a]));
+        if (dd > far) { far = dd; b = k; }
     }
-    params.surface[i] = make_float4(L.x, L.y, L.z, 1.0f);
-    params.gdepth[i] = make_float4(depth, nOut.x, nOut.y, nOut.z);
-    // motion: the same world point on this frame's and the previous frame's screen, both unjittered
-    float2 prev, cur;
-    const bool ok = depth < 1e29f ? (projectPoint(params.prevCam, P, prev) && projectPoint(cam, P, cur))
-                                  : (projectDir(params.prevCam, d, prev) && projectDir(cam, d, cur));
-    params.motion[i] = ok ? make_float2(cur.x - prev.x, cur.y - prev.y) : make_float2(0.0f, 0.0f);
+    float3 W0 = make_float3(0.0f, 0.0f, 0.0f), W1 = W0;
+    float s0 = 0.0f, s1 = 0.0f, y0 = 0.0f, y1 = 0.0f;
+    for (int k = 0; k < nb; ++k) {
+        const float da = wrapPi(baz[k] - baz[a]), db = wrapPi(baz[k] - baz[b]);
+        const float yk = lum(bw[k]) + 1e-30f;
+        if (fabsf(da) <= fabsf(db)) { W0 += bw[k]; s0 += yk * da; y0 += yk; }
+        else { W1 += bw[k]; s1 += yk * db; y1 += yk; }
+    }
+    p0 = make_float4(W0.x, W0.y, W0.z, baz[a] + s0 / y0);
+    if (y1 > 0.0f) p1 = make_float4(W1.x, W1.y, W1.z, baz[b] + s1 / y1);
+}
+
+extern "C" __global__ void __raygen__bakeSurface() {
+    const uint3 idx = optixGetLaunchIndex();
+    const unsigned int x = idx.x, y = idx.y + params.bakeY0;
+    if (y >= params.height) return;
+    const unsigned int i = y * params.width + x;
+    const FBakeView& V = params.v;
+    const FCamera& cam = V.cam;
+    const float3 o = cam.pos;
+    const unsigned int S = params.S;
+    const float invS = 1.0f / float(S);
+    float3 stat = make_float3(0.0f, 0.0f, 0.0f);
+    unsigned long long seaMask = 0ull;
+    float3 bw[FENER_MAX_S];
+    float baz[FENER_MAX_S];
+    int nb = 0;
+    float4 g0 = make_float4(1e30f, 0.0f, 1.0f, 0.0f);
+    float bestC = 1e30f;
+    for (unsigned int j = 0; j < S; ++j) {
+        const float3 d = subRay(cam, x, y, j);
+        const float tSea = d.y < -1e-5f ? (o.y / -d.y) : 1e30f;
+        const Hit h = trace(o, d, fminf(tSea, 6.0e4f), 3u);
+        float depth;
+        float3 nrm = make_float3(0.0f, 1.0f, 0.0f);
+        if (h.hit) {
+            const FMaterial m = params.materials[h.mat];
+            const float T = expf(-fogTau(o.y, d.y, h.t));
+            float3 L = m.emission;
+            if (m.kind == FK_DIFFUSE) {
+                float3 Lb;
+                float az;
+                L += staticLight(h.p, h.ns, m, j, Lb, az);
+                if (maxc(Lb) > 0.0f) { bw[nb] = Lb * (T * invS); baz[nb] = az; ++nb; }
+            } else if (m.kind == FK_LAMP_GLASS) {   // the glazing: a base glow, and the beam when it faces the eye
+                L = params.lampColor * params.lampGlassBase;
+                bw[nb] = params.lampColor * (params.lampGlassK * lampVert(-d) * T * invS);
+                baz[nb] = lampAz(-d);
+                ++nb;
+            }
+            stat += (L * T + fogAmbientL(d) * (1.0f - T)) * invS;
+            depth = h.t;
+            nrm = h.ns;
+        } else if (tSea < 1e29f) {   // the sea: drawn each frame; its fog is here
+            seaMask |= 1ull << j;
+            stat += fogAmbientL(d) * ((1.0f - expf(-fogTau(o.y, d.y, tSea))) * invS);
+            depth = tSea;
+        } else {
+            stat += skyL(o, d, true) * invS;
+            depth = 1e30f;
+        }
+        V.depth[size_t(i) * S + j] = encodeDepth(depth);
+        const float cd = sqr(params.sub[j].x - 0.5f) + sqr(params.sub[j].y - 0.5f);
+        if (cd < bestC) { bestC = cd; g0 = make_float4(depth, nrm.x, nrm.y, nrm.z); }
+    }
+    float4 p0, p1;
+    foldBeam(bw, baz, nb, p0, p1);
+    V.stat[i] = make_float4(stat.x, stat.y, stat.z, 0.0f);
+    V.lamp[2 * size_t(i)] = p0;
+    V.lamp[2 * size_t(i) + 1] = p1;
+    V.sea[i] = seaMask;
+    V.gdepth[i] = g0;
 }
 
 // =====================================================================================================
-// volume pass (full resolution, or half: volScale 2)
+// bake: the mirror image (per pixel below the horizon; the flat sea's reflection, lit like the surfaces)
 // =====================================================================================================
-extern "C" __global__ void __raygen__volume() {
+extern "C" __global__ void __raygen__bakeMirror() {
     const uint3 idx = optixGetLaunchIndex();
-    const unsigned int vi = idx.y * params.volWidth + idx.x;
-    const FCamera& cam = params.cam;
-    const unsigned int S = params.volScale;
-    const unsigned int fx = min(S * idx.x, params.width - S), fy = min(S * idx.y, params.height - S);
-    float tEnd = 0.0f;
-    for (unsigned int k = 0; k < S * S; ++k) tEnd = fmaxf(tEnd, params.gdepth[(fy + k / S) * params.width + fx + k % S].x);
-    tEnd = fminf(tEnd, 3.0e4f);
-    const float3 o = cam.pos;
-    const float3 d = cameraRay(cam, fx + 0.5f * S + cam.jitter.x, fy + 0.5f * S + cam.jitter.y);
-    float3 L = make_float3(0.0f, 0.0f, 0.0f);
-    float wsum = 0.0f, dsum = 0.0f;
+    const unsigned int x = idx.x, y = idx.y + params.bakeY0;
+    if (y >= params.mH) return;
+    const unsigned int i = y * params.mW + x;
+    const FBakeView& V = params.v;
+    const float3 eye = make_float3(V.cam.pos.x, -V.cam.pos.y, V.cam.pos.z);
+    const unsigned int S = params.S;
+    const float invS = 1.0f / float(S);
+    float3 stat = make_float3(0.0f, 0.0f, 0.0f);
+    float3 bw[FENER_MAX_S];
+    float baz[FENER_MAX_S];
+    int nb = 0;
+    float dist = 1e30f, bestC = 1e30f;
+    for (unsigned int j = 0; j < S; ++j) {
+        const float3 r = mirrorDir((x + params.sub[j].x) / params.mW, (y + params.sub[j].y) / params.mH);
+        // where the ray from the mirrored eye comes out of the water (far out when it grazes)
+        const float tc = fminf(-eye.y / fmaxf(r.y, 1e-6f), 3.0e4f);
+        const float3 P = make_float3(eye.x + r.x * tc, 0.02f, eye.z + r.z * tc);
+        const Hit h = trace(P, r, 2.0e4f, 1u);
+        float3 L;
+        float t = 1e30f;
+        if (!h.hit) {
+            L = skyL(P, r, false);   // the moon's disc is the sea's glint, not the mirror's
+        } else {
+            const FMaterial m = params.materials[h.mat];
+            const float T = expf(-fogTau(P.y, r.y, h.t));
+            L = m.emission;
+            if (m.kind == FK_DIFFUSE) {
+                float3 Lb;
+                float az;
+                L += staticLight(h.p, h.ns, m, j, Lb, az);
+                if (maxc(Lb) > 0.0f) { bw[nb] = Lb * (T * invS); baz[nb] = az; ++nb; }
+            }
+            L = L * T + fogAmbientL(r) * (1.0f - T);
+            t = h.t;
+        }
+        stat += L * invS;
+        const float cd = sqr(params.sub[j].x - 0.5f) + sqr(params.sub[j].y - 0.5f);
+        if (cd < bestC) { bestC = cd; dist = t; }
+    }
+    float4 p0, p1;
+    foldBeam(bw, baz, nb, p0, p1);
+    V.mstat[i] = make_float4(stat.x, stat.y, stat.z, dist);
+    V.mlamp[2 * size_t(i)] = p0;
+    V.mlamp[2 * size_t(i) + 1] = p1;
+}
 
-    // lamp: equi-angular sampling around the closest approach of the ray to the lamp (Kulla & Fajardo 2012)
-    {
-        const float3 lp = params.lampPos;
-        const float delta = dot(lp - o, d);
-        const float D = fmaxf(length(lp - o - d * delta), 0.05f);
-        const float ta = atan2f(-delta, D), tb = atan2f(tEnd - delta, D);
-        const int N = params.volLampSamples;
-        for (int s = 0; s < N; ++s) {
-            const float u = (s + blue(idx.x, idx.y, 40u + s)) / N;
-            const float th = lerpf(ta, tb, u);
-            const float t = delta + D * tanf(th);
-            const float pdf = D / ((tb - ta) * (D * D + sqr(t - delta)));
+// =====================================================================================================
+// bake: the fog (per pixel; after bakeSurface, which leaves the sub-samples' distances)
+// =====================================================================================================
+// The beams' fog samples: K = nv / S per sub-ray at the fixed fractions u = (k + (j + 0.5) / S) / K of an
+// equi-angular distribution around the ray's closest approach to the lamp (Kulla & Fajardo 2012). Over the S
+// sub-rays the fractions interleave: the pixel sees nv evenly spread samples, its footprint is covered too.
+struct EquiAngular {
+    float delta, D, ta, tb;
+    __device__ void set(float3 o, float3 d, float3 lp, float tEnd) {
+        delta = dot(lp - o, d);
+        D = fmaxf(length(lp - o - d * delta), 0.05f);
+        ta = atan2f(-delta, D);
+        tb = atan2f(tEnd - delta, D);
+    }
+    __device__ float at(float u, float& pdf) const {
+        const float th = lerpf(ta, tb, u);
+        const float t = delta + D * tanf(th);
+        pdf = D / ((tb - ta) * (D * D + sqr(t - delta)));
+        return t;
+    }
+};
+
+extern "C" __global__ void __raygen__bakeVolume() {
+    const uint3 idx = optixGetLaunchIndex();
+    const unsigned int x = idx.x, y = idx.y + params.bakeY0;
+    if (y >= params.height) return;
+    const unsigned int i = y * params.width + x;
+    const FBakeView& V = params.v;
+    const FCamera& cam = V.cam;
+    const float3 o = cam.pos, lp = params.lampPos;
+    const unsigned int S = params.S, K = params.nv / S, M = params.nm / S, NW = params.nv >> 5;
+    float leak = 0.0f, moon = 0.0f;
+    unsigned int word = 0u;
+    for (unsigned int j = 0; j < S; ++j) {
+        const float3 d = subRay(cam, x, y, j);
+        const float tEnd = fminf(decodeDepth(V.depth[size_t(i) * S + j]), 3.0e4f);
+        // the lamp: visibility bits, and the leak's in-scatter (static)
+        EquiAngular ea;
+        ea.set(o, d, lp, tEnd);
+        for (unsigned int k = 0; k < K; ++k) {
+            const unsigned int s = j * K + k;
+            float pdf;
+            const float t = ea.at((k + (j + 0.5f) / S) / K, pdf);
             const float3 P = o + d * t;
             const float3 v = P - lp;
             const float r = fmaxf(length(v), 0.05f);
             const float3 w = v / r;
-            const float I = lampIntensity(w, true);
-            if (I <= 0.0f) continue;
-            const float c = dot(w, -d);
-            const float ph = (1.0f - params.beamPhaseHalo) * henyeyGreenstein(c, params.beamPhaseG) + params.beamPhaseHalo * henyeyGreenstein(c, 0.8f);
-            const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
-            float contrib = fogSigma(P.y) * T * I / (r * r) * ph / pdf;
-            if (contrib <= 0.0f) continue;
-            if (!visible(P, -w, r - 0.6f)) continue;
-            contrib /= N;
-            L += params.lampColor * (contrib * params.volBeamScale);
-            wsum += contrib;
-            dsum += contrib * t;
-        }
-        // art: soft ceiling on the in-scattered beam (INSIDE clamps its fog likewise)
-        const float y = lum(L);
-        if (y > 0.0f) L = L * (1.0f / (1.0f + y / params.volBeamCap));
-    }
-    // moon: distances drawn proportional to sigma * transmittance (inverse of the optical depth, Newton)
-    {
-        const float tauEnd = fogTau(o.y, d.y, tEnd);
-        const float scat = 1.0f - expf(-tauEnd);
-        const int N = params.volMoonSamples;
-        const float c = dot(d, params.moonDir);
-        const float ph = henyeyGreenstein(c, 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf);
-        for (int s = 0; s < N && scat > 1e-5f; ++s) {
-            const float u = (s + blue(idx.x, idx.y, 80u + s)) / N;
-            const float tauT = -logf(1.0f - u * scat);
-            float t = clampf(tauT / fmaxf(fogSigma(o.y), 1e-7f), 0.0f, tEnd);
-            for (int it = 0; it < 8; ++it) {
-                const float f = fogTau(o.y, d.y, t) - tauT;
-                t = clampf(t - f / fmaxf(fogSigma(o.y + d.y * t), 1e-7f), 0.0f, tEnd);
+            if (visible(P, -w, r - 0.6f)) {
+                word |= 1u << (s & 31u);
+                const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
+                leak += fogSigma(P.y) * T * params.lampLeak / (r * r) * beamPhase(dot(w, -d)) / pdf;
             }
-            const float3 P = o + d * t;
-            const float Tm = expf(-fogTau(P.y, params.moonDir.y, 1e6f));
-            if (!visible(P, params.moonDir, 1e5f)) continue;
-            const float3 add = params.moonE * (scat * ph * Tm * params.volMoonScale / N);
-            L += add;
-            const float y = lum(add);
-            wsum += y;
-            dsum += y * t;
+            if ((s & 31u) == 31u) { V.vis[size_t(i) * NW + (s >> 5)] = word; word = 0u; }
+        }
+        // the moon: M distances drawn in proportion to sigma * transmittance (inverse of the optical depth, Newton)
+        const float scat = 1.0f - expf(-fogTau(o.y, d.y, tEnd));
+        if (scat > 1e-5f) {
+            const float ph = henyeyGreenstein(dot(d, params.moonDir), 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf);
+            float m = 0.0f;
+            for (unsigned int k = 0; k < M; ++k) {
+                const float u = (k + (j + 0.5f) / S) / M;
+                const float tauT = -logf(1.0f - u * scat);
+                float t = clampf(tauT / fmaxf(fogSigma(o.y), 1e-7f), 0.0f, tEnd);
+                for (int it = 0; it < 8; ++it) {
+                    const float f = fogTau(o.y, d.y, t) - tauT;
+                    t = clampf(t - f / fmaxf(fogSigma(o.y + d.y * t), 1e-7f), 0.0f, tEnd);
+                }
+                const float3 P = o + d * t;
+                if (visible(P, params.moonDir, 1e5f)) m += expf(-fogTau(P.y, params.moonDir.y, 1e6f));
+            }
+            moon += scat * ph * params.volMoonScale * m / float(M);
         }
     }
-    params.volume[vi] = make_float4(L.x, L.y, L.z, wsum > 0.0f ? dsum / wsum : tEnd);
+    V.leak[i] = leak * params.volBeamScale / float(params.nv);
+    V.stat[i].w = moon / float(S);
 }
 
 // =====================================================================================================
-// temporal resolve of the volume
+// each frame: the sea
 // =====================================================================================================
-static __forceinline__ __device__ float4 fetchClamp(const float4* img, int w, int h, int x, int y) {
-    x = max(0, min(w - 1, x));
-    y = max(0, min(h - 1, y));
-    return img[y * w + x];
-}
-static __forceinline__ __device__ float4 bilinear(const float4* img, int w, int h, float x, float y) {   // pixel units, centres at +0.5
-    x -= 0.5f; y -= 0.5f;
-    const int x0 = int(floorf(x)), y0 = int(floorf(y));
-    const float tx = x - x0, ty = y - y0;
-    return (fetchClamp(img, w, h, x0, y0) * (1.0f - tx) + fetchClamp(img, w, h, x0 + 1, y0) * tx) * (1.0f - ty) +
-           (fetchClamp(img, w, h, x0, y0 + 1) * (1.0f - tx) + fetchClamp(img, w, h, x0 + 1, y0 + 1) * tx) * ty;
-}
-
-extern "C" __global__ void __raygen__volresolve() {
+extern "C" __global__ void __raygen__mirror() {
     const uint3 idx = optixGetLaunchIndex();
-    const int w = int(params.volWidth), h = int(params.volHeight);
-    const unsigned int vi = idx.y * params.volWidth + idx.x;
-    const float4 cur = params.volume[vi];
-    float4 mn = cur, mx = cur;
-    for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx) {
-            const float4 s = fetchClamp(params.volume, w, h, int(idx.x) + dx, int(idx.y) + dy);
-            mn = make_float4(fminf(mn.x, s.x), fminf(mn.y, s.y), fminf(mn.z, s.z), 0.0f);
-            mx = make_float4(fmaxf(mx.x, s.x), fmaxf(mx.y, s.y), fmaxf(mx.z, s.z), 0.0f);
-        }
-    float4 out = cur;
-    if (params.frame > 0) {
-        // reproject by the mean scattering distance
-        const FCamera& cam = params.cam;
-        const float S = float(params.volScale);
-        const float fxp = S * (idx.x + 0.5f), fyp = S * (idx.y + 0.5f);
-        const float3 d = cameraRay(cam, fxp, fyp);
-        float2 prev;
-        const bool ok = projectPoint(params.prevCam, cam.pos + d * fmaxf(cur.w, 1.0f), prev);
-        if (ok && prev.x >= 0 && prev.y >= 0 && prev.x < params.width && prev.y < params.height) {
-            float4 hist = bilinear(params.volumeHist[params.histRead], w, h, prev.x / S, prev.y / S);
-            if (params.taaAlpha > 0.0f) {   // live: clamp; still (progressive) mode: plain average
-                hist.x = clampf(hist.x, mn.x, mx.x);
-                hist.y = clampf(hist.y, mn.y, mx.y);
-                hist.z = clampf(hist.z, mn.z, mx.z);
-            }
-            const float a = fmaxf(params.taaAlpha * 1.6f, 1.0f / (params.frame + 1.0f));
-            out = hist * (1.0f - a) + cur * a;
-            out.w = cur.w;
-        }
+    const unsigned int i = idx.y * params.mW + idx.x;
+    const FBakeView& V = params.v;
+    const float4 m = V.mstat[i];
+    float3 c = f3(m);
+    for (int k = 0; k < 2; ++k) {
+        const float4 b = V.mlamp[2 * size_t(i) + k];
+        if (b.x + b.y + b.z > 0.0f) c += f3(b) * lampAzProfile(b.w);
     }
-    params.volumeHist[params.histRead ^ 1][vi] = out;
+    params.mirrorL[i] = make_float4(c.x, c.y, c.z, m.w);
 }
 
-// =====================================================================================================
-// TAA (full res): surface + depth-aware upsampled volume, YCoCg neighbourhood clamp
-// =====================================================================================================
-static __forceinline__ __device__ float3 toYCoCg(float3 c) {
-    return make_float3(0.25f * c.x + 0.5f * c.y + 0.25f * c.z, 0.5f * c.x - 0.5f * c.z, -0.25f * c.x + 0.5f * c.y - 0.25f * c.z);
+// What a wave at P reflects along r: the mirror image at the point the flat reflection reaches (its distance L0 along
+// r), seen from the mirrored eye.
+static __forceinline__ __device__ float3 mirrorLookup(float3 eye, float3 P, float3 r, float L0) {
+    const float3 v = L0 < 1e29f ? normalize(P + r * L0 - eye) : r;
+    float2 px = mirrorPixel(v);
+    px.x = clampf(px.x, 0.5f, params.mW - 0.5f);
+    px.y = clampf(px.y, 0.5f, params.mH - 0.5f);
+    return f3(bilinear(params.mirrorL, int(params.mW), int(params.mH), px.x, px.y));
 }
-static __forceinline__ __device__ float3 fromYCoCg(float3 c) {
-    return make_float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
-}
-static __forceinline__ __device__ float3 volumeAt(int x, int y) {
-    const float4* V = params.volumeHist[params.histRead ^ 1];
-    const int w = int(params.volWidth), h = int(params.volHeight);
-    if (params.volScale == 1) return f3(V[y * w + x]);
-    // half res: the volume pixel whose depth matches this pixel best among the four nearest (joint bilateral)
-    const float z = params.gdepth[y * params.width + x].x;
-    const float fx = (x + 0.5f) * 0.5f - 0.5f, fy = (y + 0.5f) * 0.5f - 0.5f;
-    const int x0 = int(floorf(fx)), y0 = int(floorf(fy));
-    const float tx = fx - x0, ty = fy - y0;
+
+extern "C" __global__ void __raygen__sea() {
+    const uint3 idx = optixGetLaunchIndex();
+    const unsigned int x = idx.x, y = idx.y, i = y * params.width + x;
+    const unsigned long long mask = params.v.sea[i];
+    if (!mask) { params.seaL[i] = make_float4(0.0f, 0.0f, 0.0f, 0.0f); return; }
+    const FCamera& cam = params.v.cam;
+    const float3 o = cam.pos, eye = make_float3(o.x, -o.y, o.z);
+    const unsigned int S = params.S;
+    const float3 wc = params.winCorner + (params.winU + params.winV) * 0.5f;
+    const float winArea = length(cross(params.winU, params.winV));
     float3 acc = make_float3(0.0f, 0.0f, 0.0f);
-    float ws = 0.0f;
-    for (int k = 0; k < 4; ++k) {
-        const int xx = max(0, min(w - 1, x0 + (k & 1))), yy = max(0, min(h - 1, y0 + (k >> 1)));
-        const float4 v = V[yy * w + xx];
-        // depth of that half-res pixel's footprint: the farthest of its 2x2 (as the volume pass used)
-        float vz = 0.0f;
-        for (int j = 0; j < 4; ++j)
-            vz = fmaxf(vz, params.gdepth[min(int(params.height) - 1, 2 * yy + (j >> 1)) * params.width + min(int(params.width) - 1, 2 * xx + (j & 1))].x);
-        vz = fminf(vz, 3.0e4f);
-        const float zz = fminf(z, 3.0e4f);
-        const float bw = ((k & 1) ? tx : 1.0f - tx) * ((k >> 1) ? ty : 1.0f - ty);
-        const float dw = 1.0f / (1e-3f + fabsf(vz - zz) / fmaxf(zz, 1.0f));
-        acc += f3(v) * (bw * dw);
-        ws += bw * dw;
+    for (unsigned int j = 0; j < S; ++j) {
+        if (!((mask >> j) & 1ull)) continue;
+        const SeaPoint s = seaPoint(cam, x, y, j);
+        const float3 v = -s.d;
+        float3 r = reflect3(s.d, s.n);
+        r.y = fabsf(r.y) + 1e-4f;
+        r = normalize(r);
+        // the flat reflection's distance: the mirror image's, along the flat reflected ray (nearest pixel)
+        const float2 pf = mirrorPixel(make_float3(s.d.x, -s.d.y, s.d.z));
+        const unsigned int fx = min(unsigned(fmaxf(pf.x, 0.0f)), params.mW - 1), fy = min(unsigned(fmaxf(pf.y, 0.0f)), params.mH - 1);
+        const float L0 = params.mirrorL[fy * params.mW + fx].w;
+        float3 L = mirrorLookup(eye, s.P, r, L0) * s.F + params.waterDeep * (1.0f - s.F);
+        // glints of the small lights: moon, lamp, window
+        L += params.moonDisc * (glint(params.moonDir, v, s.n, s.sigU, s.F, s.cosv) * (1.0f - params.moonCosMax) * 2.0f * M_PIf * params.moonGlintK);
+        {
+            const float3 vl = params.lampPos - s.P;
+            const float rl = length(vl);
+            const float3 wl = vl / rl;
+            const float E = lampIntensity(-wl, true) / (rl * rl) * expf(-fogTau(s.P.y, wl.y, rl)) * params.lampSurfK;
+            L += params.lampColor * (E * glint(wl, v, s.n, s.sigU, s.F, s.cosv));
+        }
+        {
+            const float3 vw = wc - s.P;
+            const float rw = length(vw);
+            const float3 ww = vw / rw;
+            const float E = fmaxf(-dot(ww, params.winN), 0.0f) * winArea / (rw * rw);
+            L += params.winRadiance * (E * glint(ww, v, s.n, s.sigU, s.F, s.cosv) * expf(-fogTau(s.P.y, ww.y, rw)));
+        }
+        acc += L * expf(-fogTau(o.y, s.d.y, s.t));
     }
-    return ws > 0.0f ? acc / ws : make_float3(0.0f, 0.0f, 0.0f);
+    acc = acc / float(S);
+    params.seaL[i] = make_float4(acc.x, acc.y, acc.z, 0.0f);
 }
 
-// surface + volume into one image (in place), once per pixel
+// =====================================================================================================
+// each frame: the beams in the fog, from the baked visibility bits (arithmetic only, no rays)
+// =====================================================================================================
+static __device__ float beamFog(unsigned int x, unsigned int y, unsigned int i) {
+    const FBakeView& V = params.v;
+    const FCamera& cam = V.cam;
+    const float3 o = cam.pos, lp = params.lampPos;
+    const unsigned int S = params.S, K = params.nv / S, NW = params.nv >> 5;
+    const unsigned int* vis = V.vis + size_t(i) * NW;
+    const unsigned short* dep = V.depth + size_t(i) * S;
+    const float invW = 1.0f / params.beamW;
+    const float eX = -sinf(params.lampPhi), eZ = -cosf(params.lampPhi);   // the first beam's horizontal axis
+    const float tw = tanf(4.0f * params.beamW);                           // the wedges' half width: 4 beam widths
+    const float qx = o.x - lp.x, qz = o.z - lp.z;
+    const float c0 = qx * eZ - qz * eX, s0 = qx * eX + qz * eZ;
+    float sum = 0.0f;
+    for (unsigned int j = 0; j < S; ++j) {
+        const float3 d = subRay(cam, x, y, j);
+        EquiAngular ea;
+        ea.set(o, d, lp, fminf(decodeDepth(dep[j]), 3.0e4f));
+        // the sample's horizontal offset from the lamp, across and along the beams' axis: linear in t
+        const float c1 = d.x * eZ - d.z * eX, s1 = d.x * eX + d.z * eZ;
+        for (unsigned int k = 0; k < K; ++k) {
+            const float th = lerpf(ea.ta, ea.tb, (k + (j + 0.5f) / S) / K);
+            const float t = ea.delta + ea.D * tanf(th);
+            const float across = c0 + c1 * t, along = s0 + s1 * t;
+            if (fabsf(across) > tw * fabsf(along)) continue;   // outside both beams' wedges (exp(-16))
+            const unsigned int s = j * K + k;
+            if (!((vis[s >> 5] >> (s & 31u)) & 1u)) continue;
+            const float3 P = o + d * t;
+            const float3 v = P - lp;
+            const float r = fmaxf(length(v), 0.05f);
+            const float3 w = v / r;
+            const float a = atan2f(fabsf(across), fabsf(along)) * invW;   // the angle to the nearer beam's axis
+            const float I = params.lampI * expf(-a * a) * lampVert(w);
+            const float pdf = ea.D / ((ea.tb - ea.ta) * (ea.D * ea.D + sqr(t - ea.delta)));
+            const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));
+            sum += fogSigma(P.y) * T * I / (r * r) * beamPhase(dot(w, -d)) / pdf;
+        }
+    }
+    return sum * params.volBeamScale / float(params.nv);
+}
+
+// =====================================================================================================
+// each frame: everything into one image
+// =====================================================================================================
 extern "C" __global__ void __raygen__compose() {
     const uint3 idx = optixGetLaunchIndex();
-    const unsigned int i = idx.y * params.width + idx.x;
-    float3 c = f3(params.surface[i]);
-    const float3 v = volumeAt(int(idx.x), int(idx.y));
-    if (params.view == 2) c = v;
-    else if (params.view != 1) c += v;
-    params.surface[i] = make_float4(c.x, c.y, c.z, 1.0f);
-}
-
-extern "C" __global__ void __raygen__taa() {
-    const uint3 idx = optixGetLaunchIndex();
-    const int W = int(params.width), H = int(params.height);
-    const int x = int(idx.x), y = int(idx.y);
-    const unsigned int i = idx.y * params.width + idx.x;
-    const float3 c = f3(params.surface[i]);
-    // neighbourhood statistics of the current frame (YCoCg mean and deviation)
-    float3 m1 = make_float3(0.0f, 0.0f, 0.0f), m2 = make_float3(0.0f, 0.0f, 0.0f);
-    for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx) {
-            const int xx = max(0, min(W - 1, x + dx)), yy = max(0, min(H - 1, y + dy));
-            const float3 q = toYCoCg(f3(params.surface[yy * W + xx]));
-            m1 += q;
-            m2 += q * q;
-        }
-    m1 = m1 / 9.0f;
-    m2 = m2 / 9.0f;
-    const float3 sd = make_float3(sqrtf(fmaxf(m2.x - m1.x * m1.x, 0.0f)), sqrtf(fmaxf(m2.y - m1.y * m1.y, 0.0f)), sqrtf(fmaxf(m2.z - m1.z * m1.z, 0.0f)));
-    float3 out = c;
-    if (params.frame > 0) {
-        const float2 mv = params.motion[i];
-        const float hx = x + 0.5f - mv.x, hy = y + 0.5f - mv.y;
-        if (hx >= 0 && hy >= 0 && hx < W && hy < H) {
-            float3 hist = toYCoCg(f3(bilinear(params.taaHist[params.histRead], W, H, hx, hy)));
-            const float g = params.taaAlpha > 0.0f ? 1.25f : 1e6f;   // progressive (still) mode: no clamp
-            hist = make_float3(clampf(hist.x, m1.x - g * sd.x, m1.x + g * sd.x), clampf(hist.y, m1.y - g * sd.y, m1.y + g * sd.y),
-                               clampf(hist.z, m1.z - g * sd.z, m1.z + g * sd.z));
-            const float a = fmaxf(params.taaAlpha, 1.0f / (params.frame + 1.0f));
-            out = fromYCoCg(hist) * (1.0f - a) + c * a;
-        }
+    const unsigned int x = idx.x, y = idx.y, i = y * params.width + x;
+    const FBakeView& V = params.v;
+    const float4 st = V.stat[i];
+    float3 surf = f3(st) + f3(params.seaL[i]);
+    for (int c = 0; c < 2; ++c) {
+        const float4 b = V.lamp[2 * size_t(i) + c];
+        if (b.x + b.y + b.z > 0.0f) surf += f3(b) * lampAzProfile(b.w);
     }
-    out = fmaxf3(out, make_float3(0.0f, 0.0f, 0.0f));
-    params.taaHist[params.histRead ^ 1][i] = make_float4(out.x, out.y, out.z, 1.0f);
-    params.hdr[i] = make_float4(out.x, out.y, out.z, 1.0f);
+    float3 fog = params.moonE * st.w;
+    {
+        float3 Lf = params.lampColor * (beamFog(x, y, i) + V.leak[i]);
+        // art: soft ceiling on the in-scattered beam (INSIDE clamps its fog likewise)
+        const float Y = lum(Lf);
+        if (Y > 0.0f) Lf = Lf * (1.0f / (1.0f + Y / params.volBeamCap));
+        fog += Lf;
+    }
+    float3 c = params.view == 1 ? surf : params.view == 2 ? fog : surf + fog;
+    c = fmaxf3(c, make_float3(0.0f, 0.0f, 0.0f));
+    params.hdr[i] = make_float4(c.x, c.y, c.z, 1.0f);
     // the narrow glow's source: only what is really bright (the lamp, the window, the moon)
-    const float Y = lum(out) * params.exposure;
+    const float Y = lum(c) * V.exposure;
     const float k = smoothstepf(params.glowThreshold, params.glowThreshold * 3.0f, Y);
-    params.emissive[i] = make_float4(out.x * k, out.y * k, out.z * k, 1.0f);
+    params.emissive[i] = make_float4(c.x * k, c.y * k, c.z * k, 1.0f);
 }
 
 // =====================================================================================================
-// final: glows, glare star, vignette, filmic curve, grade, dither
+// final: glows, vignette, filmic curve, grade, dither
 // =====================================================================================================
 static __forceinline__ __device__ float3 acesFit(float3 x) {
     const float a = 2.51f, b = 0.03f, c = 2.43f, d = 0.59f, e = 0.14f;
@@ -636,11 +756,11 @@ extern "C" __global__ void __raygen__final() {
     const unsigned int i = idx.y * params.width + idx.x;
     float3 c;
     if (params.view == 3) {
-        const float z = params.gdepth[i].x;
+        const float z = params.v.gdepth[i].x;
         const float v = z > 1e29f ? 1.0f : saturate(logf(1.0f + z) / logf(1.0f + 3.0e4f));
         c = make_float3(v, v, v);
     } else if (params.view == 4) {
-        const float4 g = params.gdepth[i];
+        const float4 g = params.v.gdepth[i];
         c = make_float3(g.y * 0.5f + 0.5f, g.z * 0.5f + 0.5f, g.w * 0.5f + 0.5f);
     } else {
         float3 hdr = f3(params.hdr[i]);
@@ -650,11 +770,11 @@ extern "C" __global__ void __raygen__final() {
         const float u = (idx.x + 0.5f) / W - 0.5f, v = (idx.y + 0.5f) / H - 0.5f;
         const float r2 = (u * u) * 4.0f + (v * v) * 4.0f;
         hdr = hdr * (1.0f - params.vignette * smoothstepf(0.3f, 2.0f, r2));
-        c = acesFit(hdr * params.exposure);
+        c = acesFit(hdr * params.v.exposure);
         c = c + make_float3(0.004f, 0.006f, 0.009f) * (make_float3(1.0f, 1.0f, 1.0f) - c);   // cool lift in the blacks
     }
-    // sRGB + TPDF blue-noise dither (Playdead: dither every 8-bit write)
-    const float n = blue(idx.x, idx.y, 7u) + blue(idx.x, idx.y, 9u) - 1.0f;
+    // sRGB + TPDF dither from a fixed blue-noise tile (the same every frame: no crawling grain)
+    const float n = blueFixed(idx.x, idx.y, 7u) + blueFixed(idx.x, idx.y, 9u) - 1.0f;
     const float r = fminf(fmaxf(srgbEncode(c.x) * 255.0f + 0.5f + n, 0.0f), 255.0f);
     const float g = fminf(fmaxf(srgbEncode(c.y) * 255.0f + 0.5f + n, 0.0f), 255.0f);
     const float b = fminf(fmaxf(srgbEncode(c.z) * 255.0f + 0.5f + n, 0.0f), 255.0f);

@@ -120,6 +120,29 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   Attribution: "Elevation of the distant mountains: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence
   and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved."
 
+- 11-29 **W1 built** (branch `fener-w1`, not yet on main: see the open bug below). Each shot is baked at load
+  (A 0.7 s, B 0.55 s; 634 MB per shot): 16 sub-samples per pixel (a (0,2)-net), the static light, the beam's light on
+  surfaces as two (weight, azimuth) pairs per pixel, 256 fog samples per pixel spread over the 16 sub-rays with baked
+  lamp-visibility bits, 1024 moon fog samples, and a **mirror image** of the flat sea (a lat-long map from the mirrored
+  eye, horizon to 48 deg, the shot's width + 20 deg: the waves look it up; tracing the reflections with shadow rays per
+  frame cost 19 ms). Per frame (headless, 1440p): mirror 0.3 + sea 3.6 + beams and compose 3.3-6.1 + glow 0.5 + final
+  0.2 = 8-11 ms. No TAA, no accumulation, no frame index; two runs give bit-identical frames. Fixed exposure
+  `view.A.ev` 3.34, `view.B.ev` 3.50 (today's adapted values at t = 0).
+  Steadiness (`tools/kararlilik.py`, 40 frames, reference = the same method at 64 sub-samples, 1024 fog samples):
+  A pixel 0.00042, block 0.00008, FLIP 0.0058; A at the beam's peak (t 4.5) 0.00058, FLIP 0.0065; B 0.00015, FLIP
+  0.0025 (Fener's TAA was 0.0053-0.0061, FLIP 0.026-0.038). Live vs reference: mean 0.04-0.22 8-bit levels, p99 2:
+  the baked light has converged (no static grain).
+  Look vs `ref/` at the same moments: the same picture, the beams' grain gone. One systematic change: the beam's core
+  is up to ~15-20 8-bit levels brighter, and the island's forest shows through the beam's lower part at B t = 3. Cause:
+  the old renderer applied the soft ceiling (`volume.beam_cap`) to each frame's noisy 8-sample estimate, which darkens
+  on average (Jensen); now it caps the converged value. Kept (W4 retunes values). Phone stills:
+  `captures/fener_rev/telefon/04-06_sonra_W1_*` (same moments as 01-03), `07_yakin_W1_huzme_once_sonra.jpg`.
+  **Open bug (app only):** in the window Fener runs at ~22 fps although its own frame is 9 ms: `ui::updateImage` (the
+  14.7 MB upload of the scene's picture, plus a glFinish in the measurement) takes ~37 ms per frame
+  (`--autotest-only fener`, instrumented `frameRunning`). It does not depend on the bake's size (a 631 MB bake and a
+  3.5 ms frame gave the same 40 ms). Not yet known whether it predates W1 (the notebook had Fener at ~85 fps in the app)
+  or comes from the machine's state (3.85 GB of the GPU held by other programs at idle).
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
@@ -155,6 +178,10 @@ New chain:
 
 ## 6 · Commands
 - Reference / comparison stills (half a beam turn, every 0.5 s; the picture repeats every 7 s):
-  `build\pc_graphics.exe --scene fener --headless --loop 14 --seconds 7 --time 0 --frames 64 --view A --width 2560 --height 1440 --out captures/fener_rev/<name>/A`
+  `build\pc_graphics.exe --scene fener --loop 14 --seconds 7 --time 0 --view A --out captures/fener_rev/<name>/A`
+  (before W1 the command also took `--frames 64`: the old progressive average; every frame is final now).
+- One frame: `--scene fener --headless --view B --time 3 --out <file>`; `--pview 1..4` surface, fog, depth, normals.
+- Steadiness: `--scene fener --kararlilik --view A --kare 40 --time 0 --out captures/kararlilik/<name>`, then
+  `python tools/kararlilik.py captures/kararlilik/<name>`.
 - Contact sheet / shrink for viewing: `C:/Temp/fener_tools/sheet.py`, `shrink.py` (read frames as 1600 px JPEG, never
   the 2560 PNG: the viewer posterizes).

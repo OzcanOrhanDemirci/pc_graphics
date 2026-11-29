@@ -1,5 +1,6 @@
 // Scene 2 "Fener": launch parameters and scene records shared by the host and the device programs (fener.cu).
-// A real-time renderer in Playdead's manner: blue-noise undersampled effects integrated over time (TAA),
+// Two fixed shots and a lamp that only turns: what does not move is baked once per shot at load, at S fixed
+// sub-pixel positions (the same in every frame); each frame adds only what moves (the beams, the sea).
 // RGB (no spectral rendering: nothing in this scene disperses light).
 #pragma once
 #include "shared/vec.h"
@@ -10,6 +11,7 @@
 
 #define FENER_MAX_MESHES 64
 #define FENER_GLOW_LEVELS 7
+#define FENER_MAX_S 64            // sub-samples per pixel: 16 live, 64 for the reference
 
 enum FenerMaterialKind : int {
     FK_DIFFUSE = 0,      // Lambert: terrain, bark, needles, wood, stone
@@ -40,37 +42,56 @@ struct FInstance {       // object-to-world 3x4 (rows) and the mesh it places
 struct FCamera {
     float3 pos, right, up, fwd;  // orthonormal
     float tanHalfX, tanHalfY;
-    float2 jitter;               // sub-pixel offset of this frame (pixels), TAA
+};
+
+// One fixed shot, baked at load (both shots are kept, so the cut is instant).
+struct FBakeView {
+    FCamera cam;
+    float exposure;
+    float4* stat;                // per pixel: rgb the light that does not move (pixel average, fogged), w the moonlit
+                                 // fog's in-scatter (times moonE)
+    float4* lamp;                // per pixel 2 pairs: rgb the beam's light on what the pixel sees (every constant in),
+                                 // w the lamp azimuth it needs; times the beams' azimuth profile each frame
+    unsigned long long* sea;     // per pixel: bit j set when sub-sample j sees the sea
+    unsigned short* depth;       // per pixel S: distance to sub-sample j's first hit, log-encoded
+    unsigned int* vis;           // per pixel nv / 32 words: the lamp's visibility of the fog samples (bit j * K + k)
+    float* leak;                 // per pixel: the lantern's omni leak scattered in the fog (times lampColor)
+    float4* mstat;               // the flat sea's mirror image (mW x mH, see mirrorDir): rgb the light that does not
+                                 // move, fogged from the water up; w the distance from the water to what it reflects
+    float4* mlamp;               // 2 pairs per mirror pixel, as lamp
+    float mAz0, mAzHalf;         // the mirror image's middle azimuth and half width (rad)
+    float4* gdepth;              // per pixel: distance and normal of the sub-sample nearest the centre (debug views)
 };
 
 struct FenerParams {
     // ---- frame buffers
-    unsigned int width, height;          // display = surface pass size
-    unsigned int volWidth, volHeight;    // volumetric pass size
-    unsigned int volScale;               // 1 full resolution, 2 half (bilateral upsampling)
-    float4* surface;                     // linear RGB of this frame: surfaces * transmittance + ambient fog
-    float4* gdepth;                      // x: distance along the primary ray (1e30 sky), yzw: world normal
-    float2* motion;                      // pixels to subtract to find this pixel in the previous frame
-    float4* volume;                      // half res: lamp + moon single scattering (rgb), w: mean scattering distance
-    float4* volumeHist[2];               // temporal accumulation of the volume, ping-pong
-    float4* taaHist[2];                  // full-res TAA history, ping-pong
-    float4* hdr;                         // resolved linear image (input to glow and the final pass)
+    unsigned int width, height;
+    float4* seaL;                        // this frame's sea (pixel average, fogged)
+    float4* mirrorL;                     // this frame's mirror image (rgb), w the reflected distance (mstat.w)
+    unsigned int mW, mH;                 // the mirror image's size
+    float mElMax;                        // its top elevation (rad); rows are denser near the horizon (el ~ v^2)
+    float4* hdr;                         // linear image (input to glow and the final pass)
     float4* emissive;                    // the bright bits only (narrow glow source)
     const float4* glowWide;              // half-res results of the glow pyramids
     const float4* glowNarrow;
     uchar4* output;
-    unsigned int frame;                  // frames since the history was reset
-    unsigned int frameIndex;             // ever increasing: noise decorrelation
-    int histRead;                        // which ping-pong buffer holds the history
-    float time;                          // seconds: waves, beam rotation, drizzle
+    float time;                          // seconds: waves, beam rotation
     float waveLoop;                      // > 0: every wave's period divides this many seconds (a seamless loop)
+
+    // ---- the fixed sampling (the same pattern in every pixel and every frame)
+    unsigned int S;                      // sub-samples per pixel (a (0,2)-net, sub[])
+    unsigned int nv;                     // fog samples per pixel for the beams (S * K, K = nv / S, multiple of 32)
+    unsigned int nm;                     // fog samples per pixel for the moon (bake)
+    unsigned int nsky, nwin;             // per sub-sample: fog-sky rays, window points (bake)
+    unsigned int bakeY0;                 // first row of this bake launch
+    float2 sub[FENER_MAX_S];
+    FBakeView v;                         // the shot being drawn (or baked)
 
     // ---- scene
     OptixTraversableHandle handle;
     FMesh meshes[FENER_MAX_MESHES];
     const FInstance* instances;          // indexed by optixGetInstanceIndex
     const FMaterial* materials;
-    FCamera cam, prevCam;
 
     // ---- lights
     float3 moonDir;                      // towards the moon
@@ -98,18 +119,15 @@ struct FenerParams {
     float3 waterDeep;                    // radiance of the water body seen through the surface
     float moonGlintK;                    // art: the moon's path on the sea
 
-    // ---- volume pass
-    int volLampSamples, volMoonSamples;
+    // ---- fog light
     float volBeamScale, volBeamCap;      // art: in-scattered beam light gain and soft ceiling
     float volMoonScale;
     float beamPhaseG, beamPhaseHalo;     // beam phase: HG(g) mixed with a sharper forward lobe (share)
 
     // ---- display
-    float exposure;
     float glowWideK, glowNarrowK;
     float glowThreshold;                 // exposed luminance where the narrow glow starts
     float vignette;
-    float taaAlpha;                      // weight of the new frame in the TAA blend
-    const float* blueNoise;              // 128 x 128
-    int view;                            // 0 final, 1 surface only, 2 volume only, 3 depth, 4 normals
+    const float* blueNoise;              // 128 x 128, a fixed dither (no frame index)
+    int view;                            // 0 final, 1 surface only, 2 fog only, 3 depth, 4 normals
 };

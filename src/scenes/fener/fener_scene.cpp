@@ -636,7 +636,6 @@ void fenerCamera(const FenerView& v, unsigned int width, unsigned int height, FC
     cam.up = cross(cam.fwd, cam.right);
     cam.tanHalfY = std::tan(v.vfovDeg * 0.5f * PI / 180.0f);
     cam.tanHalfX = cam.tanHalfY * float(width) / float(height);
-    cam.jitter = make_float2(0.0f, 0.0f);
 }
 
 // ---------------------------------------------------------------------------------------------------

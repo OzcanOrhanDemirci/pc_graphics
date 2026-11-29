@@ -558,8 +558,8 @@ int App::run(const Options& opt) {
             key(GLFW_KEY_F1); wait(0.5); shot(infos_[s].id + "_yardim"); key(GLFW_KEY_F1);
             if (infos_[s].id == "altinsaat") { key(GLFW_KEY_SPACE); wait(6.0); log("altinsaat canli"); shot("altinsaat_canli"); }
             if (infos_[s].id == "fener") {
-                key(GLFW_KEY_SPACE); wait(6.0); log("fener yolculuk"); shot("fener_yolculuk");
-                key(GLFW_KEY_TAB); wait(2.0); shot("fener_oyuncu"); key(GLFW_KEY_TAB); key(GLFW_KEY_TAB);
+                key(GLFW_KEY_SPACE); wait(3.0); log("fener B"); shot("fener_yucelik");   // the hard cut to B
+                key(GLFW_KEY_SPACE); wait(1.0); shot("fener_pencere");
             }
             if (infos_[s].id == "yikim") {
                 // look right with the right button, then blow up a piece of the ground storey

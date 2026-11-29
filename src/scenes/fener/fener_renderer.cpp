@@ -6,6 +6,7 @@
 #include <optix_stubs.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -49,7 +50,7 @@ template <class T> static T* devAlloc(size_t count) {
     return static_cast<T*>(p);
 }
 
-bool FenerRenderer::init(unsigned int width, unsigned int height, const std::string& root, unsigned int volScale) {
+bool FenerRenderer::init(unsigned int width, unsigned int height, const std::string& root, unsigned int mirrorW, unsigned int mirrorH) {
     root_ = root;
     width_ = width;
     height_ = height;
@@ -70,33 +71,29 @@ bool FenerRenderer::init(unsigned int width, unsigned int height, const std::str
     const size_t n = size_t(width) * height;
     params_.width = width;
     params_.height = height;
-    params_.volScale = volScale == 2 ? 2u : 1u;
-    params_.volWidth = width / params_.volScale;
-    params_.volHeight = height / params_.volScale;
-    const size_t nv = size_t(params_.volWidth) * params_.volHeight;
-    params_.surface = devAlloc<float4>(n);
-    params_.gdepth = devAlloc<float4>(n);
-    params_.motion = devAlloc<float2>(n);
-    params_.volume = devAlloc<float4>(nv);
-    params_.volumeHist[0] = devAlloc<float4>(nv);
-    params_.volumeHist[1] = devAlloc<float4>(nv);
-    params_.taaHist[0] = devAlloc<float4>(n);
-    params_.taaHist[1] = devAlloc<float4>(n);
+    params_.seaL = devAlloc<float4>(n);
+    params_.mW = mirrorW;
+    params_.mH = mirrorH;
+    params_.mirrorL = devAlloc<float4>(size_t(mirrorW) * mirrorH);
     params_.hdr = devAlloc<float4>(n);
     params_.emissive = devAlloc<float4>(n);
     params_.output = devAlloc<uchar4>(n);
+    frameBytes_ = n * (3 * sizeof(float4) + sizeof(uchar4)) + size_t(mirrorW) * mirrorH * sizeof(float4);
     unsigned int w = width, h = height;
     for (int k = 0; k < kWideLevels; ++k) {
         w = std::max(1u, w / 2);
         h = std::max(1u, h / 2);
         wideLevels_[k] = devAlloc<float4>(size_t(w) * h);
         wideAccum_[k] = devAlloc<float4>(size_t(w) * h);
+        frameBytes_ += 2 * size_t(w) * h * sizeof(float4);
         if (k < kNarrowLevels) {
             narrowLevels_[k] = devAlloc<float4>(size_t(w) * h);
             narrowAccum_[k] = devAlloc<float4>(size_t(w) * h);
+            frameBytes_ += 2 * size_t(w) * h * sizeof(float4);
         }
     }
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&dParams_), sizeof(FenerParams)));
+    setSampling(FenerSampling());
     return true;
 }
 
@@ -147,8 +144,9 @@ bool FenerRenderer::compileDevice(std::string& log) {
     OptixResult r = optixModuleCreate(context_, &mco, &pco, ir.data(), ir.size(), olog, &olen, &module);
     if (r != OPTIX_SUCCESS) { log = std::string("optixModuleCreate: ") + optixGetErrorString(r) + "\n" + olog; return false; }
 
-    const char* rgNames[6] = {"__raygen__surface", "__raygen__volume", "__raygen__volresolve", "__raygen__compose", "__raygen__taa", "__raygen__final"};
-    const int RG = 6;
+    const char* rgNames[7] = {"__raygen__bakeSurface", "__raygen__bakeVolume", "__raygen__bakeMirror", "__raygen__mirror",
+                              "__raygen__sea", "__raygen__compose", "__raygen__final"};
+    const int RG = 7;
     std::vector<OptixProgramGroupDesc> d(RG + 2);
     for (auto& x : d) std::memset(&x, 0, sizeof(x));
     for (int i = 0; i < RG; ++i) {
@@ -185,12 +183,13 @@ bool FenerRenderer::compileDevice(std::string& log) {
         if (!dst) CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&dst), sizeof(FRecord)));
         CUDA_CHECK(cudaMemcpy(reinterpret_cast<void*>(dst), &rec, sizeof(FRecord), cudaMemcpyHostToDevice));
     };
-    record(groups_[0], rgSurface_);
-    record(groups_[1], rgVolume_);
-    record(groups_[2], rgResolve_);
-    record(groups_[3], rgCompose_);
-    record(groups_[4], rgTaa_);
-    record(groups_[5], rgFinal_);
+    record(groups_[0], rgBakeSurface_);
+    record(groups_[1], rgBakeVolume_);
+    record(groups_[2], rgBakeMirror_);
+    record(groups_[3], rgMirror_);
+    record(groups_[4], rgSea_);
+    record(groups_[5], rgCompose_);
+    record(groups_[6], rgFinal_);
     record(groups_[RG + 0], missRecord_);
     record(groups_[RG + 1], hitRecord_);
     sbt_ = {};
@@ -201,7 +200,6 @@ bool FenerRenderer::compileDevice(std::string& log) {
     sbt_.hitgroupRecordStrideInBytes = sizeof(FRecord);
     sbt_.hitgroupRecordCount = 1;
     log = nvlog;
-    params_.frame = 0;
     return true;
 }
 
@@ -295,7 +293,8 @@ void FenerRenderer::uploadScene(const FenerScene& s) {
     params_.winU = s.winU;
     params_.winV = s.winV;
     params_.winN = s.winN;
-    params_.frame = 0;
+    freeView(0);
+    freeView(1);
 }
 
 void FenerRenderer::launch(CUdeviceptr raygen, unsigned int w, unsigned int h, float* ms) {
@@ -308,34 +307,123 @@ void FenerRenderer::launch(CUdeviceptr raygen, unsigned int w, unsigned int h, f
     if (ms) cudaEventElapsedTime(ms, ev0_, ev1_);
 }
 
+// The sub-pixel positions: the first S points of the 2-D Sobol sequence, a (0,2)-net (stratified in every
+// elementary interval: S strata in x, S in y, sqrt(S) x sqrt(S) cells), centred in their strata.
+static void sobolNet(unsigned int S, float2* out) {
+    for (unsigned int i = 0; i < S; ++i) {
+        unsigned int x = 0, y = 0;
+        for (unsigned int b = 0; b < 32; ++b)
+            if (i & (1u << b)) x |= 1u << (31 - b);
+        for (unsigned int v = 1u << 31, k = i; k; k >>= 1, v ^= v >> 1)
+            if (k & 1u) y ^= v;
+        const float s = 2.3283064365e-10f, c = 0.5f / float(S);
+        out[i] = make_float2(float(x) * s + c, float(y) * s + c);
+    }
+}
+
+void FenerRenderer::setSampling(const FenerSampling& in) {
+    FenerSampling s = in;
+    s.S = s.S >= 64 ? 64u : s.S >= 16 ? 16u : 4u;
+    s.nv = std::max(32u, (s.nv + 31u) / 32u * 32u);
+    while (s.nv % s.S) s.nv += 32u;
+    s.nm = std::max(s.S, (s.nm + s.S - 1u) / s.S * s.S);
+    s.nsky = std::max(1u, s.nsky);
+    s.nwin = std::max(1u, s.nwin);
+    if (!(s == sampling_) || params_.S == 0) {
+        freeView(0);
+        freeView(1);
+    }
+    sampling_ = s;
+    params_.S = s.S;
+    params_.nv = s.nv;
+    params_.nm = s.nm;
+    params_.nsky = s.nsky;
+    params_.nwin = s.nwin;
+    sobolNet(s.S, params_.sub);
+}
+
+void FenerRenderer::freeView(int v) {
+    CUDA_CHECK(cudaDeviceSynchronize());
+    for (void* p : viewBuffers_[v]) cudaFree(p);
+    viewBuffers_[v].clear();
+    viewBytes_[v] = 0;
+    const FCamera cam = views_[v].cam;
+    const float e = views_[v].exposure;
+    views_[v] = FBakeView{};
+    views_[v].cam = cam;
+    views_[v].exposure = e;
+    baked_[v] = false;
+}
+
+template <class T> T* FenerRenderer::viewAlloc(int v, size_t count) {
+    T* p = devAlloc<T>(count);
+    viewBuffers_[v].push_back(p);
+    viewBytes_[v] += count * sizeof(T);
+    return p;
+}
+
+// Bake one shot: the surfaces, then the fog (which needs the sub-samples' distances). In bands of rows, so that no
+// launch holds the GPU long enough for Windows to reset the display driver (TDR, 2 s).
+double FenerRenderer::bakeView(int v, const FCamera& cam, float exposure) {
+    const auto t0 = std::chrono::steady_clock::now();
+    freeView(v);
+    const size_t n = size_t(width_) * height_;
+    FBakeView& b = views_[v];
+    b.cam = cam;
+    b.exposure = exposure;
+    b.stat = viewAlloc<float4>(v, n);
+    b.lamp = viewAlloc<float4>(v, 2 * n);
+    b.sea = viewAlloc<unsigned long long>(v, n);
+    b.depth = viewAlloc<unsigned short>(v, n * params_.S);
+    b.vis = viewAlloc<unsigned int>(v, n * (params_.nv / 32));
+    b.leak = viewAlloc<float>(v, n);
+    b.gdepth = viewAlloc<float4>(v, n);
+    const size_t nm = size_t(params_.mW) * params_.mH;
+    b.mstat = viewAlloc<float4>(v, nm);
+    b.mlamp = viewAlloc<float4>(v, 2 * nm);
+    // the mirror image: the shot's azimuth, its width and a margin either side for the waves' tilt
+    b.mAz0 = std::atan2(cam.fwd.x, cam.fwd.z);
+    b.mAzHalf = std::atan(cam.tanHalfX) + mirrorMargin_;
+    params_.v = b;
+    const unsigned int band = params_.S >= 64 ? 16u : 32u;
+    for (unsigned int y0 = 0; y0 < height_; y0 += band) {
+        params_.bakeY0 = y0;
+        launch(rgBakeSurface_, width_, std::min(band, height_ - y0), nullptr);
+    }
+    for (unsigned int y0 = 0; y0 < height_; y0 += band) {
+        params_.bakeY0 = y0;
+        launch(rgBakeVolume_, width_, std::min(band, height_ - y0), nullptr);
+    }
+    for (unsigned int y0 = 0; y0 < params_.mH; y0 += band) {
+        params_.bakeY0 = y0;
+        launch(rgBakeMirror_, params_.mW, std::min(band, params_.mH - y0), nullptr);
+    }
+    params_.bakeY0 = 0;
+    baked_[v] = true;
+    params_.v = views_[cur_];
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+void FenerRenderer::useView(int v) {
+    cur_ = v;
+    params_.v = views_[v];
+}
+
 void FenerRenderer::renderFrame() {
-    if (params_.frame == 0) params_.prevCam = params_.cam;
-    launch(rgSurface_, width_, height_, &times_.surface);
-    launch(rgVolume_, params_.volWidth, params_.volHeight, &times_.volume);
-    launch(rgResolve_, params_.volWidth, params_.volHeight, &times_.resolve);
+    params_.v = views_[cur_];
+    if (!baked_[cur_]) return;
+    launch(rgMirror_, params_.mW, params_.mH, &times_.mirror);
+    launch(rgSea_, width_, height_, &times_.sea);
     launch(rgCompose_, width_, height_, &times_.compose);
-    launch(rgTaa_, width_, height_, &times_.taa);
     CUDA_CHECK(cudaEventRecord(ev0_, stream_));
     launchBloom(params_.hdr, int(width_), int(height_), wideLevels_, wideAccum_, kWideLevels, stream_);
     launchBloom(params_.emissive, int(width_), int(height_), narrowLevels_, narrowAccum_, kNarrowLevels, stream_);
     CUDA_CHECK(cudaEventRecord(ev1_, stream_));
     CUDA_CHECK(cudaEventSynchronize(ev1_));
     cudaEventElapsedTime(&times_.glow, ev0_, ev1_);
-    {   // metering for the eye's adaptation: the glow pyramid's 1/64 level is a free, well-filtered thumbnail
-        const unsigned int mw = std::max(1u, width_ >> 6), mh = std::max(1u, height_ >> 6);
-        meter_.resize(size_t(mw) * mh);
-        CUDA_CHECK(cudaMemcpy(meter_.data(), wideLevels_[5], meter_.size() * sizeof(float4), cudaMemcpyDeviceToHost));
-        double sum = 0.0;
-        for (const float4& c : meter_) sum += std::log2(std::max(0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z, 1e-6f));
-        metered_ = float(sum / meter_.size());
-    }
     params_.glowWide = wideAccum_[0];
     params_.glowNarrow = narrowAccum_[0];
     launch(rgFinal_, width_, height_, &times_.final);
-    params_.histRead ^= 1;
-    ++params_.frame;
-    ++params_.frameIndex;
-    params_.prevCam = params_.cam;
 }
 
 void FenerRenderer::download(std::vector<uchar4>& out) {

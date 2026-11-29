@@ -12,7 +12,7 @@
 //
 // Every other option belongs to a scene's command-line tools (renders without a window, tests):
 //   pc_graphics.exe --scene altinsaat --headless --spp 2048 --out captures/x     (also without --scene, as it always was)
-//   pc_graphics.exe --scene fener --headless --frames 64 --out captures/x
+//   pc_graphics.exe --scene fener --headless --view B --time 3 --out captures/x
 //   pc_graphics.exe --scene yikim --test
 // See each scene's *_app.cpp for its list.
 #include "app/app.h"

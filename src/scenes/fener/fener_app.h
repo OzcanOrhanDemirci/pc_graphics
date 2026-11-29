@@ -1,4 +1,4 @@
-// Scene 2 "Fener": the state of a run (the world, the real-time light pipeline, the two fixed views A and B).
+// Scene 2 "Fener": the state of a run (the world, the light pipeline, the two fixed shots A and B, each baked once).
 // Shared by the live scene in the application (fener_live.cpp) and the command-line tools (fener_app.cpp).
 #pragma once
 #include "core/image_io.h"
@@ -20,11 +20,6 @@ inline double fnow() {
     using namespace std::chrono;
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
-inline float halton(unsigned int i, unsigned int b) {
-    float f = 1.0f, r = 0.0f;
-    while (i > 0) { f /= float(b); r += f * float(i % b); i /= b; }
-    return r;
-}
 
 struct FenerApp {
     FenerRenderer renderer;
@@ -34,8 +29,7 @@ struct FenerApp {
     unsigned int width = 2560, height = 1440;
     std::vector<std::string> overrides;
     int view = 0;
-    float ev = 0.0f;
-    bool still = false;          // progressive accumulation at a frozen time (headless stills)
+    float ev[2] = {3.34f, 3.50f};   // exposure of each shot (fixed: no eye adaptation)
     std::vector<uchar4> pixels;
 
     void loadConfig() {
@@ -45,6 +39,17 @@ struct FenerApp {
             const size_t eq = o.find('=');
             if (eq != std::string::npos) cfg.set(o.substr(0, eq), o.substr(eq + 1));
         }
+    }
+    // the fixed sampling; the reference of tools/kararlilik.py is the same method, finer (sampling(true))
+    FenerSampling sampling(bool reference = false) const {
+        FenerSampling s;
+        const std::string k = reference ? "ref." : "bake.";
+        s.S = unsigned(cfg.i(k + "s", reference ? 64 : 16));
+        s.nv = unsigned(cfg.i(k + "nv", reference ? 1024 : 256));
+        s.nm = unsigned(cfg.i(k + "nm", reference ? 4096 : 1024));
+        s.nsky = unsigned(cfg.i(k + "nsky", reference ? 48 : 16));
+        s.nwin = unsigned(cfg.i(k + "nwin", reference ? 48 : 16));
+        return s;
     }
     void applyConfig() {
         FenerParams& p = renderer.params();
@@ -78,43 +83,44 @@ struct FenerApp {
         p.waterDeep = cfg.v3("water.deep", make_float3(0.0004f, 0.0008f, 0.0010f));
         p.moonGlintK = cfg.f("water.moon_glint", 13.0f);
         p.waveLoop = cfg.f("water.loop", 0.0f);
-        p.volLampSamples = cfg.i("volume.lamp_samples", 8);
-        p.volMoonSamples = cfg.i("volume.moon_samples", 4);
         p.volBeamScale = cfg.f("volume.beam_scale", 2.6f);
         p.volBeamCap = cfg.f("volume.beam_cap", 0.09f);
         p.volMoonScale = cfg.f("volume.moon_scale", 1.0f);
         p.beamPhaseG = cfg.f("volume.beam_g", 0.15f);
         p.beamPhaseHalo = cfg.f("volume.beam_halo", 0.15f);
-        ev = cfg.f("display.ev", 3.39f);
-        p.exposure = std::pow(2.0f, ev);
+        ev[0] = cfg.f("view.A.ev", 3.34f);
+        ev[1] = cfg.f("view.B.ev", 3.50f);
         p.glowWideK = cfg.f("display.glow_wide", 0.05f);
         p.glowNarrowK = cfg.f("display.glow_narrow", 0.45f);
         p.glowThreshold = cfg.f("display.glow_threshold", 1.5f);
         p.vignette = cfg.f("display.vignette", 0.28f);
-        p.taaAlpha = still ? 0.0f : cfg.f("display.taa_alpha", 0.10f);
+        renderer.setMirror(cfg.f("mirror.el_max_deg", 48.0f) * D2R, cfg.f("mirror.margin_deg", 20.0f) * D2R);
+        renderer.setSampling(sampling());
     }
-    void rebuildScene() {
+    void rebuildScene() {   // the baked shots go with the old world: bake() them again
         const double t0 = fnow();
         scene = buildFenerScene(cfg);
         renderer.uploadScene(scene);
         std::printf("scene: %zu meshes, %zu instances, %zu triangles drawn (%.1f s)\n", scene.meshes.size(), scene.instances.size(),
                     scene.triangles(), fnow() - t0);
-        setView(view);
     }
-    // The eye adapts: under the canopy the exposure opens, partly (the forest must stay darker than the open views).
-    // display.adapt_ref is the metered log2 luminance of the open views, so A and B keep display.ev.
-    float evAdapt = 0.0f;
-    void adaptExposure(float dt, bool instant) {
-        const float k = cfg.f("display.adapt", 0.6f);
-        float target = k * (cfg.f("display.adapt_ref", -8.0f) - renderer.meteredLog2());
-        target = std::min(std::max(target, cfg.f("display.adapt_min", -1.0f)), cfg.f("display.adapt_max", 3.0f));
-        evAdapt = instant ? target : evAdapt + (target - evAdapt) * (1.0f - std::exp(-dt / cfg.f("display.adapt_seconds", 1.5f)));
-        renderer.params().exposure = std::pow(2.0f, ev + evAdapt);
+    // Bake one shot (0 A, 1 B): its light that does not move, at the fixed sampling.
+    void bake(int v) {
+        FCamera c;
+        fenerCamera(scene.views[v], width, height, c);
+        const double s = renderer.bakeView(v, c, std::pow(2.0f, ev[v]));
+        const FenerParams& p = renderer.params();
+        std::printf("baked %s: %.2f s (S %u, fog %u + moon %u samples per pixel), %.0f MB baked, %.0f MB frame buffers\n",
+                    scene.views[v].name.c_str(), s, p.S, p.nv, p.nm, renderer.bakedBytes() / 1048576.0, renderer.frameBytes() / 1048576.0);
     }
     void setView(int v) {
         view = (v % int(scene.views.size()) + int(scene.views.size())) % int(scene.views.size());
-        fenerCamera(scene.views[view], width, height, renderer.params().cam);
-        renderer.resetHistory();
+        renderer.useView(view);
+    }
+    void setEv(float e) {   // the exposure of the shot in use
+        ev[view] = e;
+        renderer.setExposure(view, std::pow(2.0f, e));
+        renderer.useView(view);
     }
     bool compile() {
         std::string log;
@@ -145,12 +151,7 @@ struct FenerApp {
         const float period = cfg.f("lamp.period", 14.0f);
         p.lampPhi = cfg.f("lamp.phi0_deg", 38.0f) * 3.14159265f / 180.0f + 2.0f * 3.14159265f * t / period * cfg.f("lamp.direction", 1.0f);
     }
-    void frame(unsigned int k) {
-        FCamera& c = renderer.params().cam;
-        const unsigned int n = still ? 64u : 16u;
-        c.jitter = make_float2(halton(k % n + 1, 2) - 0.5f, halton(k % n + 1, 3) - 0.5f);
-        renderer.renderFrame();
-    }
+    void frame() { renderer.renderFrame(); }
     void save(const std::string& prefix) {
         std::filesystem::create_directories(std::filesystem::path(prefix).parent_path());
         renderer.download(pixels);
@@ -159,5 +160,5 @@ struct FenerApp {
     }
 };
 
-// the command line: --headless --frames N, --live N, --loop N, --kararlilik, --map (see fener_app.cpp)
+// the command line: --headless (one frame), --live N, --loop N, --kararlilik, --map (see fener_app.cpp)
 int runFenerCli(int argc, char** argv);
