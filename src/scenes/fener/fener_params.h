@@ -132,7 +132,10 @@ struct FenerParams {
     float3 winRadiance;
 
     // ---- atmosphere
-    float fogRho0, fogH, fogHaze;        // height fog: sigma(y) = rho0 * exp(-y / H) + haze  (1/m)
+    float fogRho0, fogH, fogHaze;        // height fog: sigma(y) = rho0 * exp(-y / H) + haze * exp(-y / hazeH)  (1/m)
+    float fogHazeH;                      // the haze's scale height (m): distance pales the far ranges
+    // far mist at the mountains' feet, in the bake only (REVIZYON 10.2): density * ramp(r) * exp(-(y - top(x, z)) / height)
+    float mistDensity, mistHeight, mistTop, mistTopVar, mistR0, mistR1, mistNoise, mistScale;
     float fogGround, fogGroundH;         // ground mist: + ground * exp(-y / groundH)
     float3 fogAmbient;                   // moonlit multiple scattering, radiance of an infinitely deep fog (RGB)
     float fogAmbientHalo, fogAmbientG;   // forward-scattering share and asymmetry of the ambient around the moon
@@ -154,12 +157,14 @@ struct FenerParams {
     // ---- fog light
     float volBeamScale, volBeamCap;      // art: in-scattered beam light gain and soft ceiling
     float volMoonScale;
+    float moonAureole, moonAureoleG;     // art: a tight forward lobe in the moon's single scattering (share, g)
     float beamPhaseG, beamPhaseHalo;     // beam phase: HG(g) mixed with a sharper forward lobe (share)
 
     // ---- display
     float glowWideK, glowNarrowK;
     float glowThreshold;                 // exposed luminance where the narrow glow starts
     float vignette;
+    float3 gradeLift;                    // the cool lift in the blacks (added after the filmic curve)
     const float* blueNoise;              // 128 x 128, a fixed dither (no frame index)
     int view;                            // 0 final, 1 surface only, 2 fog only, 3 depth, 4 normals
 };

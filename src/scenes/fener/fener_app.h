@@ -81,6 +81,15 @@ struct FenerApp {
         p.fogRho0 = cfg.f("fog.rho0", 1.0f / 520.0f);
         p.fogH = cfg.f("fog.height", 55.0f);
         p.fogHaze = cfg.f("fog.haze", 1.0f / 22000.0f);
+        p.fogHazeH = cfg.f("fog.haze_height", 2000.0f);
+        p.mistDensity = cfg.f("mist.density", 0.0f);
+        p.mistHeight = cfg.f("mist.height", 60.0f);
+        p.mistTop = cfg.f("mist.top", 150.0f);
+        p.mistTopVar = cfg.f("mist.top_var", 100.0f);
+        p.mistR0 = cfg.f("mist.r0_km", 3.5f) * 1000.0f;
+        p.mistR1 = cfg.f("mist.r1_km", 5.5f) * 1000.0f;
+        p.mistNoise = cfg.f("mist.noise", 0.6f);
+        p.mistScale = cfg.f("mist.scale", 900.0f);
         p.fogGround = cfg.f("fog.ground", 1.0f / 160.0f);
         p.fogGroundH = cfg.f("fog.ground_height", 7.0f);
         p.fogAmbient = cfg.v3("fog.ambient", make_float3(0.0025f, 0.0030f, 0.0035f));
@@ -99,6 +108,8 @@ struct FenerApp {
         p.volBeamScale = cfg.f("volume.beam_scale", 2.6f);
         p.volBeamCap = cfg.f("volume.beam_cap", 0.09f);
         p.volMoonScale = cfg.f("volume.moon_scale", 1.0f);
+        p.moonAureole = cfg.f("moon.aureole", 0.0f);
+        p.moonAureoleG = cfg.f("moon.aureole_g", 0.9f);
         p.beamPhaseG = cfg.f("volume.beam_g", 0.15f);
         p.beamPhaseHalo = cfg.f("volume.beam_halo", 0.15f);
         ev[0] = cfg.f("view.A.ev", 3.34f);
@@ -107,6 +118,7 @@ struct FenerApp {
         p.glowNarrowK = cfg.f("display.glow_narrow", 0.45f);
         p.glowThreshold = cfg.f("display.glow_threshold", 1.5f);
         p.vignette = cfg.f("display.vignette", 0.28f);
+        p.gradeLift = cfg.v3("grade.lift", make_float3(0.004f, 0.006f, 0.009f));
         renderer.setMirror(cfg.f("mirror.el_max_deg", 48.0f) * D2R, cfg.f("mirror.margin_deg", 20.0f) * D2R);
         renderer.setSampling(sampling());
         renderer.setSea(seaSettings());

@@ -120,7 +120,8 @@ static __forceinline__ __device__ float2 mirrorPixel(float3 r) {   // r normalis
 // =====================================================================================================
 // two layers: the strait's fog (tens of metres) and a ground mist hugging the forest floor and the water (metres)
 static __forceinline__ __device__ float fogSigma(float y) {
-    return params.fogRho0 * expf(-fmaxf(y, -20.0f) / params.fogH) + params.fogGround * expf(-fmaxf(y, -5.0f) / params.fogGroundH) + params.fogHaze;
+    return params.fogRho0 * expf(-fmaxf(y, -20.0f) / params.fogH) + params.fogGround * expf(-fmaxf(y, -5.0f) / params.fogGroundH) +
+           params.fogHaze * expf(-fmaxf(y, -20.0f) / params.fogHazeH);
 }
 static __forceinline__ __device__ float expLayer(float y0, float dy, float t, float H) {   // integral of exp(-y/H) along the ray
     const float k = 1.0f / H;
@@ -131,9 +132,8 @@ static __forceinline__ __device__ float expLayer(float y0, float dy, float t, fl
 // optical depth from height y0 along a ray whose vertical direction component is dy, for distance t
 static __forceinline__ __device__ float fogTau(float y0, float dy, float t) {
     const float h = expLayer(y0, dy, t, params.fogH) + params.fogGround / params.fogRho0 * expLayer(y0, dy, t, params.fogGroundH);
-    // the haze thins with height too (scale ~2 km): looking up, the night sky shows through
-    const float hazePath = fminf(fminf(t, 40000.0f), 2000.0f / fmaxf(dy, 0.05f));
-    return params.fogRho0 * h + params.fogHaze * hazePath;
+    // the haze thins with height (fog.haze_height): distance pales the far ranges, looking up the night shows through
+    return params.fogRho0 * h + params.fogHaze * expLayer(y0, dy, fminf(t, 2.0e5f), params.fogHazeH);
 }
 // Moonlit fog seen along d: the multiple-scattering glow of an infinitely deep fog (art-directed, unshadowed).
 static __forceinline__ __device__ float3 fogAmbientL(float3 d) {
@@ -578,7 +578,8 @@ static __device__ float fogRayBake(float3 o, float3 d, float tEnd, unsigned int 
     }
     const float scat = 1.0f - expf(-fogTau(o.y, d.y, tEnd));
     if (scat <= 1e-5f || M == 0u) return 0.0f;
-    const float ph = henyeyGreenstein(dot(d, params.moonDir), 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf);
+    const float cm = dot(d, params.moonDir);
+    const float ph = henyeyGreenstein(cm, 0.7f) * 0.6f + 0.4f / (4.0f * M_PIf) + params.moonAureole * henyeyGreenstein(cm, params.moonAureoleG);
     float m = 0.0f;
     for (unsigned int k = 0; k < M; ++k) {
         const float u = (k + (j + 0.5f) / S) / M;
@@ -1008,7 +1009,7 @@ extern "C" __global__ void __raygen__final() {
         const float r2 = (u * u) * 4.0f + (v * v) * 4.0f;
         hdr = hdr * (1.0f - params.vignette * smoothstepf(0.3f, 2.0f, r2));
         c = acesFit(hdr * params.v.exposure);
-        c = c + make_float3(0.004f, 0.006f, 0.009f) * (make_float3(1.0f, 1.0f, 1.0f) - c);   // cool lift in the blacks
+        c = c + params.gradeLift * (make_float3(1.0f, 1.0f, 1.0f) - c);   // cool lift in the blacks (grade.lift)
     }
     // sRGB + TPDF dither from a fixed blue-noise tile (the same every frame: no crawling grain)
     const float n = blueFixed(idx.x, idx.y, 7u) + blueFixed(idx.x, idx.y, 9u) - 1.0f;
