@@ -166,6 +166,21 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   decide first); the slicks do not show (the reflected sky is too even for roughness to read): stronger or drop them;
   kararlilik again with the final values; the in-app fps with the monitor on.
 
+- 11-29 **W2 done** (session 5). Özcan on 08-10: "Su çok daha iyi görünüyor." Then: (1) **the mean reflectance over
+  the footprint** (Bruneton, Neyret, Holzschuch 2010's fit with masking, from the view direction's slope variance)
+  replaces F at the mean normal: rough water reflects less at grazing angles, calm water more; the mid sea darker
+  (A t1 luma 77 -> 68 in the middle band, far band unchanged). (2) **Longer waves**: `sea.wind` 5, `sea.fetch_km` 4,
+  `sea.amplitude` 0.45, swell 0.25 m at 30 m (slope variance per axis 0.00023 + 0.00136 + 0.00402; was 0.00001 +
+  0.00113 + 0.00595: the slopes no longer all come from the 6 m cascade, the "even lake ripple"). (3) **The slicks
+  show now**: at `slick_scale` 120 one zone filled the whole view (changing `slick_min` 0.15 -> 0.05 moved the frame
+  by +-1 level); at 60 the whole near sea went glassy (a mirror; the moon's path vanished). Now 30 m, factor 0.35-1.25,
+  the noise's threshold narrowed (smoothstep 0.4-0.6): calm and ruffled zones; the moon's path and the lamp's streak
+  break into pieces, narrow and bright over the calm water near the shore. Steadiness (40 frames, S 64 reference):
+  A t0 0.00054 (block 0.00010, FLIP 0.013), A t4.5 (the beam's peak) 0.00074 (worst frame 0.00146), B t0 0.00039
+  (FLIP 0.0086; series in `captures/kararlilik/w2s5_*`). Headless 1440p frame 13.5-17.5 ms. Stills
+  `captures/fener_rev/w2/son_{A_t1,A_t5,B_t3}.png`; phone `telefon/11-13_sonra_W2_son_*` (pairs with 01-03) and
+  `14_yakin_W2_deniz_once_sonra.jpg` (A t1, 1:1, before over after).
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
