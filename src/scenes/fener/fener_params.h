@@ -128,6 +128,8 @@ struct FenerParams {
     float lampSurfK;                     // art: gain of the lamp's light on surfaces (the fog has its own, volBeamScale)
     float lampGlassBase, lampGlassK;     // lantern glazing radiance: base + K * (intensity towards the viewer / peak)
     float3 lampColor;
+    float lampClear;                     // the lamp's shadow rays stop this far from it (m): the lantern's mullions, sharp
+                                         // planes from a point, would cut the turning beam into stripes; a real lens is wide
     float3 winCorner, winU, winV, winN;  // cabin window: emits along winN
     float3 winRadiance;
 

@@ -227,10 +227,12 @@ static void makeLighthouse(FMeshCPU& body, FMeshCPU& glass, float3 base, float& 
     lathe(body, prof, base, seg, FM_TOWER_LIGHT, [&](int k, int) { return (k == 0) ? FM_ROCK : (((k - 1) % 2 == 0) ? FM_TOWER_LIGHT : FM_TOWER_DARK); });
     const float g = th;   // gallery deck
     lathe(body, {{rt - 0.2f, g - 0.35f}, {3.95f, g - 0.35f}, {3.95f, g}, {2.6f, g}}, base, seg, FM_METAL);
-    for (int s = 0; s < 28; ++s) {   // railing posts and rail
+    // railing posts (camera only, like the vane: from the point lamp each threw a sharp plane into the spill, stripes
+    // that ran through the turning light) and the rail
+    for (int s = 0; s < 28; ++s) {
         const float a = 2 * PI * s / 28;
         const float3 c = base + make_float3(3.85f * std::cos(a), g + 0.55f, 3.85f * std::sin(a));
-        body.box(c, make_float3(0.04f, 0.55f, 0.04f), make_float3(1, 0, 0), make_float3(0, 1, 0), make_float3(0, 0, 1), FM_METAL);
+        glass.box(c, make_float3(0.04f, 0.55f, 0.04f), make_float3(1, 0, 0), make_float3(0, 1, 0), make_float3(0, 0, 1), FM_METAL);
     }
     lathe(body, {{3.80f, g + 1.08f}, {3.92f, g + 1.08f}, {3.92f, g + 1.16f}, {3.80f, g + 1.16f}, {3.80f, g + 1.08f}}, base, seg, FM_METAL);
     // lantern: low wall, glass, mullions, roof

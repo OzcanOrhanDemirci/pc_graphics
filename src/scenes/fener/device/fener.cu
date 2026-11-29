@@ -385,7 +385,7 @@ static __device__ float3 staticLight(float3 p, float3 n, float3 ng, const FMater
         const float3 w = v / r;
         const float c = cosTerm(dot(n, w));
         if (c > 0.0f) {
-            const float T = through(from(w), w, r - 0.6f, w0, (params.lampConeR - w0) / r);
+            const float T = through(from(w), w, r - params.lampClear, w0, (params.lampConeR - w0) / r);
             if (T > 0.0f) {
                 const float k = c * T / r2 * expf(-fogTau(p.y, w.y, r)) * params.lampSurfK;
                 L += params.lampColor * (params.lampLeak * k);
@@ -526,7 +526,7 @@ extern "C" __global__ void __raygen__bakeSurface() {
             const float rl = length(vl), rw = length(vw);
             // the streak reflects the whole glazing (2.4 m in radius): stop outside the mullions and the low wall,
             // which hide only slivers of it (one mullion faces shot A and hid the lamp from all the water between)
-            if (through(P, vl / rl, rl - 2.7f, w0, (2.4f - w0) / rl) > th) visLamp |= 1ull << j;
+            if (through(P, vl / rl, rl - params.lampClear, w0, (2.4f - w0) / rl) > th) visLamp |= 1ull << j;
             if (through(P, vw / rw, rw - 0.05f, w0, (0.5f - w0) / rw) > th) visWin |= 1ull << j;
         } else {
             stat += skyL(o, d, true) * invS;
@@ -592,7 +592,7 @@ static __device__ float fogRayBake(float3 o, float3 d, float tEnd, unsigned int 
         const float r = fmaxf(length(v), 0.05f);
         const float3 w = v / r;
         const float w0 = w00 + t * pixA;
-        const float Tl = through(P, -w, r - 0.6f, w0, (params.lampConeR - w0) / r);
+        const float Tl = through(P, -w, r - params.lampClear, w0, (params.lampConeR - w0) / r);
         if (Tl > 0.0f) {
             if (Tl > bitThreshold(k * S + j, px, py, 13u)) word |= 1u << (s & 31u);
             const float T = expf(-fogTau(o.y, d.y, t) - fogTau(lp.y, w.y, r));

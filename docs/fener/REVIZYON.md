@@ -242,6 +242,21 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   phone `telefon/22_sonra_W3c_A_pencere.jpg` (pairs with 19), `23_yakin_W3c_ada_sol_uc_once_sonra.jpg` (1:1, before over
   after). Steadiness not re-measured (only trees at the island's end changed).
 
+- 11-29 **Özcan's live look; the beam's stripes** (session 9). In the app on his monitor (2560x1440 @165 Hz; main = W1-W3
+  and the island's end): A 54.4 fps (19.5 ms: sea 9.8, beam and fog 7.0, glow 0.7), B 53.6 fps (19.1 ms); scene build
+  ~5 s, bakes A 3.2 s and B 2.5 s; 1.7 GB baked, 0.43 GB frame buffers, 0.27 GB tree textures, 0.18 GB AS. His words:
+  "fener ışığı dönerken yaklaşık 2-3 saniyede bir fener ışığının o huzmesinin içi dalga dalga şerit şerit görünüyor.
+  başka bir sorun görmedim. fps oldukça yüksek 50-60 fps civarı. görüntü gayet iyi. görüntüyü daha da iyileştirip 30 fps
+  bandında max görüntü kalitesi hedefleyelim." Cause: the lamp is a point for its shadow rays, and the lantern's ten
+  mullions (0.12 m at 2.47 m: 2.8 deg) threw sharp shadow planes into the fog; every 1.4 s (lamp angle 0 mod 36 deg: t
+  1.32, 2.72, ... 5.52, A's aligned beam among them) one sat in a beam's core, split it, and the fixed samples drew the
+  plane's edge as stripes; the beam's band dimmed (mean 116.6 -> 114.1). A real lens is ~1.5 m wide and its mullions
+  barely dim it. Now the lamp's shadow rays stop `lamp.clear_m` (2.7 m) short of it, as the sea's streak already did,
+  and the railing's 28 posts are camera-only like the vane (each threw a plane into the spill). Through a crossing the
+  band holds 119.8-119.9. The line that split the frame in the video shoot (notebook, 11-24) was one of these planes seen
+  edge-on and goes with them. Steadiness A t1.0 (across the crossing) 0.00059 (worst frame 0.00060), A t5.0 0.00087
+  (0.00107), B t3.0 0.00092 (0.00118). The goal from here (his): the best image in the 30 fps band; W4 spends the room.
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)

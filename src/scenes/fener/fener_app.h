@@ -77,6 +77,7 @@ struct FenerApp {
         p.lampGlassBase = cfg.f("lamp.glass_base", 0.5f);
         p.lampGlassK = cfg.f("lamp.glass_k", 60.0f);
         p.lampColor = cfg.v3("lamp.color", make_float3(1.0f, 0.97f, 0.92f));
+        p.lampClear = cfg.f("lamp.clear_m", 2.7f);
         p.winRadiance = cfg.v3("window.radiance", make_float3(0.9f, 0.36f, 0.10f));
         p.fogRho0 = cfg.f("fog.rho0", 1.0f / 520.0f);
         p.fogH = cfg.f("fog.height", 55.0f);
