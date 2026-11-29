@@ -181,6 +181,40 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   `captures/fener_rev/w2/son_{A_t1,A_t5,B_t3}.png`; phone `telefon/11-13_sonra_W2_son_*` (pairs with 01-03) and
   `14_yakin_W2_deniz_once_sonra.jpg` (A t1, 1:1, before over after).
 
+- 11-29 **W3 built** (branch `fener-w3`, session 6). The firs are PlantCatalog's real conifers (`norway_spruce_10`,
+  `engelmann_spruce_20`, `norway_spruce_25`: 841 k triangles; CC BY 4.0, credited in README EN/TR and NOTICE; the
+  manifest holds only these three), read by Orman's loader (`maxInputs` lifts its 16-input cap: Engelmann's 21 parts,
+  its dead lower branches among them; `colourOnly`; each albedo's mean over its opaque texels). A needle card's albedo
+  is `mat.needle` times its texture's luminance over that mean, the bark's `mat.bark` (no green: §9.0). Every ray
+  alpha-tests the cards (`__anyhit__alpha`, Orman's cone LOD and coverage chain): the bake's sub-samples stop on a card
+  in proportion to its coverage over the pixel (alpha to coverage, thresholds stratified over S); shadow and occlusion
+  rays return the light let through (`through()`: a cone from the point's footprint to the light's size, moon 0.55 deg,
+  lamp `trees.lamp_radius` 0.75 m, window 0.5 m, sky rays 0.5 rad); the fog samples' lamp bits and the sea's light
+  bits hold that fraction against fixed thresholds (golden ratio over the bits' order plus a fixed blue-noise offset per
+  pixel); a card's shadow rays leave from the light's side. With no models every frame equals W2's (18 pixels differ
+  by one level). The forests keep every draw of the rng stream: `trees.var` maps the seven old variants to the models
+  (edge: Engelmann, Norway 10, Engelmann; stand: Norway 25, Engelmann, Norway 25, Norway 25). The framing trees come
+  from the config (`trees.A1..A3`, `B1..B2`: model, right, forward, height, yaw; standing at the waterline), yaws chosen
+  from stills: A's near-left Norway 10 moved 3 deg out (its trunk showed at the bottom left; with the narrower real
+  crown its branches still reach ~30 % in) at yaw 135 (the most layered; the island's left end shows again), the far-left
+  one 4 deg out (with both at the table's spots the left mass reached 35-40 % and hid the island's end), A's right at
+  45 (reaches ~20 %, W2 ~22 %); B's at 270 and 225 (the lightest, most layered left edge). B's lower-right blade in W2
+  was a random edge tree beside the camera (bearing 78 deg) whose 7.7 m skirt reached in; a real crown does not, and a
+  fir put there shows at the top right (the camera looks up 10 deg) and crowds the moon: B's right stays open. The trail
+  clearing stays (the loop draws west to east: without it every camera-island tree east of A moves, B's edges among
+  them); its comments now say what it is. Costs: load +1.9 s (272 MB textures), acceleration structures 175 MB (W2
+  150), bake A 2.8 s, B 2.1 s (W2 0.9), headless 1440p frame 13.2-17.6 ms (unchanged: no per-frame pass traces).
+  Steadiness (40 frames, S 64 reference): A t0 0.00061, A t4.5 (the beam through the near crowns) 0.00086 (worst
+  frame 0.00145), B t0 0.00045, B t3 (the beam over the island forest) 0.00092 (W2: 0.00054 / 0.00074 / 0.00039 / -;
+  limit 0.0015; series in `captures/kararlilik/w3c_*`). Values: the near silhouettes' mean luma A t1 24.1 -> 23.7, B t3 28.5 -> 25.4, the
+  same chroma (the grade's cool lift); the sea unchanged (A t1 bottom sixth 64.8 -> 65.2); the island's forest 2-5
+  levels paler (skyline 149 -> 154: narrower crowns let more fog through; W4's values), its skyline a row of separate
+  spires, the beam's shafts through it softer but there. Live vs the S 64 reference at the fir: mean |d| 0.8 levels,
+  p99 11 at needle edges (1/16 vs 1/64 coverage steps): no static grain. Without `assets/fener/cc0` the app prints the fetch hint and draws
+  W2's procedural spruces (the frame equals W2's, 18 pixels by one level). Stills
+  `captures/fener_rev/w3/c_{A_t1,A_t5,B_t3}.png`; phone `telefon/15-17_sonra_W3_*` (pairs with 01-03 and 11-13) and
+  `18_yakin_W3_koknar_once_sonra.jpg` (A t1, 1:1, W2 over W3).
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
