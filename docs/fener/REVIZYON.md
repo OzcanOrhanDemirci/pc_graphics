@@ -107,6 +107,39 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
 - 11-29: brief, reference frames, this plan. Helpers: conifer survey (`docs/fener/VARLIK.md`, `assets/fener/fetch.py`),
   DEM candidates (`tools/fener_veri.py`, `captures/fener_rev/dem/`).
 
+## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
+Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
+ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
+-> `__raygen__volume` (8 lamp equi-angular + 4 moon samples, blue noise advanced by `frameIndex`) -> `volresolve`
+(temporal) -> `compose` -> `taa` -> two bloom pyramids -> `final` (ACES, cool lift, TPDF dither with `frameIndex`).
+Exposure: `adaptExposure` follows the metered frame (the beam passing pumps it).
+
+New chain:
+1. **Bake, per view, at load (both views; the cut swaps pointers):**
+   - surface: S = 16 fixed sub-pixel positions (4x4 strata with fixed offsets; same pattern every frame, both views).
+     Per sub-sample trace the primary ray (mask 3). Static radiance averaged per pixel: emission + moon (shadow ray) +
+     sky light with ~64 fixed cosine rays + the lamp's omni leak (visibility baked) + window (64 fixed area points),
+     fogged. Lamp glass: static base + a dynamic glass term (store az/el of -d). Sky: `skyL`. Water sub-samples: flag
+     only (P = o + d*tSea is recomputable); their fog T is analytic.
+   - lamp on surfaces: per sub-sample `G` (albedo/pi * cos * visibility * T * lampSurfK * vertical profile(el) / r^2)
+     and `az` -> per frame `lampI * G * (g(az - phi) + g(az - phi - pi))`. Start with half2 x 16 per pixel (64 B/px),
+     optimise (depth-layer clustering) only if memory demands.
+   - volume: per pixel up to 2 depth layers (split the 16 sub-sample depths at the largest gap; coverage weights).
+     Per layer N_v = 256 equi-angular positions with fixed u_s = (s + 0.5) / N_v along the pixel-centre ray to that
+     layer's depth; bake 256 lamp-visibility bits (8 x uint32). Static fog light per layer baked at high counts: moon
+     single scattering (~1024 transmittance-sampled positions with shadow rays), the lamp's omni leak (reuse the bits),
+     the window's glow.
+2. **Per frame:** lamp-on-surface terms (ALU), the beam in the fog (loop the 256 positions, compute az first and skip
+   outside +-4 beamW of phi and phi + pi; then sigma, both transmittances, I, phase, 1/pdf, bit; the soft ceiling
+   `beamCap` per layer as today), the water sub-samples (W1: keep today's wave sum and traced reflection with fewer
+   sub-samples if the budget demands; W2 replaces both), compose, glows, final with a fixed dither (no frame index).
+3. **Remove:** `taa`, `volresolve`, motion vectors, jitter, both histories, `frameIndex` in `blue()`, `adaptExposure` in
+   the live path (fixed exposure per view: `view.A.ev`, `view.B.ev` = today's adapted values, so the look matches).
+4. **The reference** for `tools/kararlilik.py` = the same baked method with more samples (S = 64, N_v = 1024), not
+   the old progressive TAA path ("referans, yakınsamış yöntemin ince hâliyle kurulur").
+5. **Check:** stills vs `ref/` at the same moments (look matches, sharper), kararlilik at A and B, fps in the app at
+   1440p, VRAM. Then W1's before/after pair to Jarvis.
+
 ## 6 · Commands
 - Reference / comparison stills (half a beam turn, every 0.5 s; the picture repeats every 7 s):
   `build\pc_graphics.exe --scene fener --headless --loop 14 --seconds 7 --time 0 --frames 64 --view A --width 2560 --height 1440 --out captures/fener_rev/<name>/A`
