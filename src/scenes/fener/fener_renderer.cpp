@@ -288,7 +288,7 @@ void FenerRenderer::uploadScene(const FenerScene& s) {
         const unsigned int flags[1] = {unsigned(m.cutout ? OPTIX_GEOMETRY_FLAG_REQUIRE_SINGLE_ANYHIT_CALL : OPTIX_GEOMETRY_FLAG_DISABLE_ANYHIT)};
         bi.triangleArray.flags = flags;
         bi.triangleArray.numSbtRecords = 1;
-        sceneBuffers_.push_back(buildAS(context_, bi, gas[k], m.cutout, &gasBytes_));
+        sceneBuffers_.push_back(buildAS(context_, bi, gas[k], m.cutout || m.idx.size() > 200000, &gasBytes_));
     }
     std::vector<OptixInstance> inst;
     std::vector<FInstance> finst;

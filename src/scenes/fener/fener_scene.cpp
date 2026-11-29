@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <thread>
 #include <map>
 #include <random>
 #include <sstream>
@@ -474,6 +475,94 @@ static int fenerTreeMesh(const OrmanAssets& A, int proto, const Config& cfg, Fen
     return int(s.meshes.size()) - 1;
 }
 
+// ---------------------------------------------------------------------------------------------------
+// The far mountains: Copernicus GLO-30 heights of Lofoten (assets/fener/dem/lofoten.f32 from tools/fener_veri.py: 2321 x
+// 1601 at 25 m, x = -32000 + 25 i, z = -6000 + 25 j, the sea 0). Art: heights x dem.scale, the Earth's curvature taken
+// off, a Catmull-Rom resample to dem.step within dem.fine_km of the lighthouse (25 m beyond, one cell of overlap) and
+// ridged detail on the slopes; the sea sinks to -dem.sea_drop so the coast meets the water plane. Snow lies on gentle
+// ground above mat.snow_from. False when the file is missing (the ribbons stand in).
+static float ridged2(float x, float y, int seed, int oct) {
+    float s = 0, a = 0.5f, n = 0;
+    for (int k = 0; k < oct; ++k) {
+        const float r = 1.0f - std::fabs(2.0f * vnoise2(x, y, seed + k * 5) - 1.0f);
+        s += a * r * r; n += a; x = x * 2.07f + 3.1f; y = y * 2.07f + 9.7f; a *= 0.5f;
+    }
+    return s / n;
+}
+static bool demMountains(const Config& cfg, FMeshCPU& m) {
+    const int NX = 2321, NZ = 1601;
+    const float X0 = -32000.0f, Z0 = -6000.0f, C = 25.0f;
+    std::vector<float> D(size_t(NX) * NZ);
+    {
+        FILE* f = std::fopen((std::string(PROJECT_ROOT) + "/assets/fener/dem/lofoten.f32").c_str(), "rb");
+        if (!f) return false;
+        const size_t got = std::fread(D.data(), sizeof(float), D.size(), f);
+        std::fclose(f);
+        if (got != D.size()) return false;
+    }
+    m.name = "mountains";
+    const float scale = cfg.f("dem.scale", 2.0f), drop = cfg.f("dem.sea_drop", 20.0f), detail = cfg.f("dem.detail", 8.0f);
+    const float fine = cfg.f("dem.step", 12.5f), rFine = cfg.f("dem.fine_km", 14.0f) * 1000.0f;
+    const float snowFrom = cfg.f("mat.snow_from", 150.0f), snowNy = cfg.f("mat.snow_ny", 0.8f);
+    const float kCurv = 0.87f / (2.0f * 6.371e6f);
+    auto raw = [&](int i, int j) { return D[size_t(std::clamp(j, 0, NZ - 1)) * NX + size_t(std::clamp(i, 0, NX - 1))]; };
+    auto cr = [](float p0, float p1, float p2, float p3, float t) {
+        return p1 + 0.5f * t * (p2 - p0 + t * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + t * (3.0f * (p1 - p2) + p3 - p0)));
+    };
+    auto height = [&](float x, float z) {
+        const float gx = (x - X0) / C, gz = (z - Z0) / C;
+        const int i = int(std::floor(gx)), j = int(std::floor(gz));
+        const float fx = gx - i, fz = gz - j;
+        float r[4];
+        for (int b = 0; b < 4; ++b) r[b] = cr(raw(i - 1, j - 1 + b), raw(i, j - 1 + b), raw(i + 1, j - 1 + b), raw(i + 2, j - 1 + b), fx);
+        const float h = std::max(cr(r[0], r[1], r[2], r[3], fz), 0.0f);
+        const float dtl = detail * std::min(h / 60.0f, 1.0f) * (ridged2(x / 90.0f, z / 90.0f, 71, 3) - 0.45f) * 2.0f;
+        return scale * h + dtl - drop * std::exp(-h / 4.0f) - kCurv * (x * x + z * z);
+    };
+    auto grid = [&](float step, float x0, float z0, int nx, int nz, auto keep) {
+        std::vector<float> H(size_t(nx) * nz);
+        {
+            const int nt = std::max(1, int(std::thread::hardware_concurrency()));
+            std::vector<std::thread> th;
+            for (int t = 0; t < nt; ++t)
+                th.emplace_back([&, t] {
+                    for (int j = t; j < nz; j += nt)
+                        for (int i = 0; i < nx; ++i) H[size_t(j) * nx + i] = height(x0 + i * step, z0 + j * step);
+                });
+            for (auto& x : th) x.join();
+        }
+        auto at = [&](int i, int j) { return H[size_t(std::clamp(j, 0, nz - 1)) * nx + size_t(std::clamp(i, 0, nx - 1))]; };
+        std::vector<int> remap(size_t(nx) * nz, -1);
+        auto vid = [&](int i, int j) {
+            int& r = remap[size_t(j) * nx + i];
+            if (r < 0) {
+                r = int(m.pos.size());
+                m.pos.push_back(make_float3(x0 + i * step, at(i, j), z0 + j * step));
+                const float dx = (at(i + 1, j) - at(i - 1, j)) / (2 * step), dz = (at(i, j + 1) - at(i, j - 1)) / (2 * step);
+                m.nrm.push_back(normalize(make_float3(-dx, 1.0f, -dz)));
+            }
+            return unsigned(r);
+        };
+        for (int j = 0; j + 1 < nz; ++j)
+            for (int i = 0; i + 1 < nx; ++i) {
+                const float h00 = at(i, j), h10 = at(i + 1, j), h01 = at(i, j + 1), h11 = at(i + 1, j + 1);
+                if (std::max(std::max(h00, h10), std::max(h01, h11)) < -drop + 1.0f) continue;   // open sea
+                if (!keep(x0 + (i + 0.5f) * step, z0 + (j + 0.5f) * step)) continue;
+                const unsigned int a = vid(i, j), b = vid(i + 1, j), c = vid(i, j + 1), d = vid(i + 1, j + 1);
+                const float ny = 2.0f * step / std::sqrt(sqr(h10 + h11 - h00 - h01) + sqr(h01 + h11 - h00 - h10) + 4.0f * step * step);
+                const int mm = (ny > snowNy && (h00 + h10 + h01 + h11) * 0.25f > snowFrom) ? FM_SNOW : FM_FAR;
+                m.idx.push_back(make_uint3(a, c, d)); m.mat.push_back((unsigned char)mm);
+                m.idx.push_back(make_uint3(a, d, b)); m.mat.push_back((unsigned char)mm);
+            }
+    };
+    const int nf = int(2.0f * rFine / fine) + 1, nzf = int((rFine - Z0) / fine) + 1;
+    grid(fine, -rFine, Z0, nf, nzf, [&](float x, float z) { return x * x + z * z < rFine * rFine; });
+    const float rc = rFine - C;
+    grid(C, X0, Z0, NX, NZ, [&](float x, float z) { return x * x + z * z >= rc * rc; });
+    std::printf("mountains: Lofoten DEM x%.2f, %zu triangles, %zu vertices\n", scale, m.idx.size(), m.pos.size());
+    return true;
+}
+
 FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     FenerScene s;
     // ---- materials (linear albedo; Inside keeps everything dark and muted)
@@ -493,7 +582,9 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
     M(FM_WOOD, cfg.v3("mat.wood", make_float3(0.045f, 0.038f, 0.032f)));
     M(FM_ROOF, cfg.v3("mat.roof", make_float3(0.030f, 0.030f, 0.032f)));
     M(FM_WINDOW, make_float3(0, 0, 0), FK_WINDOW, cfg.v3("window.emission", make_float3(1.6f, 0.62f, 0.17f)));
-    M(FM_FAR, cfg.v3("mat.far", make_float3(0.012f, 0.013f, 0.015f)));
+    // the mountains: backlit by the moon; the wrap lets their ridges and side faces catch it at grazing (art)
+    M(FM_FAR, cfg.v3("mat.far", make_float3(0.012f, 0.013f, 0.015f)), FK_DIFFUSE, make_float3(0, 0, 0), cfg.f("mat.far_wrap", 0.0f));
+    M(FM_SNOW, cfg.v3("mat.snow", make_float3(0.30f, 0.32f, 0.36f)), FK_DIFFUSE, make_float3(0, 0, 0), cfg.f("mat.far_wrap", 0.0f));
 
     const float Ht = cfg.f("island.hill", 44.0f);
     s_viewA = cfg.v3("view.A.pos", s_viewA);
@@ -539,9 +630,11 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
                                    return -10.0f + 72.0f * m * (0.8f + 0.4f * fbm2(x / 80.0f, z / 80.0f, 51));
                                },
                                [](float, float, float, float) { return int(FM_FAR); }));
-    // the fjord walls: three ridges on arcs around the strait, kilometres away, colossal; every view meets them
+    // the mountains: Lofoten's real heights (demMountains); without the file, three ridges on arcs around the strait
     const int mWalls = int(s.meshes.size());
-    {
+    if (FMeshCPU dem; cfg.f("dem.enabled", 1.0f) > 0.5f && demMountains(cfg, dem)) {
+        s.meshes.push_back(std::move(dem));
+    } else {
         FMeshCPU w;
         w.name = "fjord_walls";
         const float R[3] = {16000.0f, 10000.0f, 6000.0f}, h0[3] = {1500.0f, 800.0f, 250.0f}, h1[3] = {3400.0f, 2000.0f, 900.0f};
