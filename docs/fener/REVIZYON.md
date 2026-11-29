@@ -137,11 +137,12 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   the old renderer applied the soft ceiling (`volume.beam_cap`) to each frame's noisy 8-sample estimate, which darkens
   on average (Jensen); now it caps the converged value. Kept (W4 retunes values). Phone stills:
   `captures/fener_rev/telefon/04-06_sonra_W1_*` (same moments as 01-03), `07_yakin_W1_huzme_once_sonra.jpg`.
-  **Open bug (app only):** in the window Fener runs at ~22 fps although its own frame is 9 ms: `ui::updateImage` (the
-  14.7 MB upload of the scene's picture, plus a glFinish in the measurement) takes ~37 ms per frame
-  (`--autotest-only fener`, instrumented `frameRunning`). It does not depend on the bake's size (a 631 MB bake and a
-  3.5 ms frame gave the same 40 ms). Not yet known whether it predates W1 (the notebook had Fener at ~85 fps in the app)
-  or comes from the machine's state (3.85 GB of the GPU held by other programs at idle).
+  **The app's ~22 fps was not W1** (11-29, session 3, measured by a helper): the monitor was off or not connected
+  (Windows listed no display present; DWM advanced one refresh every ~2 s), and in that state every scene runs at
+  20-25 fps whatever its own cost: the old Fener (03ef664) 21.3 fps, W1 A 22.5 / B 21.8, Heykel 21, Ayna 24-28. The
+  "37 ms upload" was the glFinish waiting on the previous frame's present; the upload itself is 1.5-2.5 ms. VRAM of the
+  process: W1 2.73 GB dedicated, 0.14 GB shared (the old Fener 1.77 GB): no oversubscription. The real in-app fps (DoD 3)
+  is measured with the monitor on (library: frame time and pacing are real only with a real monitor).
 
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
