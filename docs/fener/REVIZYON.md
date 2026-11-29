@@ -286,3 +286,308 @@ strength and `water.moon_glint`; moving the moon lower changes the composition: 
 **E. Order and checks**: A first (visible on its own, with the old waves), then B+C, then D. Each step: stills at the
 same moments as `ref/` (A t 0 and 2, B t 3; 01-03 are the "before"), kararlilik A and B (<= 0.0015), headless frame
 time, VRAM. Phone stills for Özcan via Jarvis: water before/after pairs against 01-03.
+
+## 9 · W3 design: the trees (session 6, 11-29; build from this)
+**Özcan's words:** "karton testere" (DURUM: "yakın köknar kalitesi (karton testere görünümü), ormanda huzmeyle beyaza dönen
+iğneler"). Brief §2.3: real conifers, silhouette first, layered drooping branches, gaps where the fog shows. Line numbers
+below are those of `fener-w3` at `5560b20`.
+
+### 9.0 The art rule (Özcan, 11-29, through Jarvis; binds every choice below)
+"Köknarlar da gerçek model olsa da o karanlık silüet hissini vermeli. Yemyeşil canlı falan olursa atmosfere uymaz."
+The models are there for the form and the edge, never for colour: layered tiers, drooping branchlets, the dead lower
+branches, gaps where the glowing fog shows through. Inside's silhouette language stays; the saw-teeth become a rich
+edge. So:
+- **No green.** The needles' albedo takes only the texture's luminance pattern: `albedo = lum(tex) / mean_lum(tex) x
+  mat.needle` (the hue comes from `mat.needle`, today's near-black, near-neutral 0.030 0.040 0.036), not a tint of
+  the texture's own colour. Bark the same with `mat.bark`.
+- **The silhouettes stay dark** against the fog: measure the near framing trees' mean luma in A t1 and B t3 before and
+  after (it may not rise by more than a few 8-bit levels) and their chroma (near 0).
+- **Where the beam grazes them a little form may show** (the rim of a tier, the needles in the beam's spill), never
+  foliage in daylight colours. If the beam turns needles white ("huzmeyle beyaza dönen iğneler", DURUM), lower it.
+- **The framing of A and B stays recognisable** (the silhouettes on his covers): 9.8 item 1's recommendation holds;
+  ask Özcan through Jarvis only if it cannot be kept.
+
+### 9.1 Today's trees (what is replaced)
+**The mesh** (`makeSpruce`, `src/scenes/fener/fener_scene.cpp:134-208`): unit height, trunk at the origin, scaled per
+instance by its height in metres. Trunk: a 7-sided lathe (r 0.011 -> 0.002 of height). Dead twigs: single triangles on the
+bare trunk below `crownBase`. Crown: whorls from y 0.985 down to `crownBase`, spacing 0.02-0.04 of height, 5-7 branches per
+whorl, golden-angle turn. **Each branch is one vertical sheet** (`:168-177`): a top polyline A[0..7] along the branch
+(drooping 0.26-0.50 x its length) and a lower edge B = A minus a skirt height `sk` (1.45 x whorl spacing, tapering to the
+tip); 7 quads A-B. Along B hang 3 triangular "teeth" per segment (`:178-188`, swept towards the tip), short teeth on top
+(`:189-197`) and a pointed tip (`:198-202`). Branch length 0.26 (1-u)^0.9 + 0.014 of height (x 0.8-1.12): **the crown's
+base radius is ~0.25 of the height** (7.5 m for a 30 m tree). About 7 k triangles per variant. Variants (`:488-492`): 3
+"full" (`crownBase` 0.05, skirt to the ground: forest edges and the framing trees) and 4 "stand" (`crownBase`
+0.34-0.49: bare lower trunk, inside the forest); meshes named `spruce0..6` (`fenerMap` relies on the names, `:683-687`).
+**Why it reads "karton testere"**, visible in `telefon/11_sonra_W2_son_A_pencere.jpg` and `13_...B_yucelik.jpg`: (1) every
+branch is an opaque flat blade with no holes, so the fog never shows through a branch and each tier is a solid black
+plate; (2) its lower edge is a regular row of equal triangles (3 per segment, similar length and sweep): a saw blade;
+(3) `FMeshCPU::tri` (`:59-69`) gives every triangle its face normal, so a sheet is lit as one flat card (no shading
+across it, no needle texture); (4) one constant albedo per material (`FM_NEEDLE` 0.030 0.040 0.036, wrap
+`mat.needle_wrap` 0.25; `FM_BARK` 0.030 0.028 0.026; `:403-404`), (5) the same three meshes and the same regular whorl
+symmetry everywhere, and the tiers are evenly spaced and all droop alike.
+
+**Placement** (all in `buildFenerScene`, one `std::mt19937 rng(7)` stream shared by every loop, `:417`):
+- Lighthouse island (`:514-533`): jittered grid `forest.spacing` 4.4 m over +-280 m; skipped below 1.8 m ground, within
+  17 m of the tower, 13 m of the cabin, 2.2 m of the keeper's path, slopes > 0.9; height 18-32 m, capped near the tower
+  (`min(h, 10 + (r - 17) 0.55)` for r < 40 m); `edge` (open ground within 11 m, r < 30, or path < 9 m) -> a full
+  variant, else a stand variant; random yaw.
+- Back islands (`:534-544`): 9 m grid, 75 % kept, full variants, 14-24 m.
+- Camera island (`:579-594`): 4.4 m grid over x -700..1000, z -1650..-420; excluded: the view corridors `inViewA`/`inViewB`
+  (`:570-578`), glades (`fbm > forest.glades` 0.63), random gaps (`forest.gaps` 0.08), **the trail clearing**
+  (`distToPolyline(px, pz, s.journey) < 2.4`, `:587-588`; the journey is the Catmull-Rom of `journey.points`, `:545-565`,
+  a leftover of the removed walk: it runs from A south-east and ends at B from the south-west, i.e. behind both cameras),
+  6 m around A and B; edge trees full, the rest stand; 18-32 m.
+- The framing trees (`:595-609`), in each view's (right, forward) frame; `A` looks +z (right = +x); B's frame uses the
+  corridor axis bF = normalize(-B.x, -B.z) = (-0.7875, 0.6163), bR = (0.6163, 0.7875), not the camera's (the camera is
+  turned 9 deg right of bF by `view.B.yaw`). Ground from `cameraIslandH` (a Python port, checked against the C++ formulas):
+
+  | tree | (right, fwd) | world (x, z) | ground | height | mesh | bearing from the camera axis (half width) |
+  |---|---|---|---|---|---|---|
+  | A L1 | (-9.5, 11) | (-9.50, -459.00) | -3.75 | 30 | spruce0 | -40.8 deg (31.5) |
+  | A R1 | (12, 12.5) | (12.00, -457.50) | -0.47 | 28 | spruce1 | +43.8 deg |
+  | A L2 | (-14, 19) | (-14.00, -451.00) | -1.83 | 26 | spruce2 | -36.4 deg |
+  | B L1 | (-11.5, 9.5) | (675.43, -543.20) | 0.86 | 30 | spruce1 | -59.4 deg (38.4) |
+  | B L2 | (-16.5, 17) | (666.44, -542.52) | 2.67 | 26 | spruce2 | -53.1 deg |
+
+  **Every framing trunk stands outside the frame**; only the 7.5 m skirts reach in (A's left mass to ~28 % of the width,
+  the right to ~22 %). A's three stand in the cove's water (the cove `carveCove` is wider than A's frame: at 10-14 m
+  forward the dry points start at |right| >= 14-16 m), which nobody sees: the sea plane clips them and A's frame bottom
+  (-14 deg) meets y = 0 only beyond 18.4 m (B: 19 m). Their yaws are `U(rng)` draws at the end of the stream: **any
+  change to how many draws the loops before them make turns them**. Not every tree in the frames is in this table: B's
+  lower-right branch and its top-left twigs, and A's right edge partly, come from the random camera-island loop (edge
+  trees just outside the corridors).
+- Instances: ~32 000 (DURUM F1: 31 957; the app prints `scene: N meshes, N instances` at load, `fener_app.h:137`).
+
+**Tracing**: every instance mask 1 (blocks light; the lantern glazing and the window pane are mask 2, camera only).
+Primary rays of the bake `trace(o, d, tmax, 3u)` (`fener.cu:223-245`) and the mirror's `trace(P, r, 2e4, 1u)` (`:525`);
+all occlusion through `visible()` (`:246-250`, mask 1, terminate on first hit). Both use
+`OPTIX_RAY_FLAG_DISABLE_ANYHIT`; every GAS input has `OPTIX_GEOMETRY_FLAG_DISABLE_ANYHIT` (`fener_renderer.cpp:258`); the
+hit group has no programs (`:160`), 2 payloads (`:136`), one hit record (`:203`); GAS built without compaction
+(`buildAS`, `:217-231`). **How a tree enters the bake**: `bakeSurface` (`:356-428`) -> `staticLight` (`:258-315`): moon
+shadow ray, the lamp's leak and beam weight `Lb` (shadow ray to `r - 0.6`), 16 window points (`nwin`), 16 fog-sky rays
+(`nsky`, 60 m) -> times `m.albedo / pi` (sky times `m.albedo`) with `m.wrap`; `Lb` -> `foldBeam` -> the two `lamp` pairs.
+`bakeMirror` (`:507-558`) the same for what the water reflects. As occluders: the sea sub-samples' moon/lamp/window bits
+(`:403-409`), the fog samples' lamp bits and leak, the moon's fog samples (`fogRayBake`, `:456-492`: `visible` at `:469`,
+`:489`), in both `bakeVolume` and `bakeMirror`. **No per-frame pass traces a ray** (`__raygen__mirror`, `sea`, `compose`,
+`final`, `:633-907`), and no baked buffer's size depends on the geometry: per-frame cost and baked memory stay as they are.
+
+### 9.2 Loading: reuse `OrmanAssets`
+`src/scenes/orman/orman_assets.{h,cpp}` is already linked into the one executable (Ates reuses it: `ates_app.h:29`). It
+reads glTF with cgltf, PNG/JPG with stb, uploads mip-mapped texture objects (albedo sRGB-decoded and averaged in linear
+light; an alpha map as a one-channel **coverage chain**: level 1 holds the share of each 2x2 block over the cutoff, later
+levels average that, `orman_assets.cpp:181-189`), detects PlantCatalog's alpha in the PNG base colour (`:303-307`) and Poly
+Haven's `_alpha` file, and returns `OProtoCPU` (geoms: pos, nrm, uv, idx, material) and `OMaterial` (`albedo`, `alpha`,
+`alphaCutoff`, `flags & OMAT_ALPHA`, `texelArea`, `tint`). Four changes, the defaults keeping Orman and Ates unchanged:
+1. **The 16-input cap** (`:367`, `ORMAN_MAX_INPUTS`, there for Orman's per-input hit records) silently drops primitives in
+   `whole` mode: `engelmann_spruce_20` has 21 and would lose `fol 2` (9.7 k), `fol 2 dying/dead`, **`angel brch dead`
+   (21 k, its sparse dead lower branches: the INSIDE look)** and `brch cut 02`. Add `int maxInputs = ORMAN_MAX_INPUTS` to
+   `loadModel`; Fener passes a large number (it merges the inputs into one mesh).
+2. `bool colourOnly = false` member: skip normal and `arm`/spec-gloss maps (at night and as silhouettes they add nothing;
+   they double the texture memory).
+3. Record per texture the mean linear colour over texels at or above the cutoff (`OTexture.mean`, computed on level 0
+   while it is in memory) for the albedo normalisation (9.3).
+4. Nothing else: `KHR_texture_transform` (Poly Haven bark tiling) stays ignored; it only matters when the bark is lit.
+
+**How to call it.** PlantCatalog files have one primitive per node and every node is a part of the one tree: load with
+`whole = true` (else each node becomes its own "variant"). `whole` keeps the root translation (Sketchfab's Z-up -> Y-up
+root matrix is applied, fine): recentre in Fener. `fir_sapling_medium` loads with `whole = false` (three trees a/b/c,
+nodes `_LOD0`, each at its own origin). `Picea_branch` has a normal map and no base colour: `albedo` 0 (the loader prints
+"renksiz malzeme"): use `mat.bark`. Ownership: an `OrmanAssets trees` member of `FenerApp` (`fener_app.h:24`), root
+`assets/fener/cc0`, loaded once before the first `rebuildScene` (`:133`) and **not** on F5 (F5 calls `rebuildScene`; the
+textures stay; `uploadScene` frees only `sceneBuffers_`, so the textures must not go there). Only the models placed are
+loaded. **If `assets/fener/cc0` is missing** (a public clone without `SKETCHFAB_TOKEN`), print one line and build today's
+procedural spruces: `makeSpruce` stays as that fallback, not as a mode.
+
+**Into Fener's mesh** (new `fenerTreeMesh(const OrmanAssets&, int proto, int matBase, FenerScene&)` in `fener_scene.cpp`):
+merge the proto's geoms into one `FMeshCPU` (one build input), with `uv` (new `std::vector<float2> uv` in `FMeshCPU`), the
+glTF per-vertex normals (smooth: the cards' bent normals) and per-triangle material `matBase + k` (`mat` is a byte:
+13 + 9 + 15 + 15 (+ 3 for the sapling) materials fit); **normalise to unit height**: x, z of the trunk base = centroid of the vertices in the lowest 0.3 m,
+y0 = bmin.y, scale 1 / (bmax.y - bmin.y). Then `place(mesh, pos, h, yaw)` (`:495-501`) works unchanged: h is the height in
+metres, as today. Name the meshes `spruce_<id>` and give `FMeshCPU` a `bool cutout` (any-hit enabled) and `bool stand`
+(for `fenerMap`'s crown discs, `:683-687`, which test names today). Crown radius / height of the models (bbox half
+width): `norway_spruce_10` 0.168, `engelmann_spruce_20` 0.114, `norway_spruce_25` 0.076 (today's 0.25): **real crowns are
+1.5-3x narrower**; 9.5 handles the framing. `FENER_MAX_MESHES` 64: 15 today + 3-6 tree meshes fit.
+
+### 9.3 Alpha testing in every ray, and the per-hit data
+**Any-hit, not opacity micromaps.** OptiX 9.1 has OMMs (`third_party/optix/include/optix_micromap.h`), but the repo has no
+OMM baker (no use in `src/`): one would rasterise each card's alpha into micro-triangles (a few hundred lines), and its
+only gain is traversal speed, which here is bake time only. The coverage scheme below needs the any-hit anyway (OMM states
+are binary at level 0). Revisit only if a shot's bake exceeds ~10 s.
+
+**Device side** (`fener.cu`): port Orman's `__anyhit__alpha` and `coneLod` (`orman.cu:48-100`) and `sunThrough`
+(`:133-140`). Payloads 4 (`fener_renderer.cpp:136`): p0 cone width at t = 0, p1 cone spread (rad), p2 the ray's role
+(`ORAY_SHADOW`, or `ORAY_SAMPLE(k, n)`: its index in a set of n), p3 the transmittance of a shadow ray. The any-hit
+reads `params.instances[optixGetInstanceIndex()]` -> `params.meshes[in.mesh]` -> `mat[prim]`, `uv`, `materials[...]`;
+an opaque material (bark) returns at once (accepted). The instance's uniform scale for the cone goes into `FInstance`
+(`fener_params.h:39-43`, use a `pad` slot; `length(r0.xyz)`).
+- **Primary rays** (`bakeSurface` sub-sample j, `bakeMirror` sub-ray j): role `ORAY_SAMPLE(j, S)`; close up (cone LOD < 0)
+  the level-0 cut at `alphaCutoff`; further away each of the pixel's S sub-samples has its own threshold ((j + frac) / S,
+  turned per triangle by a hash of instance and primitive, as Orman), so a crown's coverage becomes the share of the 16
+  sub-samples that stop on it (alpha to coverage). Cone: primary width0 0, spread = the pixel angle / sqrt(S)
+  (`2 tanHalfY / height / sqrt(S)`, 1.2e-4 rad in A); the mirror's = max(its azimuth step 2 mAzHalf / mW, its elevation
+  step 2 mElMax v / mH) / sqrt(S). A ref bake (S 64) uses /64: the reference filters finer, as it should.
+- **Shadow and occlusion rays**: `visible()` becomes `float through(o, d, tmax, width0, spread)` returning the
+  transmittance (Orman's shadow branch: a leaf lets through 1 - its coverage at the cone's level, `REQUIRE_SINGLE_ANYHIT_CALL`
+  so no leaf counts twice, terminate below 0.03; an opaque hit returns 0). Width0 = the footprint of the point it leaves
+  (a surface: `h.t x` the primary spread; a fog sample at t: `t x` the pixel angle); spread = the light's angular radius:
+  moon `tan(moon.radius_deg)`, lamp `(trees.lamp_radius - width0) / r` (clamped >= 0; start 0.75 m, the lens, §2.5), window
+  0.5 m / r, sky rays 0.5 (one ray's share of the hemisphere at nsky 16). Callers:
+  - `staticLight`: moon (`:268`), lamp leak and `Lb` (`:276`), window points (`:296`), sky (`:309`, `open` = T): **times
+    T** (floats: no binary aliasing at all).
+  - `fogRayBake`: the leak (`:472`) and the moon samples (`:489`): times T. **The lamp bits** (`:469-470`) stay one bit per
+    sample: set when T > theta_s, theta_s = fract((k S + j + 0.5) 0.6180340 + blueFixed(x, y, 13)) (k-major, so the
+    samples a beam's wedge selects, contiguous k ranges, are stratified among themselves; a fixed blue-noise offset per
+    pixel). Pass the pixel (or mirror pixel) coordinates into `fogRayBake` for this.
+  - `bakeSurface` sea bits (`:403-409`): bit j set when T > fract((j + 0.5) 0.6180340 + blueFixed(x, y, 14)).
+- **Why**: the camera and the trees never move, so **nothing alpha-tested can flicker frame to frame by itself**; the
+  primary sub-samples and every float term are baked once. What moves is the beam over fixed visibility: the fog samples'
+  lamp bits (`beamRay`, `:597-626`) and, smoothly, the surfaces' `G g(az - phi)`. Needle-scale binary visibility would
+  make the beam's shafts through and behind crowns a fixed random 0/1 pattern that the turning wedge reads differently
+  every frame: grain that crawls. The cone-filtered T makes each sample's visibility smooth, and the stratified
+  threshold keeps the in-wedge share right. **If kararlilik still fails in the shafts**: 2 bits per sample (T in 4 levels:
+  `vis` doubles, +117 MB per shot at nv 256, +~60 MB for `mvis`), not more samples.
+- **Self-shadowing of cards**: a shadow ray towards a light behind the card (the moon is in front of the camera: back
+  light) starts on the card and crosses it at once; with `offsetRay(p, n)` on the eye's side every back-lit needle shadows
+  itself and `wrap` never acts. For `cutout` materials offset along `faceforward(ng, l)` (the light's side).
+
+**Host side** (`fener_renderer.cpp`): hit group gets `entryFunctionNameAH = "__anyhit__alpha"` (`:160`, as
+`orman_renderer.cpp:240-242`); `numPayloadValues` 4; `trace`/`visible` drop `OPTIX_RAY_FLAG_DISABLE_ANYHIT` (they pass the
+four payloads to `optixTraverse`); per-mesh geometry flag: `cutout` meshes `OPTIX_GEOMETRY_FLAG_REQUIRE_SINGLE_ANYHIT_CALL`,
+the rest keep `DISABLE_ANYHIT` (terrain, walls, buildings stay on the fast path); one build input per mesh, so one hit
+record still serves. Compact the tree GAS (copy `orman_renderer.cpp:345-375`; `ALLOW_COMPACTION`). Upload `uv`.
+
+**Per-hit data the bake needs** (computed in `trace()` after the traversal, from the hit object, `fener.cu:223-245`): p,
+ng, ns (two-sided as today; smooth glTF normals), material index, **uv** (barycentric), and **albedo** =
+`tex2DLod(albedo, uv, coneLod at h.t) x tint` (or the material's constant when it has no texture). New fields: `FMesh.uv`
+(`const float2*`), `FMaterial` += `unsigned long long albedoTex, alphaTex; float alphaCutoff, texelArea; float3 tint`
+(appended: `FMaterial{a, kind, e, wrap}` at `fener_scene.cpp:398` stays valid), `Hit.albedo`. `staticLight` takes the
+albedo as an argument instead of `m.albedo` (`:301-302`, `:312`). No normal maps, no translucency term: the needles use
+`wrap` (`mat.needle_wrap`), which with the self-shadow fix lets the moon through the crown's rim. **Albedo
+normalisation**: tint each foliage material so its mean (9.2 item 3) equals `mat.needle`, bark to `mat.bark`, times
+`mat.tree_k` (1.0 start): the forest keeps today's values (W4 retunes) and does not "turn white in the beam" (DURUM:
+"huzmeyle beyaza dönen iğneler"; PlantCatalog's needle colour is far brighter than 0.035).
+
+### 9.4 Costs
+- **Per frame: unchanged** (no pass traces; buffers the same size). Check: headless 1440p frame 13.5-17.5 ms (W2).
+- **Geometry**: `norway_spruce_10` 311 k triangles, `engelmann_spruce_20` 345 k, `norway_spruce_25` 185 k,
+  `fir_sapling_medium` 1.53 M (load it only if placed). The three PlantCatalog models: 0.84 M triangles; GAS compacted
+  ~35-60 B per triangle -> 30-50 MB; vertex, normal, uv, index, material buffers ~40 MB (cards: ~2 vertices per
+  triangle). The IAS stays ~32 k instances (~2.6 MB of instance records). The procedural meshes go (~50 k triangles).
+- **Textures** (measured from the PNG headers): all maps with mips would be 134 / 197 / 192 MB for 10 / Engelmann / 25;
+  colour + alpha only (`colourOnly`) ~70 / 105 / 100 MB (foliage strips 256 x 1024-8192, bark 1024 x 4096). The two
+  Norway spruces ship identically named textures in separate folders: the loader keys by path and loads both (~60 MB
+  duplicate; acceptable, or point 25's lookups at 10's folder if memory matters). Total for W3: **~0.35-0.45 GB**; the
+  process was ~3.2 GB after W2 (W1 2.73 GB + 2 x 238 MB): ~3.6 GB of 16.
+- **Load time**: stb decodes ~45 PNGs (256 x 8192 strips) and builds mip chains on the CPU: estimate 3-6 s, once (not on
+  F5). GAS builds ~0.3 s.
+- **Bake time**: today ~0.7 s per shot (W1; W2 added the mirror's fog, the app prints it). Rays into crowns now call the
+  any-hit at every card (texture fetch) until an opaque texel; back-lit shadow rays cross whole crowns. Estimate 2-5x on
+  the pixels that see trees, so ~2-4 s per shot; measured, not assumed. **TDR**: the bake runs in bands of 32 rows
+  (`bakeView`, `fener_renderer.cpp:399-411`) so no launch holds the GPU 2 s; if any band of the slowest pass exceeds
+  ~0.5 s (time one band with events once), halve the band.
+
+### 9.5 Placement
+**Keep every loop's draws.** Positions, heights and yaws of all ~32 k trees come from one rng stream; replace only which
+mesh a `var` maps to, keeping each `U(rng)` call where it is, and the forest stands where it stands (the island's
+skyline, the edges in A and B). Mapping (one table, `var` -> model): edge/full `var 0, 1, 2` -> `engelmann_spruce_20`,
+`norway_spruce_10`, `engelmann_spruce_20`; stand `var 3..6` -> `norway_spruce_25`, `engelmann_spruce_20`,
+`norway_spruce_25`, `norway_spruce_25`. Island heights 18-32 m give `norway_spruce_25` x 0.66-1.17 (VARLIK: 0.7-1.1),
+Engelmann x 0.82-1.46. Back islands (1-2.4 km) use the same table (they read as a serrated line; narrow spires make it
+spikier). The trees near the tower keep their cap. Expect the skyline to become a row of separate spires with fog between
+(VARLIK's aim) and the island's top edge to read lacier; the mass below stays dark (100 rows deep). Check the island's
+mean value against `w2/son_A_t1` (9.6 step D); if it pales, `forest.spacing` for stand trees is the dial (do not change
+it before looking: it changes every draw after it).
+
+**The framing trees**: give each its own model, position, height and **yaw from the config** (`trees.A1 = model right fwd
+height yaw`, ..., read in place of the `U(rng)` yaw; keep calling `U(rng)` there once so the stream is unchanged), so
+their silhouettes no longer depend on the stream. Because real crowns are narrower, a tree at today's spot reaches less
+far into the frame. Rule for a starting position: keep the **inner reach** (the trunk's bearing moved towards the view
+axis by asin(R / d), R = radius ratio x height) at today's bearing, at the same distance d. Starting values (the same
+Python port; the camera axis is bF turned 9 deg for B):
+
+| tree | model, height | new (right, fwd) | world (x, z) | trunk bearing | ground |
+|---|---|---|---|---|---|
+| A L1 | `norway_spruce_10`, 30 m | (-7.26, 12.59) | (-7.26, -457.41) | -30.0 deg (frame edge 31.5) | -7.2 |
+| A R1 | `norway_spruce_10`, 28 m | (10.11, 14.07) | (10.11, -455.93) | +35.7 deg | -8.1 |
+| A L2 | `norway_spruce_10`, 26 m | (-12.17, 20.22) | (-12.17, -449.78) | -31.0 deg | -8.6 |
+| B L1 | `norway_spruce_10`, 30 m | (-9.58, 11.44) | (675.09, -540.49) | -48.9 deg (frame edge 38.4) | -5.5 |
+| B L2 | `engelmann_spruce_20`, 26 m | (-13.72, 19.32) | (666.33, -538.90) | -44.4 deg | -8.6 |
+
+(With Engelmann, A L2 would stand at -27.6 deg, inside the frame, its bare trunk rising from visible water: hence
+`norway_spruce_10` there.) These spots lie in the cove (ground -5 to -9 m). **Set their base at `max(ground, 0) - 0.4`**
+(standing at the waterline), not at the cove floor: sunk 8 m they would show their upper, narrower tiers in the frame
+(today's L1 is sunk 4 m too). Their bases stay below the frame bottom (A: y = 0.96 m at L1's 12.6 m, 0.27 at R1); A L1's
+trunk is 1.5 deg inside the frame's edge, behind the drooping lower skirt of `norway_spruce_10` (full crown from 2 m x
+1.64): if it shows, move it 2 deg out. Then **choose each yaw from stills** (8 yaws per tree, A t1 / B t3, headless): the
+PlantCatalog crowns are not round (10: 5.3 x 6.1 m), so yaw is the strongest dial on the silhouette. Target: the left
+mass in A reaches ~28 % into the width, the right ~22 %, the masses dark, gaps in the tiers where the fog shows; B's left
+edge as in `13_...B_yucelik`. **The random edge trees** that reach into the frames (B's lower right, B's top left, part
+of A's right) keep their positions by the rule above but become narrower: before building, add a one-off print in
+`buildFenerScene` of every instance within 40 m of A and of B (its right, forward, height, var, bearing); any whose old
+crown (0.25 x height) reached inside the frame is a framing tree too: list it in the config the same way if its
+silhouette is wanted, else let it go. `fir_sapling_medium` (6-9 m, the most open tiers): optional, only if a bottom
+corner looks empty after the spruces; not by default.
+
+**The trail clearing** (`:587-588`): both its ends lie behind the cameras. Build the forest with and without it
+(`forest.trail 0/1` for one run): if A t1 and B t3 do not change, remove the clearing and the journey (`:545-565`,
+`FenerScene::journey`, `fenerGround`'s comment, `fenerMap`'s white trail) in W3; if a pixel changes, look and decide.
+Note: dropping the clearing changes the number of draws (trees placed in the clearing draw more numbers): do it after
+the framing trees are fixed in the config, and check that the island skyline is unchanged (it is built before; only the
+camera island's own trees move).
+
+### 9.6 Steps (each ends with its check; stills always at the same moments)
+Stills: `--scene fener --headless --view A --time 1 --out captures/fener_rev/w3/<step>_A_t1.png`, the same at A t5 and B
+t3; compare with `ref/A/frame_0002`, `ref/A/frame_0010`, `ref/B/frame_0006` and `w2/son_{A_t1,A_t5,B_t3}.png` (read them
+as 1600 px JPEGs, §6). Steadiness: `--kararlilik --view A --kare 40 --time 0` and `--time 4.5` (the beam's peak, through
+the near crowns), `--view B --time 0` and `--time 3` (the beam over the island forest), then `tools/kararlilik.py`:
+pixel <= 0.0015 (W2: 0.00054 / 0.00074 / 0.00039). Each step logs: load time, bake time per shot, headless frame ms,
+process VRAM (as W1), triangles and instances printed at load.
+- **A. One real fir, visible in A.** Loader changes (9.2: `maxInputs`, `colourOnly`, `mean`), `FenerApp::trees`,
+  `fenerTreeMesh` with unit-height normalisation, `FMesh.uv`, the new `FMaterial` fields, `Hit.albedo`, the any-hit with
+  the level-0 cut only (every ray, role ignored), `staticLight(albedo)`, albedo normalisation. Replace A L1 only, at its
+  table spot. Check: A t1 shows a needled spruce at the left edge, dark, no white cards; `--pview 1` (surface) and 4
+  (normals) look sane; nothing else in the frame changed (diff against `w2/son_A_t1` outside the tree); bake time.
+- **B. Coverage and transmittance.** Cone LOD, alpha to coverage for primary and mirror sub-samples, `through()` in every
+  caller, the stratified bits, the self-shadow offset, compaction. Check: kararlilik A t0 and t4.5 with the one tree;
+  S 16 vs ref S 64 mean difference (no static grain on the needles: brief §2.1 "N vs 2N").
+- **C. All framing trees** (A L1, R1, L2; B L1, L2; plus any random edge tree chosen from the print) from the config,
+  yaws chosen from stills. Check: A t1, A t5, B t3 side by side with ref and `w2/son_*`: the frame's dark edges at the
+  same places, recognisable ("same place, same mood, better"); the near silhouettes' luminance near 0 (§2.4).
+- **D. The forests**: the `var` table for the lighthouse island, the camera island and the back islands; the procedural
+  meshes only as the fallback. Check: A t1 skyline, B t3 (the beam over the island forest: W1 noted the forest showing
+  through the beam's lower part); kararlilik all four; bake time, VRAM; the island's mean value per depth band vs
+  `w2/son_A_t1`.
+- **E. Clean-up**: the trail test (9.5), `fenerMap` (names, crown discs by the model's radius ratio), the fallback path
+  run once with `assets/fener/cc0` renamed, credits (9.7). Phone stills via Jarvis: `telefon/15-17_sonra_W3_*` (pairs with
+  01-03 and 11-13) and `18_yakin_W3_koknar_once_sonra.jpg` (A t1, 1:1 crop of the left fir, W2 over W3).
+
+### 9.7 Credits
+CC BY 4.0 requires title, author, licence link, source link and a note of changes; VARLIK §3 has the lines and the
+manifest carries them. Add: (1) README.md "Licence" list a bullet **Scene 2's conifers**: "Realistic HD Norway spruce
+(10/43)", "Realistic HD Norway spruce (25/43)" and "Realistic HD Engelmann spruce (20/43)" by PlantCatalog
+(https://sketchfab.com/PlantCatalog), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from the three Sketchfab
+pages in VARLIK §3, "converted, textures compressed, placed and scaled in the scene"; Poly Haven's "Fir Sapling Medium"
+(Rico Cilliers, Rob Tuytel, CC0) as thanks if it is used (then scene 2 also joins the "Scans" bullet's list of scenes).
+(2) README.tr.md "Lisans" the same in Turkish. (3) NOTICE.md: a "Fetched" row `2 · Lighthouse | assets/fener/fetch.py |
+PlantCatalog via Sketchfab, Poly Haven (docs/fener/VARLIK.md, assets/fener/manifest.json) | CC BY 4.0, CC0`, and under
+"Credits that pictures in this repository carry" a sentence for scene 2's pictures (`docs/images/fener*.jpg`, the gallery
+card) once they are re-rendered with the models (W5). (4) The fetch command list in both READMEs: `python
+assets/fener/fetch.py` with the note that the Sketchfab models need `SKETCHFAB_TOKEN` and the scene falls back to its
+procedural firs without them. Only the models actually placed are credited.
+
+### 9.8 Risks and open choices (recommendation; the leader decides the art)
+1. **The framing** (largest art risk): real crowns are 1.5-3x narrower, so the trees move in and the edges of A and B
+   change character (tiers with gaps instead of a solid wall). Recommended: the table in 9.5, yaw from stills, reach
+   matched within ~3 % of the width; if a mass is still thin, raise its height (30 -> 34 m) before moving it further in.
+   Ask Özcan (through Jarvis) only if the framing cannot be kept recognisable.
+2. **Beam shafts through needles** (kararlilik): cone-filtered T + stratified bits; fallback 2-bit visibility (9.3).
+3. **Values**: textured needles brighter than today's 0.035; normalise (9.3). The island's top edge lacier/paler.
+4. **The rng stream**: any extra or missing `U(rng)` call before a tree moves every tree after it; framing yaws to the
+   config first (9.5).
+5. **Bake and load time**: estimated 2-4 s per shot + 3-6 s load; TDR bands (9.4). OMMs only if > 10 s per shot.
+6. **Loader cap** dropping Engelmann's dead branches silently (9.2 item 1): check the triangle count printed per model
+   (344 532 / 311 265 / 185 268).
+7. **Missing assets** in a public clone: the procedural fallback must run (9.6 E).
+8. **Not determined here**: the exact bake time and VRAM after W2 (measure at step A before changing anything); how the
+   PlantCatalog cards' bent normals and the moon's back light look with `wrap` 0.25 (stills decide; translucency only if
+   the rims are wanted, later); whether the trail clearing shows (9.5 test); which random edge trees frame B (the print).
