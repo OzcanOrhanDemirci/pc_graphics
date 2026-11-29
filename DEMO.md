@@ -62,22 +62,13 @@ black firs and one warm window stand dark against them. It opens at view A, "Win
 | Key | What it does |
 |---|---|
 | *Scene* | |
-| **Space** | walk A ↔ B through the forest (782 m, ~77 s); press it on the way to turn back |
-| **B** | jump to the other view |
+| **Space** or **B** | cut to the other shot |
 | **P** | pause / resume time |
 | **← / →** | time 1 s back / forward |
 | **↑ / ↓** | exposure ±0.25 EV |
 | **1-5** | final, surface, fog, depth, normal |
-| *Player* | |
-| **Tab** | scene → player (on your own island) → lighthouse (at the foot of the tower) → scene |
-| **W A S D** | walk |
-| **Mouse** | look around |
-| **Shift** | hold to run |
-| **Space** | jump |
 
-Player mode is a curiosity: the world was not built for it, but you bump into the trees, the tower and the cabin, and
-swim in deep water. **Try:** walk into the forest with **Space**: the eye adapts halfway to the dark in 1.5 seconds,
-so the forest stays dark but reads. Look at the surfaces and the fog on their own with **2** and **3**. Settings in
+**Try:** wait for the beam to turn towards the camera; look at the surfaces and the fog on their own with **2** and **3**. Settings in
 `scenes/fener.cfg` (**F5** applies them at once).
 
 ## 03 · Collapse — concrete buildings, earthquakes and fracture

@@ -113,8 +113,8 @@ balance. The renderer did not change between them; the scene did.
 
 A night in the manner of Playdead's *Inside*: fog thick enough to carry a rotating beam, black fir silhouettes, a
 near-monochrome palette with one warm window. Two fixed views, chosen from three value studies drawn before any 3D:
-"the window" from a forested island and "the height" from a far headland. Space walks the camera 782 m between them
-through the forest, with eye adaptation for the darkness inside it; Tab turns it into a small first-person walk.
+"the window" from a forested island and "the height" from a far headland. They are fixed shots: Space or B cuts
+between them.
 
 ![Scene 2: the lighthouse's beam in fog over a calm sea, framed by two black firs](docs/images/fener.jpg)
 
@@ -911,7 +911,7 @@ src/
   shared/             headers shared by host and device code: vectors, tone mapping, spectra
   scenes/
     altinsaat/        1  · spectral path tracer, photon grid, AI denoiser; device/ its OptiX programs
-    fener/            2  · world generation, real-time volumetric light, the walk and the player; device/
+    fener/            2  · world generation, real-time volumetric light, two fixed shots; device/
     yikim/            3  · hulls, the GPU solver (phys.cu), the buildings, earthquakes, tests, denoising filter; device/
     laboratuvar/      4  · the particle solver, liquid surfaces, experiments, recordings, ballistics; device/
     koy/              5  · deterministic spectral ray tracer, the island, under water, the wreck, amphorae; device/

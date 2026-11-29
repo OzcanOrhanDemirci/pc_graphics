@@ -59,22 +59,13 @@ sıcak pencere onlara karşı kararır. "Pencere" bakışında (A) açılır; ö
 | Tuş | Ne yapar |
 |---|---|
 | *Sahne* | |
-| **Boşluk** | A ↔ B arasında ormanın içinden yürü (782 m, ~77 sn); yoldayken basarsan geri döner |
-| **B** | öbür bakışa atla |
+| **Boşluk** ya da **B** | öbür kadraja kes |
 | **P** | zamanı durdur / sürdür |
 | **← / →** | zamanı 1 sn geri / ileri al |
 | **↑ / ↓** | pozlama ±0,25 EV |
 | **1-5** | son görüntü, yüzey, sis, derinlik, normal |
-| *Oyuncu* | |
-| **Tab** | sahne → oyuncu (kendi adanda) → fener adası (kulenin dibinde) → sahne |
-| **W A S D** | yürü |
-| **Fare** | etrafa bak |
-| **Shift** | basılı tutup koş |
-| **Boşluk** | zıpla |
 
-Oyuncu kipi bir merak: dünya onun için kurulmadı, ama ağaçlara, kuleye ve kulübeye çarparsın, derin suda yüzersin.
-**Dene:** **Boşluk** ile ormana gir: göz karanlığa 1,5 saniyede yarı yarıya uyar, orman karanlık kalır ama okunur. **2** ve
-**3** ile yüzeyi ve sisi ayrı ayrı gör. Ayarlar `scenes/fener.cfg`'de (**F5** ile anında).
+**Dene:** huzme kameraya dönerken bekle; **2** ve **3** ile yüzeyi ve sisi ayrı ayrı gör. Ayarlar `scenes/fener.cfg`'de (**F5** ile anında).
 
 ## 03 · Yıkım — betonarme yapılar, deprem ve kırılma
 Panelin en üstünde **Yapı**: **Apartman** (5 kat, zemin katta dükkânlar), **Gökdelen** (30 kat, 97 m, camlı lobi),

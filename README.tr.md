@@ -113,8 +113,8 @@ Sahne iki sanat turundan geçti. İlki *"ışık doğru mu?"* sorusunu yanıtlad
 
 Playdead'in *Inside*'ı tarzında bir gece: dönen huzmeyi taşıyacak kadar yoğun sis, kara köknar silüetleri, tek bir
 sıcak pencereyle neredeyse tek renkli bir palet. Herhangi bir 3B'den önce çizilen üç değer etüdünden seçilmiş iki
-sabit bakış: ormanlı bir adadan "Pencere" ve uzak bir burundan "Yücelik". Boşluk kamerayı ikisi arasında 782 m orman
-içinden yürütür, ormanın karanlığı için göz uyumuyla; Tab küçük bir birinci şahıs yürüyüşe çevirir.
+sabit bakış: ormanlı bir adadan "Pencere" ve uzak bir burundan "Yücelik". İkisi de sabit kadrajdır: Boşluk ya da B
+ikisi arasında keser.
 
 ![Sahne 2: sakin denizin üstünde siste fenerin huzmesi, iki kara köknarın arasından](docs/images/fener.jpg)
 
@@ -871,7 +871,7 @@ src/
   shared/             konak ve cihaz kodunun ortak başlıkları: vektörler, ton eşleme, tayflar
   scenes/
     altinsaat/        1  · tayfsal yol izleyici, foton ızgarası, yapay zekâ gürültü giderici; device/ OptiX programları
-    fener/            2  · dünya üretimi, gerçek zamanlı hacimsel ışık, yürüyüş ve oyuncu; device/
+    fener/            2  · dünya üretimi, gerçek zamanlı hacimsel ışık, iki sabit kadraj; device/
     yikim/            3  · kabuklar, GPU çözücüsü (phys.cu), yapılar, depremler, testler, gürültü süzgeci; device/
     laboratuvar/      4  · tanecik çözücüsü, sıvı yüzeyleri, deneyler, kayıtlar, balistik; device/
     koy/              5  · deterministik tayfsal ışın izleyici, ada, su altı, batık, amforalar; device/

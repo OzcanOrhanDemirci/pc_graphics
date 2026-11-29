@@ -1,5 +1,5 @@
-// Scene 2 "Fener" inside the application: two fixed views across the fog (A "Pencere", B "Yücelik"), the walk between
-// them through the forest (Space), and the player (Tab): the islands on foot.
+// Scene 2 "Fener" inside the application: two fixed shots across the fog (A "Pencere", B "Yücelik"), a hard cut
+// between them (Space or B).
 #include "app/scene.h"
 #include "app/theme.h"
 #include "scenes/fener/fener_app.h"
@@ -22,9 +22,9 @@ public:
         i.title = L("Fener", "Lighthouse");
         i.subtitle = L("Gece sisinde dönen bir fener huzmesi", "A lighthouse beam turning in the night fog");
         i.description = L("Sisli bir gecede bir fener döner; huzmeleri sisi yarar, kara köknarlar ve tek sıcak pencere onlara karşı "
-                          "kararır. Boşlukla iki bakış arasında ormanın içinden yürürsün, Tab ile adalarda kendin dolaşırsın.",
+                          "kararır. İki sabit kadraj var, uzaktan pencere ve yücelik; Boşluk ikisi arasında keser.",
                           "On a foggy night a lighthouse turns. Its beams cut through the fog, and black firs and one warm window stand "
-                          "dark against them. Space walks you through the forest between two views; Tab lets you roam the islands.");
+                          "dark against them. There are two fixed shots, the window and the lookout; Space cuts between them.");
         i.details = {
             {L("Siste tek saçılmalı ışık", "Single scattering in the fog"),
              L("Sis, yoğunluğu yükseklikle azalan bir ortam olarak hesaplanır. Her pikselde bakış ışını sisin içinde ilerler, fenerin "
@@ -66,27 +66,15 @@ public:
                "The two islands are meshes generated from height functions. The sea is a flat surface; a sum of forty waves "
                "gives only its slope, and the moon's glitter breaks up on those waves. The forest is tens of thousands of copies "
                "of seven kinds of fir; the ray-tracing hardware reuses the same meshes to carry hundreds of millions of "
-               "triangles.")},
-            {L("Yürüyüş ve oyuncu kipi", "The walk and player mode"),
-             L("Boşluk kamerayı iki bakış arasında 782 m'lik bir yoldan ormanın içinden yürütür; yumuşak kalkar, yumuşak durur. "
-               "Tab birinci şahıs kipine geçer: yer yüksekliği adaların kendi fonksiyonundan gelir, ağaç gövdeleri, kule ve kulübe "
-               "engeldir, derin suda yüzersin. Dünyada oyuncu için ayrıca kurulmuş bir şey yoktur.",
-               "Space walks the camera 782 m through the forest between the two views, easing off and easing to a stop. Tab "
-               "switches to first person: the ground height comes from the islands' own functions, tree trunks, the tower and "
-               "the cabin are in the way, and in deep water you swim. Nothing in the world was built for the player.")}};
+               "triangles.")}};
         i.tags = {L("Hacimsel ışık", "Volumetric light"), L("Zamansal birikim", "Temporal accumulation"),
-                  L("Oyuncu kipi", "Player mode")};
+                  L("İki sabit kadraj", "Two fixed shots")};
         i.image = "assets/gallery/fener.jpg";
         i.accent = 0x86B3DA;
         i.keys = {{L("Sahne", "Scene"),
-                   {{L("Boşluk", "Space"), L("A ↔ B yürü; yoldayken geri dön", "Walk A ↔ B; on the way, turn back")},
-                    {"B", L("Öbür bakışa atla", "Jump to the other view")}, {"P", L("Zamanı durdur / sürdür", "Pause / resume time")},
+                   {{L("Boşluk|B", "Space|B"), L("Öbür kadraja kes", "Cut to the other shot")}, {"P", L("Zamanı durdur / sürdür", "Pause / resume time")},
                     {"←|→", L("Zamanı 1 sn geri / ileri al", "Time 1 s back / forward")}, {"↑|↓", L("Pozlama ±0,25 EV", "Exposure ±0.25 EV")},
-                    {"1|2|3|4|5", L("Son, yüzey, sis, derinlik, normal", "Final, surface, fog, depth, normal")}}},
-                  {L("Oyuncu", "Player"),
-                   {{"Tab", L("Sahne → oyuncu → fener adası → sahne", "Scene → player → lighthouse → scene")},
-                    {"W|A|S|D", L("Yürü", "Walk")}, {L("Fare", "Mouse"), L("Etrafa bak", "Look around")},
-                    {"Shift", L("Basılı tutup koş", "Hold to run")}, {L("Boşluk", "Space"), L("Zıpla", "Jump")}}}};
+                    {"1|2|3|4|5", L("Son, yüzey, sis, derinlik, normal", "Final, surface, fog, depth, normal")}}}};
         i.reloadable = true;
         return i;
     }
@@ -139,32 +127,9 @@ public:
         if (in.pressed(GLFW_KEY_P)) { paused_ = !paused_; host.toast(paused_ ? L("Zaman durdu", "Time paused") : L("Zaman akıyor", "Time runs")); }
         if (in.pressed(GLFW_KEY_RIGHT)) t_ += 1.0;
         if (in.pressed(GLFW_KEY_LEFT)) t_ -= 1.0;
-        if (in.pressed(GLFW_KEY_TAB)) {
-            f_.mode = (f_.mode + 1) % 3;
-            if (f_.mode == 0) {
-                host.captureMouse(false);
-                f_.applyJourney();
-                f_.renderer.resetHistory();
-                host.toast(L("Sahne", "Scene"));
-            } else {
-                host.captureMouse(true);
-                f_.placePlayer(f_.mode);
-                host.toast(f_.mode == 1 ? L("Oyuncu · WASD yürü, fare bak, Shift koş, Boşluk zıpla", "Player · WASD walk, mouse look, Shift run, Space jump")
-                                        : L("Oyuncu · fener adası", "Player · lighthouse island"));
-            }
-        }
-        bool jump = false;
-        if (in.pressed(GLFW_KEY_SPACE)) {
-            if (f_.mode == 0) {
-                f_.journey.target ^= 1;
-                host.toast(f_.journey.target ? L("Yola çıkış: B · Yücelik", "Setting off: B · Lookout") : L("Yola çıkış: A · Pencere", "Setting off: A · Window"));
-            } else {
-                jump = true;
-            }
-        }
-        if (in.pressed(GLFW_KEY_B) && f_.mode == 0) {
+        if (in.pressed(GLFW_KEY_SPACE) || in.pressed(GLFW_KEY_B)) {   // a hard cut to the other shot
             f_.setView(f_.view + 1);
-            host.toast(f_.view == 0 ? L("Bakış A · Pencere", "View A · Window") : L("Bakış B · Yücelik", "View B · Lookout"));
+            host.toast(f_.view == 0 ? L("A · Pencere", "A · Window") : L("B · Yücelik", "B · Lookout"));
         }
         for (int v = 0; v < 5; ++v)
             if (in.pressed(GLFW_KEY_1 + v)) p.view = v;
@@ -173,19 +138,6 @@ public:
 
         if (!paused_) t_ += in.dt;
         f_.setTime(float(t_));
-        if (f_.mode == 0 && f_.journey.moving()) {
-            f_.journey.step(dt, f_.cfg.f("journey.speed", 12.0f), f_.cfg.f("journey.accel", 1.0f));
-            f_.applyJourney();
-        }
-        if (f_.mode != 0) {
-            const float sens = f_.cfg.f("player.mouse", 0.0022f);
-            f_.player.yaw += in.mouseDX * sens;
-            f_.player.pitch = std::max(-1.45f, std::min(1.45f, f_.player.pitch - in.mouseDY * sens));
-            auto key = [&](int k) { return in.isDown(k) ? 1.0f : 0.0f; };
-            const float inF = key(GLFW_KEY_W) - key(GLFW_KEY_S), inR = key(GLFW_KEY_D) - key(GLFW_KEY_A);
-            f_.stepPlayer(inF, inR, in.shift, jump, std::min(dt, 0.05f));
-            f_.applyPlayerCamera();
-        }
         f_.frame(k_++);
         f_.adaptExposure(dt, false);
         cudaMemcpy(pinned_, p.output, size_t(f_.width) * f_.height * sizeof(uchar4), cudaMemcpyDeviceToHost);
@@ -200,11 +152,7 @@ public:
     void status(app::Status& s) override {
         using theme::num;
         const FenerTimes& tm = f_.renderer.times();
-        if (f_.mode == 0) s.chips.push_back({L("Sahne", "Scene"), true});
-        else s.chips.push_back({f_.player.swimming ? L("Oyuncu · yüzüyor", "Player · swimming")
-                                                    : (f_.mode == 1 ? L("Oyuncu", "Player") : L("Oyuncu · fener adası", "Player · lighthouse island")),
-                                true});
-        if (f_.mode == 0 && !f_.journey.moving()) s.chips.push_back({f_.view == 0 ? L("A · Pencere", "A · Window") : L("B · Yücelik", "B · Lookout")});
+        s.chips.push_back({f_.view == 0 ? L("A · Pencere", "A · Window") : L("B · Yücelik", "B · Lookout")});
         if (paused_) s.chips.push_back({L("Zaman durdu", "Time paused"), true});
         const char* views[] = {"", L("Yalnız yüzey", "Surface only"), L("Yalnız sis", "Fog only"), L("Derinlik", "Depth"), "Normal"};
         if (f_.renderer.params().view > 0 && f_.renderer.params().view < 5) s.chips.push_back({views[f_.renderer.params().view], true});
@@ -212,11 +160,6 @@ public:
         s.metrics.push_back({L("Sis", "Fog"), num(tm.volume + tm.resolve, 1) + " ms"});
         s.metrics.push_back({L("Birikim ve parlama", "Accumulation and glow"), num(tm.compose + tm.taa + tm.glow + tm.final, 1) + " ms"});
         s.metrics.push_back({L("Göz uyumu", "Eye adaptation"), (f_.evAdapt >= 0 ? "+" : "") + num(f_.evAdapt, 2) + " EV"});
-        if (f_.mode == 0 && f_.journey.moving()) {
-            s.progress = f_.journey.d / std::max(1.0f, f_.journey.length());
-            s.progressLabel = L("Yolculuk ", "Walk ") + std::string(f_.journey.target ? "A → B" : "B → A") + " · " + num(f_.journey.d, 0) + " / " +
-                              num(f_.journey.length(), 0) + " m";
-        }
     }
 
     void screenshot(app::Host& host) override {
