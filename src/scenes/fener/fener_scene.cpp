@@ -690,9 +690,10 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
             const int var = edge && dTrail > 10.0f ? int(U(rng) * nFull) % nFull : nFull + int(U(rng) * nStand) % nStand;
             place(varMesh[var], make_float3(px, g - 0.4f, pz), 18.0f + 14.0f * U(rng), U(rng) * 2 * PI);
         }
-    // the framing spruces of the value study, placed in each view's own frame (right, forward). A modelled one comes
-    // from the config, "trees.A1 = <model> <right m> <forward m> <height m> <yaw deg>", and stands at the waterline
-    // (the spots lie in the cove: sunk to its floor a tree would show its upper, narrower tiers in the frame)
+    // the framing spruces, placed in each view's own frame (right, forward), from the config: "trees.A1 = <model>
+    // <right m> <forward m> <height m> <yaw deg> [<drop m>]". A tree stands at the waterline (the spots lie in the cove:
+    // sunk to its floor it would show its upper, narrower tiers in the frame), lowered by <drop>; "none" leaves the spot
+    // empty. Without the models the procedural spruce stands at the entry's spot; with no entry, at W2's.
     {
         auto framing = [&](const char* key, float3 o, float3 R, float3 F, float r0, float f0, float h0, int proc) {
             const float yaw0 = U(rng) * 2 * PI;   // drawn either way: every draw after it stays where it was
@@ -700,12 +701,14 @@ FenerScene buildFenerScene(const Config& cfg, const OrmanAssets* trees) {
             if (it != cfg.values.end()) {
                 std::istringstream ss(it->second);
                 std::string id;
-                float r = 0, f = 0, h = 0, yaw = 0;
-                auto mt = treeMesh.end();
-                if (ss >> id >> r >> f >> h >> yaw) mt = treeMesh.find(id);
-                if (mt != treeMesh.end()) {
+                float r = 0, f = 0, h = 0, yaw = 0, drop = 0;
+                if (ss >> id && id == "none") return;
+                if (ss >> r >> f >> h >> yaw) {
+                    if (!(ss >> drop)) drop = 0;
+                    auto mt = treeMesh.find(id);
                     const float px = o.x + R.x * r + F.x * f, pz = o.z + R.z * r + F.z * f;
-                    place(mt->second, make_float3(px, std::max(cameraIslandH(px, pz), 0.0f) - 0.4f, pz), h, yaw * PI / 180.0f);
+                    place(mt != treeMesh.end() ? mt->second : proc, make_float3(px, std::max(cameraIslandH(px, pz), 0.0f) - 0.4f - drop, pz), h,
+                          yaw * PI / 180.0f);
                     return;
                 }
             }
