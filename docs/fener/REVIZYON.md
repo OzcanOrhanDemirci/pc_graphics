@@ -258,7 +258,8 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   (0.00107), B t3.0 0.00092 (0.00118). The goal from here (his): the best image in the 30 fps band; W4 spends the room.
 
 - 11-29 **The lines below the beam** (session 9). Özcan, live, after the stripe fix: "hepsinde eskiden olmayan o huzmenin
-  alt kısmında kalın çizgi gibi bir alan oluşmuş." The gallery's hardware still threw sharp planes from the point lamp
+  alt kısmında kalın çizgi gibi bir alan oluşmuş." Then, from the old stills: "Eskiden de varmış." The gallery's
+  hardware threw sharp planes from the point lamp
   into the spill below the beam: the rail (a ring at -17 deg), the deck's edge (-30 deg) and the mullions' ends (beyond the
   2.7 m clearance, below -24 deg); with the posts' stripes gone they read as a thick line under the beam, and in A as a
   dark line falling from the lamp to the left (it is faintly in the pre-revision frames too). `lamp.clear_m` now 4.7 m,
@@ -266,6 +267,45 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   one soft wedge, and the fog right around the lantern takes a soft glow. The tower's walls do not change (they face away
   from the lamp). Steadiness unchanged: A t1.0 0.00059, A t5.0 0.00087, B t3.0 0.00092. Phone 32 (B and A at 1:1, before
   over after).
+
+- 11-29 **W4: the mountains and the moving fog, tried and turned down** (session 9). The far walls stay as on main.
+  The Lofoten DEM (Copernicus GLO-30, x2) replaced the three ribbon walls; as backlit cut-outs they read flat grey, and
+  no material showed: in A the fog's moon glow in front of them is ~0.0185 and T to them ~0.32, so a sky-lit snowfield
+  adds ~0.0005 through it (at x2 every visible face was also steeper than the snow band). A soft key from above (1.5x the
+  moon) on snow above a wandering line, sky occlusion over 1.2 km and an aureole in the sky (in the near fog it only
+  greyed them) gave snowy peaks with gullies (phone 24-28). Özcan: "Dağlar olmamış. Dağlar öncekinde belli belirsiz
+  silüet formunda o nedenle ellemeyelim. Dağ revizesini iptal edelim beğenmedim. Muhtemelen dağlarda altın saat yaşandı.
+  Teknik olarak doğru yaptın ama sahneye hiç uymadı. Sise odaklanalım." Then, on the fog: "Sis teknik olarak doğru olup
+  sahneyi boğmasın. Yani daha çok sis değil, daha iyi sis. Olay miktar değil, aynı miktarın netlik, gerçekçilik, ışık
+  altındaki o tepkisinin derinliğinin kalitesi. Ve o kocaman dünyadaki küçüklük hissi işte." and "az ama öz sis ... Derinlik
+  de sahne kompozisyonunu değiştirmesin ... belki %10 o silüet etkisinden kaynaklı uzaklıktan kaynaklı bir derinlik",
+  with a frame from *Inside* as the reference (not in the repo): dark silhouettes lifting toward the fog's value layer by
+  layer, a light cone fading smoothly into the volume, almost no texture. The branch `fener-w4` (pushed) keeps the
+  mountain work for history; main has none of it.
+  - **Wisps** (a helper built them: a tiling 128^3 noise drifting at 1 m/s, band-limited by the sample spacing, the cap
+    kept off their breathing; steadiness unchanged, +2-5 ms): looked at live at 0.6 and 1.0, Özcan: "iki sis de böyle
+    kaynayan bir su gibi fokurduyormuş gibi kıpraşıyor. Muhtemelen doğru yaptın ... ama istediğim o değildi. Sis böyle
+    hareket etmeyen pus gibi olsun." The fog is a still haze; only the beam moves. Not on main.
+  - **One bounded try on the old fog** (his Inside frame: the cone fades into the volume): the beam's soft ceiling up and
+    its gain down (`volume.beam_cap` 0.15, `volume.beam_scale` 1.2: the far ends ~12 % dimmer, the beam facing the camera
+    a deep round glow instead of a flat wash), alone and with darker near silhouettes (`grade.lift` 0.0008 0.0012 0.002),
+    live against main. Özcan: "farkı gözle seçemiyorum ... Sisi hiç ellemeyelim, eski halinde olsun yani." Not merged.
+  - Turned down on stills before showing: more haze (1e-4 to 1.5e-4 with 3-4 km scale heights) greyed the whole frame;
+    a more forward beam phase (g 0.45) washed the aligned beam out further; the haze as an exp layer (2 km) was within
+    1-2 levels of the slab and is not kept.
+  - **The cabin is gone** (Özcan: "kulübe görünmüyor zaten sahneden komple çıkartabiliriz"): its walls, roof, pane, the
+    window's light on surfaces and its glints on the sea (one visibility mask per sea pixel fewer), `window.*`,
+    `bake.nwin`/`ref.nwin`, the map's mark, and the texts. Its level ground and the path's clearing stay: the island's
+    trees are drawn in sequence, and filling them would move every tree after it.
+
+- 11-29 **Closed** (session 9). W5 (the cabin's warm point) and W6 (the Codex audit) are dropped. Özcan: "Kulübeye gerek
+  yok ... Codex denetimi ise gereksiz hale geldi çünkü sahneyi iyileştiremiyoruz :D Sanatla tekniğin en büyük farkı bu
+  muhtemelen. Doğru ve yanlış yok güzel var. Codex güzel değil dese ne olacak ondan." Against §3: 1-2 met (two fixed
+  shots, a clean baked frame, steadiness A 0.00059-0.00087, B 0.00092, limit 0.0015); 3 met (in the app on his monitor
+  A 54.4 fps, B 53.6, before the last two fixes, which add nothing per frame); 4 the water and the firs revised, the fog,
+  the depth and the far walls kept as they were by his eye (the mountains and the moving fog were tried and turned down),
+  the cabin removed; 5 dropped; 6 he looked live, and his remarks (the stripes, the band below the beam, the cabin) are on
+  main. What the revision leaves: the scene he loved, cleaner, with real water and real firs, and the fog untouched.
 
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine

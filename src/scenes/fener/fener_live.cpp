@@ -48,11 +48,13 @@ public:
             {L("Sanat için fizikten sapmalar", "Departures from physics, for art"),
              L("Gerçek siste huzme ileriye, yanına göre yaklaşık 100 kat güçlü saçılır; kamera huzmenin içine girince bütün sis "
                "düz beyaza döner. Burada bu oran yaklaşık 5'e indirildi ve huzmenin sisteki parlaklığına yumuşak bir tavan kondu. "
-               "Ay diski 0,55° (gerçeği 0,26°). Zayıf, aşağı eğik bir ışık lobu ormanı ve denizi süpürür.",
+               "Ay diski 0,55° (gerçeği 0,26°). Zayıf, aşağı eğik bir ışık lobu ormanı ve denizi süpürür. Fenerin camlığı ve "
+               "balkonu lambayı gölgelemez: gerçek mercek geniştir, noktadan bakınca çerçevesi sise çizgiler çiziyordu.",
                "In real fog the beam scatters about 100 times more forwards than sideways, and with the camera inside the beam "
                "all the fog turns flat white. Here that ratio is brought down to about 5, and the beam's brightness in the fog "
                "has a soft ceiling. The moon's disc is 0.55° (the real one 0.26°). A faint lobe tilted downwards sweeps the "
-               "forest and the sea.")},
+               "forest and the sea. The lantern's frame and gallery cast no shadow from the lamp: a real lens is wide, and "
+               "seen from a point the frame drew lines into the fog.")},
             {L("Pozlama ve renk", "Exposure and colour"),
              L("Her kadrajın pozlaması sabittir; huzme geçerken görüntü kararıp açılmaz. Renk RGB'de hesaplanır (tayfsal değil), "
                "ACES eğrisiyle ekrana indirilir, siyahlara hafif soğuk bir ton eklenir. 8 bitlik ekranda bant oluşmasın diye her "
@@ -61,13 +63,16 @@ public:
                "spectral), brought to the screen with the ACES curve, with a slight cold tint in the blacks. A fixed trace of blue "
                "noise in every pixel keeps an 8-bit screen free of banding.")},
             {L("Adalar, deniz ve orman", "Islands, sea and forest"),
-             L("İki ada, yükseklik fonksiyonlarından üretilen ağlardır. Deniz düz bir yüzeydir; kırk dalganın toplamı yalnız "
-               "yüzeyin eğimini verir ve ayın parıltısı bu dalgalarda kırılır. Orman yedi çeşit köknarın on binlerce kopyasıdır; "
-               "ışın izleme donanımı aynı ağları yeniden kullanarak yüz milyonlarca üçgeni taşır.",
-               "The two islands are meshes generated from height functions. The sea is a flat surface; a sum of forty waves "
-               "gives only its slope, and the moon's glitter breaks up on those waves. The forest is tens of thousands of copies "
-               "of seven kinds of fir; the ray-tracing hardware reuses the same meshes to carry hundreds of millions of "
-               "triangles.")}};
+             L("İki ada, yükseklik fonksiyonlarından üretilen ağlardır. Deniz düz bir yüzeydir; dalgaları Tessendorf'un FFT "
+               "yöntemiyle üç ölçekte hesaplanır, her alt örnekte yalnız eğimleri okunur; ayın yolu ve fenerin izi sakin ve kırışık "
+               "sularda parça parça kırılır. Orman üç gerçek köknar modelinin (PlantCatalog, CC BY 4.0) on binlerce kopyasıdır; "
+               "modeller yalnız biçim ve kenar verir, iğneler sahnenin neredeyse siyahını alır. Işın izleme donanımı aynı ağları "
+               "yeniden kullanarak on altı milyardan fazla üçgeni taşır.",
+               "The two islands are meshes generated from height functions. The sea is a flat surface; its waves come from "
+               "Tessendorf's FFT method at three scales, and only their slopes are read in each sub-sample; the moon's path and "
+               "the lamp's streak break up on calm and ruffled water. The forest is tens of thousands of copies of three real "
+               "fir models (PlantCatalog, CC BY 4.0), used only for their form and edges; the needles take the scene's "
+               "near-black. The ray-tracing hardware reuses the same meshes to carry more than sixteen billion triangles.")}};
         i.tags = {L("Hacimsel ışık", "Volumetric light"), L("Pişmiş ışık", "Baked light"),
                   L("İki sabit kadraj", "Two fixed shots")};
         i.image = "assets/gallery/fener.jpg";

@@ -113,21 +113,25 @@ balance. The renderer did not change between them; the scene did.
 
 A night in the manner of Playdead's *Inside*: fog thick enough to carry a rotating beam, black fir silhouettes, a
 near-monochrome palette. Two fixed views, chosen from three value studies drawn before any 3D:
-"the window" from a forested island and "the height" from a far headland. They are fixed shots: Space or B cuts
+"the window" from a forested island and "the lookout" from a far headland. They are fixed shots: Space or B cuts
 between them.
 
-![Scene 2: the lighthouse's beam in fog over a calm sea, framed by two black firs](docs/images/fener.jpg)
+![Scene 2: the lighthouse's beams in fog over the sea, beside a black fir](docs/images/fener.jpg)
 
-| Inside the forest | From the far headland |
+| The beam turning towards the camera | From the far headland |
 | --- | --- |
-| ![Fir trunks as silhouettes against glowing ground mist](docs/images/fener-forest.jpg) | ![The beam sweeping low over the fog, mountains behind](docs/images/fener-b.jpg) |
+| ![The beam turning towards the camera, the fog lit around the island](docs/images/fener-beam.jpg) | ![The beam sweeping low over the fog, the far walls faint behind](docs/images/fener-b.jpg) |
 
 Two fixed shots, each baked once at load: 16 fixed sub-samples a pixel hold the light that does not move, the lamp's
 visibility for 256 fog samples and a mirror image of the flat sea. Each frame adds only what moves (the turning beams in
-the fog and on the surfaces, the waves): no temporal accumulation, no TAA, no frame-to-frame randomness; 8-11 ms a frame
-at 1440p. Some of it is deliberately not physical (named as such in [docs/fener/DURUM.md](docs/fener/DURUM.md)): the
-beam's forward scattering is cut from about 100 to 5 times the side scattering, because a beam that lights the whole
-fog when the camera is inside it is correct and flat.
+the fog and on the surfaces, the waves): no temporal accumulation, no TAA, no frame-to-frame randomness; about 54 fps
+at 1440p in the app. Revised in November 2026 ([docs/fener/REVIZYON.md](docs/fener/REVIZYON.md)): the sea is
+Tessendorf's FFT waves in three cascades, read per sub-sample as LEAN slope moments, and its mirror image takes the fog's
+light, so the moon's path and the lamp's streak break up on calm and ruffled patches; the firs are real conifer models
+used only for their form and edge, their needles the scene's near-black. Some of it is deliberately not physical (named
+as such in [docs/fener/DURUM.md](docs/fener/DURUM.md)): the beam's forward scattering is cut from about 100 to 5 times
+the side scattering, because a beam that lights the whole fog when the camera is inside it is correct and flat; and
+nothing of the lantern shades the lamp, whose real lens is wide: from a point, its frame drew lines into the fog.
 
 ### 3 · Collapse *(Yıkım)* · October 2026
 

@@ -116,18 +116,22 @@ neredeyse tek renkli bir palet. Herhangi bir 3B'den önce çizilen üç değer e
 sabit bakış: ormanlı bir adadan "Pencere" ve uzak bir burundan "Yücelik". İkisi de sabit kadrajdır: Boşluk ya da B
 ikisi arasında keser.
 
-![Sahne 2: sakin denizin üstünde siste fenerin huzmesi, iki kara köknarın arasından](docs/images/fener.jpg)
+![Sahne 2: denizin üstünde siste fenerin huzmeleri, kara bir köknarın yanından](docs/images/fener.jpg)
 
-| Ormanın içi | Uzak burundan |
+| Huzme kameraya dönerken | Uzak burundan |
 | --- | --- |
-| ![Parlayan yer pusunun önünde silüet köknar gövdeleri](docs/images/fener-forest.jpg) | ![Sisin üstünde alçaktan süpüren huzme, arkada dağlar](docs/images/fener-b.jpg) |
+| ![Kameraya dönen huzme, adanın çevresinde aydınlanan sis](docs/images/fener-beam.jpg) | ![Sisin üstünde alçaktan süpüren huzme, arkada belli belirsiz duvarlar](docs/images/fener-b.jpg) |
 
 İki sabit çekim, her biri açılışta bir kez pişirilir: piksel başına 16 sabit alt örnek durağan ışığı, 256 sis örneğinin
 lambayı görüp görmediğini ve düz denizin ayna görüntüsünü tutar. Her kare yalnız hareket edeni ekler (siste ve
-yüzeylerde dönen huzmeler, dalgalar): zamansal birikim, TAA ve kareden kareye rastgelelik yok; 1440p'de kare başına
-8-11 ms.
+yüzeylerde dönen huzmeler, dalgalar): zamansal birikim, TAA ve kareden kareye rastgelelik yok; uygulamada 1440p'de
+saniyede ~54 kare. Kasım 2026'da gözden geçirildi ([docs/fener/REVIZYON.md](docs/fener/REVIZYON.md)): deniz üç
+kademeli Tessendorf FFT dalgalarıdır, her alt örnekte LEAN eğim momentleriyle okunur; ayna görüntüsü sisin ışığını alır,
+ay yolu ve fenerin izi sakin ve kırışık sularda parça parça kırılır. Köknarlar gerçek ağaç modelleridir, yalnız biçimleri
+ve kenarları için: iğneleri sahnenin neredeyse siyahını alır.
 Bir kısmı bilerek fizik dışıdır (adıyla [docs/fener/DURUM.md](docs/fener/DURUM.md)'de): huzmenin ileri saçılımı yan
-saçılımın ~100 katından 5 katına indirildi; kamera içindeyken bütün sisi yakan huzme doğrudur ama düzdür.
+saçılımın ~100 katından 5 katına indirildi; kamera içindeyken bütün sisi yakan huzme doğrudur ama düzdür. Fenerin
+camlığı ve balkonu lambayı gölgelemez: gerçek mercek geniştir, noktadan bakınca çerçevesi sise çizgiler çiziyordu.
 
 ### 3 · Yıkım · Ekim 2026
 

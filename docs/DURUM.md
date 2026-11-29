@@ -5,6 +5,12 @@
 > `docs/tanecik/` arşiv.
 
 ## Şu an
+- **2026-11-29 · Sahne 2 "Fener" revizyonu kapandı.** Sahnenin sanat yönetimi zirvesi için gözden geçirme (brief ve
+  günlük `docs/fener/REVIZYON.md`, durum `docs/fener/DURUM.md`). Yolculuk, oyuncu ve fareyle bakış kalktı: iki sabit
+  çekim, Space ya da B ile sert kesme, açılışta pişen temiz kare (TAA, birikim, kareden kareye rastgelelik yok). Deniz FFT
+  dalgalarıyla, köknarlar gerçek modellerle yenilendi; fenerin camlığı ve balkonu artık huzmeye çizgi çizmiyor; kulübe
+  kalktı. Sis, uzak duvarlar ve değerler Özcan'ın gözüyle eski hâlinde kaldı (dağlar ve hareketli tül denendi, geri
+  çevrildi). Uygulamada 1440p'de ~54 fps.
 - **2026-11-04 · Sahne 13 "Dağ": uzak çizim mesafesi.** Galeride **13 Dağ**. Kaçkar'ın gerçek doruğunda korkuluklu teras, gün batımı. LOD yok: terastan görülen her hücre üçgen, en uzak çizilen yer 387 km, Elbruz 299 km'de dürbünle seçiliyor. Ölçümler `python tools/dag_olc.py`, durum `docs/dag/DURUM.md`. Özcan canlı baktı, kabul etti, sahne kapandı.
 - **2026-10-28 · Sahne 12 "Ateş" kapandı.** Galeride **12 Ateş**. Bakılan bir ateş: alev, ışık, kıvılcım, kor ve gecenin karanlığı kendi fiziğiyle, gerçek zamanda (gaz ızgarası, yanan ve çöken kütükler katı cisim, DLSS Ray Reconstruction). Kibrit, odun atma, üfleme ve zaman hızlandırma kapanışta çıkarıldı. 1440p canlı 40 FPS; kararlılık koşularında çökme 0. Durum ve ölçümler `docs/ates/DURUM.md`.
 - **2026-10-27 (akşam) · Sahne 11 "Orman" kapandı.** Özcan: *"Tamamdır sorun çözüldü. Sahneyi burada

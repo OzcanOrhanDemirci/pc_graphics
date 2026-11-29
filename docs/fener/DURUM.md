@@ -7,6 +7,19 @@
 
 
 ## Şu an
+- **2026-11-29 · Revizyon kapandı.** Brief, kararlar, denenip bırakılanlar ve nedenleri `docs/fener/REVIZYON.md`'de (§5
+  günlük). Sahne şimdi: iki sabit çekim (A pencere, B yücelik), Space ya da B ile sert kesme; her çekim açılışta pişer (A
+  ~3 sn, B ~2,5 sn), her kare yalnız dönen huzmeyi ve dalgaları ekler; TAA, birikim ve kareden kareye rastgelelik yok.
+  Deniz üç kademeli Tessendorf FFT dalgaları ve LEAN eğim momentleri; ayna görüntüsü sisin ışığını alır, ay yolu ve fenerin
+  izi sakin ve kırışık sularda kırılır (W2). Köknarlar PlantCatalog'un gerçek modelleri, iğneleri sahnenin neredeyse
+  siyahı (W3); A'da sağda yanında durduğumuz tek köknar, solda dal uçları, adanın sol ucu alçak bir sahille biter. Fenerin
+  camlığı ve balkonu lambayı gölgelemez (`lamp.clear_m` 4,7 m): noktasal lambadan dikmeler dönen huzmeyi şeritliyor, ray ve
+  döşeme huzmenin altına çizgi çiziyordu. Kulübe kaldırıldı. Sis, uzak duvarlar ve değerler eski hâlinde: dağlar (Lofoten
+  DEM), hareketli tül ve iki sis adayı denendi, Özcan'ın gözüyle geri çevrildi. Ölçü: uygulamada 2560x1440'ta A 54,4 fps,
+  B 53,6 fps; kıpırtı A 0,00059-0,00087, B 0,00092 (sınır 0,0015); kart belleği ~2,6 GB (pişmiş ışık 1,7, kare
+  tamponları 0,43, ağaç dokuları 0,27, ışın yapıları 0,18). Özcan'ın bakacağı yer: `build\pc_graphics.exe --scene fener`.
+  NE DOĞRULANMADI: fps son iki düzeltmeden önce ölçüldü (ikisi kareye iş eklemez, kulübe bir parıltı hesabını eksiltir);
+  Koy ve Dağ'ın monitör açıkken yüklenişine bakılmadı.
 - **2026-11-29 · Revizyon: sanat yönetiminin zirvesi. W1 bitti: iki sabit çekim, pişmiş temiz görüntü.** Özcan'ın
   Jarvis üzerinden brief'i, plan, bitti tanımı ve kayıt `docs/fener/REVIZYON.md` (W1-W6). Yolculuk, yürüme, oyuncu kipi
   ve fareyle bakış kalktı (aşağıdaki oyuncu kipi ve yolculuk kayıtları artık geçmiş); Space ya da B iki çekim (A
