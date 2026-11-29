@@ -595,7 +595,7 @@ Tek dar hedef: **çizim mesafesi.** Kuzeydoğu Türkiye'de, Kaçkar'ın gerçek 
 batımı. Görüş oradan hesaplanıyor ve bu her şeyi belirliyor. Oyunlar uzağı ayrıntı seviyeleriyle çizer, çünkü oyuncu her
 yere gidebilir. Burada 1 yay saniyelik yükseklik modelinin terastan görülebilen her hücresi bir kez bulunup üçgene
 dönüşür ve bir daha değişmez: hiçbir şey birden belirip yer değiştiremez, dürbünle (30 kata kadar) bakınca da orada aynı
-dağ durur. 146 milyon üçgen, saniyede 60 kare. Korkuluktaki bir açıklıktan yamaca inilebilir.
+dağ durur. 146 milyon üçgen, saniyede 60 kare.
 
 - **Gerçek zemin.** Copernicus GLO-30 yükseklik verisi, açık olmadığı yerde SRTM; uydunun kendi güneşi çıkarılmış
   Sentinel-2 bulutsuz renk; havanın olağan ışık kırılması hesaba katılmış bir küre. Panel dürbünün neye baktığını

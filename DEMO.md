@@ -442,8 +442,7 @@ Plan, measurements and status in `docs/ates/` (Turkish). Settings in `scenes/ate
 
 ## 13 · Mountain — sunset on Kaçkar, the real Earth to the horizon
 You stand on a small railed terrace on Kaçkar's 3,937 m summit, the sun setting over the Black Sea ahead, the Caucasus
-to the right, Ararat behind. Every peak is real, the farthest about 390 km away. In the opening view the railing has a
-gap: walk through it and down onto the mountain.
+to the right, Ararat behind. Every peak is real, the farthest about 390 km away.
 
 | Key | What it does |
 |---|---|
@@ -451,7 +450,6 @@ gap: walk through it and down onto the mountain.
 | **Mouse** | look around (no click) |
 | **W A S D** | walk |
 | **Shift** | hold to run |
-| **Alt** | hold to move ten times faster |
 | **Space** | jump |
 | **C** | hold to crouch |
 | **Tab** | free the cursor for the panel / back |
@@ -470,6 +468,6 @@ the panel names what you look at and how far it is.
   binoculars: waves appear.
 - **2**, then binoculars at bearing 20°: Elbrus, 299 km, its two tops and snow. **3**, bearing 114°: Ararat, 295 km.
 - Turn east with **3**: Kaçkar's own shadow in the air, a triangle out to the horizon.
-- Lean on the railing and look down: rock, boulders, the valley below. Then go through the gap and down the mountain.
+- Lean on the railing and look down: rock, boulders, the valley below.
 
 Plan, measurements and status in `docs/dag/` (Turkish). Settings in `scenes/dag.cfg` (**F5**).

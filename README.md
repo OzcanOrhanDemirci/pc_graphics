@@ -610,7 +610,7 @@ Plan, decisions, measurements and what is not verified in `docs/ates/` (Turkish)
 One narrow goal: **draw distance**. A small railed terrace on the real summit of Kaçkar in north-east Turkey at sunset; the view is
 worked out from there, and that decides everything. Games draw the distance with levels of detail because the player can go anywhere. Here every
 cell of a 1 arc second elevation model the terrace can see is found once and becomes triangles, never to change: nothing can pop or
-switch, and through the binoculars (up to 30x) the same mountain stands there. 146 million triangles, 60 frames a second. A gap in the rail lets you walk down onto the slope.
+switch, and through the binoculars (up to 30x) the same mountain stands there. 146 million triangles, 60 frames a second.
 
 - **Real ground.** Copernicus GLO-30 elevation, SRTM where that is not public; Sentinel-2 cloudless colour with the satellite's own
   sun taken out; a sphere with the air's usual bending built in. The panel names what the binoculars look at.

@@ -426,8 +426,7 @@ Plan, ölçümler ve durum `docs/ates/`'te. Ayarlar `scenes/ates.cfg`'de (**F5**
 
 ## 13 · Dağ — Kaçkar'da gün batımı, ufka kadar gerçek yeryüzü
 Kaçkar'ın 3.937 metrelik doruğunda, korkuluklu küçük bir terastasın. Önünde Karadeniz'e batan güneş, sağında
-Kafkaslar, arkanda Ağrı. Gördüğün her tepe gerçek, en uzağı yaklaşık 390 km ötede. Açılış bakışında korkuluk açıktır:
-oradan yürüyüp dağa inebilirsin.
+Kafkaslar, arkanda Ağrı. Gördüğün her tepe gerçek, en uzağı yaklaşık 390 km ötede.
 
 | Tuş | Ne yapar |
 |---|---|
@@ -435,7 +434,6 @@ oradan yürüyüp dağa inebilirsin.
 | **Fare** | etrafa bak (tıklamadan) |
 | **W A S D** | yürü |
 | **Shift** | basılı tutup koş |
-| **Alt** | basılı tutup on kat hızlı git |
 | **Boşluk** | zıpla |
 | **C** | basılı tutup eğil |
 | **Tab** | imleci panel için bırak / geri al |
@@ -453,6 +451,6 @@ bakılan yerin adını ve uzaklığını yazar.
 - Açılışta güneş karşında: denizde güneş yolu, katman katman sırtlar. Önce dürbünle güneş yoluna bak: dalgalar çıkar.
 - **2**, sonra dürbünle yön 20°: Elbruz, 299 km, iki tepesi ve karı. **3**, yön 114°: Ağrı, 295 km.
 - **3** ile doğuya dön: Kaçkar'ın kendi gölgesi havada, ufka kadar bir üçgen.
-- Korkuluğa dayan, aşağı bak: kaya, iri taşlar, altta vadi. Sonra korkuluğun açıklığından dağa in.
+- Korkuluğa dayan, aşağı bak: kaya, iri taşlar, altta vadi.
 
 Plan, ölçümler ve durum `docs/dag/`'da. Ayarlar `scenes/dag.cfg`'de (**F5** ile).
