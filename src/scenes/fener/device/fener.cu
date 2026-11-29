@@ -500,8 +500,8 @@ extern "C" __global__ void __raygen__bakeSurface() {
             if (through(P, params.moonDir, 1e5f, w0, sm) > th) visMoon |= 1ull << j;
             const float3 vl = params.lampPos - P, vw = wc - P;
             const float rl = length(vl), rw = length(vw);
-            // the streak reflects the whole glazing (2.4 m in radius): stop outside the mullions and the low wall,
-            // which hide only slivers of it (one mullion faces shot A and hid the lamp from all the water between)
+            // the streak reflects the whole glazing (2.4 m in radius): stop outside the gallery (lampClear), whose
+            // mullions and rail hide only slivers of it (one mullion faces shot A and hid the lamp from all the water)
             if (through(P, vl / rl, rl - params.lampClear, w0, (2.4f - w0) / rl) > th) visLamp |= 1ull << j;
             if (through(P, vw / rw, rw - 0.05f, w0, (0.5f - w0) / rw) > th) visWin |= 1ull << j;
         } else {

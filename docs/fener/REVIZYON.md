@@ -257,6 +257,16 @@ width/period; consider the lens aperture (beam ~1.5 m wide at the lantern) and t
   edge-on and goes with them. Steadiness A t1.0 (across the crossing) 0.00059 (worst frame 0.00060), A t5.0 0.00087
   (0.00107), B t3.0 0.00092 (0.00118). The goal from here (his): the best image in the 30 fps band; W4 spends the room.
 
+- 11-29 **The lines below the beam** (session 9). Özcan, live, after the stripe fix: "hepsinde eskiden olmayan o huzmenin
+  alt kısmında kalın çizgi gibi bir alan oluşmuş." The gallery's hardware still threw sharp planes from the point lamp
+  into the spill below the beam: the rail (a ring at -17 deg), the deck's edge (-30 deg) and the mullions' ends (beyond the
+  2.7 m clearance, below -24 deg); with the posts' stripes gone they read as a thick line under the beam, and in A as a
+  dark line falling from the lamp to the left (it is faintly in the pre-revision frames too). `lamp.clear_m` now 4.7 m,
+  past the deck's edge (4.58 m): nothing of the lantern or the gallery shades the lamp's light; under the beam the spill is
+  one soft wedge, and the fog right around the lantern takes a soft glow. The tower's walls do not change (they face away
+  from the lamp). Steadiness unchanged: A t1.0 0.00059, A t5.0 0.00087, B t3.0 0.00092. Phone 32 (B and A at 1:1, before
+  over after).
+
 ## 7 · W1 implementation notes (from reading `fener.cu` on 11-29)
 Today's chain: `__raygen__surface` (1 jittered ray/px; moon + lamp + window direct with shadow rays, `skyLight` one cosine
 ray, the sea: 40-wave sum `waveNormal`, `shadeReflected` traces 1 ray + shadows, Beckmann `glint` for moon/lamp/window)
