@@ -3,9 +3,10 @@
 //   pc_graphics.exe --scene olcek --headless --s -3,0,3 [--t 2] [--w 1280 --h 720] [--out captures/olcek]
 //       frames at those decades (s = log10 of the screen's width in metres), after t seconds of time at each
 //   pc_graphics.exe --scene olcek --headless --decades [...]       every whole decade, the bottom and the top
-//   pc_graphics.exe --scene olcek --headless --s 7.19 --turn 1800  the Earth's whole turn at those decades in that many
-//                                                                  frames (the camera and the Sun held; frame k turned
-//                                                                  2 pi k / n from today's turn): a seamless loop
+//   pc_graphics.exe --scene olcek --headless --s 7.19 --turn 1800[,a,b]  the Earth's whole turn at those decades in
+//                                                                  that many frames (the camera and the Sun held; frame k
+//                                                                  turned 2 pi k / n from today's turn): a seamless loop;
+//                                                                  a, b: only frames a <= k < b
 //   pc_graphics.exe --scene olcek --test olcek-hassasiyet          the anchors' places on the screen, floats against
 //                                                                  double-doubles, every 0.02 decades (pixels)
 //   pc_graphics.exe --scene olcek --test olcek-sure [--step 0.01]  top to bottom and back (--set test.lo=.. test.hi=..
@@ -1164,7 +1165,7 @@ int runOlcekCli(int argc, char** argv) {
     std::string out = "captures/olcek", test;
     double t = 0.0, step = 0.01, frac = 0.5, fov = 75.0;
     bool decades = false, hizFrames = false, outSet = false;
-    int w = 0, h = 0, leg = 0, turn = 0;
+    int w = 0, h = 0, leg = 0, turn = 0, turnFrom = 0, turnTo = 1;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -1178,7 +1179,12 @@ int runOlcekCli(int argc, char** argv) {
         else if (a == "--test") test = next();
         else if (a == "--step") step = std::stod(next());
         else if (a == "--decades") decades = true;
-        else if (a == "--turn") turn = std::stoi(next());
+        else if (a == "--turn") {
+            const std::vector<double> v = doubles(next());
+            turn = v.empty() ? 0 : int(v[0]);
+            turnFrom = v.size() > 2 ? int(v[1]) : 0;
+            turnTo = v.size() > 2 ? int(v[2]) : std::max(turn, 1);
+        }
         else if (a == "--hiz") hizFrames = true;
         else if (a == "--phi") phis = doubles(next());
         else if (a == "--ayak") leg = std::stoi(next());
@@ -1218,7 +1224,7 @@ int runOlcekCli(int argc, char** argv) {
         }
         if (ss.empty()) ss = {0.0};
         std::filesystem::create_directories(std::filesystem::path(app.root) / out);
-        for (double s : ss) for (int k = 0; k < std::max(turn, 1); ++k) {
+        for (double s : ss) for (int k = turnFrom; k < turnTo; ++k) {
             app.sc.init();
             app.sc.s = std::clamp(s, app.sc.sMin, app.sc.sMax);
             for (double tt = 0.0; tt < t; tt += 1.0 / 60.0) app.sc.advance(1.0 / 60.0, app.sc.s);
