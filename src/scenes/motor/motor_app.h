@@ -36,6 +36,9 @@ public:
     };
     std::vector<Load> loads;
     int loadNow = 0;                       // the operating point shown
+    // the section: 0 none, 1 across the axis at cutAt, 2 along the axis (the near half taken away), cutAt its depth (mm)
+    int cut = 0;
+    float cutAt = 17.5f;
     float rpm = 18000.0f;                  // the stress is shown at this speed
     Json fieldInfo, stressInfo, checks;
     void loadPhysics();

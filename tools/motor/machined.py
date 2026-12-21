@@ -19,6 +19,7 @@ import manifold3d as mf
 import numpy as np
 
 import dims as D
+import lamination as LAM
 from cores import comma, coolant_path, core_in_sleeve, num, packs_on_shaft
 from pmesh import (AL_WROUGHT, BLACK_OXIDE, BORED, COATED, CUT_EDGE, DRILLED, FACE_MILLED, GROUND, PLAIN, ROLLED_THREAD,
                    STEEL, TURNED, Part, load, rot_z)
@@ -81,8 +82,9 @@ def solid(V, N, T, F):
 
 
 def emit(part, m, keep=None):
-    """Writes a Manifold's triangles into the part, face by face."""
+    """Writes a Manifold's triangles into the part, face by face; the solid itself is kept for the fits' check."""
     assert m.status() == mf.Error.NoError, m.status()
+    part.__dict__.setdefault("bodies", []).append(m)
     g = m.to_mesh64()
     P, T = np.asarray(g.vert_properties), np.asarray(g.tri_verts).astype(np.int64)
     P = np.c_[P[:, :3].astype(np.float32).astype(float), P[:, 3:6]]      # judged as the file will hold them
@@ -371,9 +373,7 @@ def edge_break(pts, n1, n2, c, face, closed=False):
     t2 /= np.linalg.norm(t2, axis=1, keepdims=True)
     e = 0.6 * c
     a, b = p + c * t1, p + c * t2
-    a2, b2 = p + (c + e) * t1 + e * n1, p + (c + e) * t2 + e * n2       # beyond the surfaces, along the chamfer's plane
     d = p + 2 * c * (n1 + n2)
-    a = a - (b - a) / np.linalg.norm(b - a, axis=1, keepdims=True) * 0
     nf = np.cross(b - a, tan_)
     nf *= -np.sign(np.einsum("ij,ij->i", nf, n1 + n2))[:, None]          # of the cutter, pointing into the material
     nf /= np.linalg.norm(nf, axis=1, keepdims=True)
@@ -599,27 +599,12 @@ def station(what):
     raise KeyError(what)
 
 
-def undercut_f(z_face, r, r1, t1, f, t2, up, fin):
-    """DIN 509 form F undercut at the foot of a shoulder: corners of the outline from the seat (radius r) to the
-    shoulder's face. up=True: the shoulder stands at the +z end of the seat. Walked towards -z the order is reversed by
-    the caller."""
-    s = 1 if up else -1
-    lead = t1 / tan(radians(15))
-    face = r + r1 + t2 / tan(radians(8)) * 0 + 1.1
-    return [(r, z_face - s * f, None, fin), (r - t1, z_face - s * (f - lead), R(r1), fin),
-            (r - t1, z_face + s * t2, R(r1 * 0.98), fin), (face, z_face, None, fin)]
-
-
-def slot_tool(part, width, r_floor, z_open, z_mid, y_up, fins, r_top, corner=0.3):
-    """An end-milled slot along the shaft seen from +y: from z_open (outside the shaft) to a round end centred at z_mid,
-    floor at r_floor. Modelled on +y and turned about z by the caller."""
+def slot_tool(width, r_floor, z_open, z_mid, fins, r_top, corner=0.3):
+    """An end-milled slot along the shaft on its +y side: from z_open (outside the shaft) to a round end centred at
+    z_mid, floor at r_floor. fins: the faces of wall and floor."""
     w = width / 2
     sg = 1 if z_mid > z_open else -1
-    t = np.linspace(-pi / 2, pi / 2, 25)
-    # outline in the (x, along) plane, counter-clockwise, its long axis along +along
-    arc = np.stack([w * np.sin(-t), w * np.cos(t)], 1)[::1]
     L = abs(z_mid - z_open)
-    pts = np.concatenate([[[w, 0.0]], np.stack([w * np.cos(np.linspace(0, pi, 33)), L + w * np.sin(np.linspace(0, pi, 33))], 1), [[-w, 0.0]]])
     shp = Shape.rounded([(w, 0), (w, L + w), (-w, L + w), (-w, 0)], [0.4, w - 1e-4, w - 1e-4, 0.4])
     wall, floor = fins
     lv = [(0.0, r_top, wall), *fillet_levels(0.0, r_floor, corner, wall, 5)]
@@ -631,7 +616,7 @@ def slot_tool(part, width, r_floor, z_open, z_mid, y_up, fins, r_top, corner=0.3
     return m.transform(M)
 
 
-def slot_edge(part, w, r, z_mid, z_from, face, c=0.2):
+def slot_edge(w, r, z_mid, z_from, face, c=0.2):
     """Breaks the rim of a slot (half width w, round end centred at z_mid) where it runs out on the seat of radius r."""
     up = z_mid > z_from
     t = np.linspace(0, pi, 41)
@@ -648,7 +633,7 @@ def slot_edge(part, w, r, z_mid, z_from, face, c=0.2):
     return edge_break(pts, np.stack([x / r, y / r, 0 * x], 1), np.stack([nx, 0 * nx, nz], 1), c, face)
 
 
-TAB_SLOT = dict(stack=dict(width=7.0, depth=3.0, angle=90.0), resolver=dict(width=5.0, depth=2.5, angle=90.0))
+TAB_SLOT = dict(stack=dict(width=7.0, depth=3.0), resolver=dict(width=5.0, depth=2.5))      # both on +y: milled in one setting
 
 
 def shaft():
@@ -660,6 +645,7 @@ def shaft():
     Gl = Finish(STEEL, GROUND, 0.0, 0.8, 8.0)                   # lamination seat
     B = Finish(STEEL, DRILLED, 0.15, 3.2)
     K = Finish(STEEL, TURNED, 0.05, 0.4, 0.8)                   # centres
+    H = Finish(BLACK_OXIDE, TURNED, 0.15, 0.8, 3.2)             # turned before hardening and not touched since: its dark skin
     st = {n: station(n) for n in ("M24", "resolver rotor", "relief", "30 k5", "M45", "lamination seat", "stack shoulder", "35 k5", "seal", "runout", "DIN 5480")}
     z = {k: v[:2] for k, v in st.items()}
     rad = {k: v[2] / 2 for k, v in st.items()}
@@ -679,9 +665,10 @@ def shaft():
     c += [(rs - 1.25, z["seal"][1], C(0.3), T), (rs, z["seal"][1] - 1.25 / tan(radians(20)), R(1.5), Gp)]
     r35 = rad["35 k5"]
     c += [(rs, z["35 k5"][1], None, Tf), (r35, z["35 k5"][1] - 0.6, None, Gs)]
-    c += undercut_f(z["35 k5"][0], r35, 0.8, 0.3, 2.5, 0.2, False, Tf)[0:3]
-    c += [(r35 + 1.9, z["35 k5"][0], None, Gs), (r42, z["35 k5"][0], C(0.5), T), (r42, z["stack shoulder"][1], R(1.5), Tf),
-          (rad["stack shoulder"], z["stack shoulder"][1], C(0.8), T), (rad["stack shoulder"], z["stack shoulder"][0], C(0.6), Tf)]
+    zd = z["35 k5"][0]                                          # DIN 509 F0.8 x 0.3: 15 degrees down, 0.3 deep, 0.2 into the shoulder
+    c += [(r35, zd + 2.5, None, Tf), (r35 - 0.3, zd + 2.5 - 0.3 / tan(radians(15)), R(0.8), Tf), (r35 - 0.3, zd - 0.2, R(0.8), Tf)]
+    c += [(r35 + 1.9, zd, None, Gs), (r42, z["35 k5"][0], C(0.5, Tf), H), (r42, z["stack shoulder"][1], R(1.5, H), H),
+          (rad["stack shoulder"], z["stack shoulder"][1], C(0.8, H), H), (rad["stack shoulder"], z["stack shoulder"][0], C(0.6, Tf), Tf)]
     r48 = rad["lamination seat"]
     zs = z["stack shoulder"][0]
     c += [(r48 + 1.9, zs, None, Tf), (r48 - 0.3, zs + 0.2, R(0.8), Tf), (r48 - 0.3, zs - 2.5 + 0.3 / tan(radians(15)), R(0.8), Tf), (r48, zs - 2.5, None, Gl)]
@@ -689,11 +676,11 @@ def shaft():
     c += [(r48, zn + 1.6, R(0.6), T), (r48 - 0.5, zn, None, Tf)]
     c += [(g45, zn, R(0.6), Tf), (g45, zn - 2.6 + (22.5 - g45) * tan(radians(30)), R(0.6), Tf), (22.5, zn - 2.6, None, T),
           (22.5, z["M45"][0], C(1.25), Tf)]
-    c += [(r36, z["M45"][0], R(1.0), T), (r36, z["30 k5"][1], C(0.5), Gs)]
+    c += [(r36, z["M45"][0], R(1.0, H), H), (r36, z["30 k5"][1], C(0.5, Tf), Gs)]
     r30 = rad["30 k5"]
     zb = z["30 k5"][1]
     c += [(r30 + 1.7, zb, None, Tf), (r30 - 0.3, zb + 0.2, R(0.6), Tf), (r30 - 0.3, zb - 2.5 + 0.3 / tan(radians(15)), R(0.6), Tf), (r30, zb - 2.5, None, Gs),
-          (r30, z["30 k5"][0] + 1.0, None, T), (rad["relief"], z["30 k5"][0], None, T), (rad["relief"], z["relief"][0], C(0.4), Tf)]
+          (r30, z["30 k5"][0] + 1.0, None, T), (rad["relief"], z["30 k5"][0], None, H), (rad["relief"], z["relief"][0], C(0.4, Tf), Tf)]
     r26 = rad["resolver rotor"]
     zr = z["resolver rotor"][1]
     c += [(r26 + 0.7, zr, None, Tf), (r26 - 0.2, zr + 0.1, R(0.6), Tf), (r26 - 0.2, zr - 2.0 + 0.2 / tan(radians(15)), R(0.6), Tf), (r26, zr - 2.0, None, Gs)]
@@ -703,7 +690,7 @@ def shaft():
     c += [(6.25, zl, None, K), (4.25, zl + 2.0 / tan(radians(60)), None, K), (2.0, zl + 2.0 / tan(radians(60)) + 2.25 / tan(radians(30)), None, B),
           (2.0, zl + 8.6, None, B), (0.0, zl + 8.6 + 2.0 / tan(radians(59)), None, None)]
     # the bore from the drive end: drill point, bore, 60 degree centre, protecting countersink
-    z0 = D.SHAFT_BORE and 10.0
+    z0 = 10.0
     c += [(0.0, z0 - rb / tan(radians(59)), None, B), (rb, z0, None, Finish(STEEL, DRILLED, 0.20, 3.2)),
           (rb, ze - 1.2 / tan(radians(60)) - 2.0 / tan(radians(30)), None, K), (rb + 2.0, ze - 1.2 / tan(radians(60)), None, K),
           (rb + 3.2, ze, None, Tf)]
@@ -725,15 +712,15 @@ def shaft():
         s = TAB_SLOT[name]
         wall = p.face(STEEL, FACE_MILLED, origin=(0, 0, zo), axis=(1, 0, 0), xdir=(0, 0, 1), params=(s["width"] / 2, 0.06, s["width"], 3.2))
         floor = p.face(STEEL, FACE_MILLED, origin=(0, thr - s["depth"], zo), axis=(0, 1, 0), xdir=(0, 0, 1), params=(s["width"] / 2, 0.08, s["width"], 3.2))
-        slots.append(slot_tool(p, s["width"], thr - s["depth"], zo, zm, None, (wall, floor), thr + 6.0))
-        slots.append(slot_edge(p, s["width"] / 2, r48 if name == "stack" else r26, zm,
+        slots.append(slot_tool(s["width"], thr - s["depth"], zo, zm, (wall, floor), thr + 6.0))
+        slots.append(slot_edge(s["width"] / 2, r48 if name == "stack" else r26, zm,
                                zn + 1.4 if name == "stack" else zq + 0.4, Tf.on(p, 1, 1)))
     body = mf.Manifold.batch_boolean([body, *slots], mf.OpType.Subtract)
     emit(p, body)
     return p, body
 
 
-def shaft_checks(p):
+def shaft_checks():
     q = spline_numbers()
     T = 330.0
     f = 2 * T * 1000 / (q["d"] * q["z"] * (q["da"] - 27.5) / 2 * 26.0 * 0.75)
@@ -775,7 +762,7 @@ def channel_cutter(part, m, faces):
     dp, rc, e = D.CHANNEL_DEPTH, SLEEVE["floor_r"], SLEEVE["edge"]
     over = 0.8
     lv = [(e + over, -over), (0.0, e), (0.0, dp - rc)] + [(-rc * (1 - cos(t)), dp - rc * (1 - sin(t))) for t in np.linspace(0, pi / 2, 7)[1:]]
-    down = lambda t: (cos(t), sin(t))
+    down = lambda t: (cos(t), sin(t))                          # the normal's share across the channel and into the depth
     ph = [None, None, 0.0, *np.linspace(0, pi / 2, 7)[1:]]
     cb, sb = cos(beta), sin(beta)
 
@@ -933,8 +920,6 @@ def end_plate(side):
              en="Balancing disc, " + ("DE" if de else "NDE"))
     t = D.END_PLATE_T
     zi = D.STACK_L / 2                                          # its inner face, on the stack
-    sg = 1.0 if de else -1.0
-    O = dict(origin=(0, 0, 0))
     T = Finish(AL_WROUGHT, TURNED, 0.12, 0.8, 1.6)
     Tf = Finish(AL_WROUGHT, TURNED, 0.10, 0.4, 1.6)
     Bo = Finish(AL_WROUGHT, BORED, 0.08, 0.4, 0.8)
@@ -1039,7 +1024,7 @@ def slotted_nut(which):
 def nut_turn(which):
     """The nut is tightened until one of its slots stands over a tooth of the washer: that tooth's angle."""
     n = NUTS[which]
-    return 90.0 + 180.0 / n["teeth"] * (2 * round(n["teeth"] / 8) + 0) + 0.0
+    return 90.0 + 360.0 / n["teeth"] * round(n["teeth"] / 8)
 
 
 def bent_strip(path, t, w0, w1, f_flat, f_cut):
@@ -1118,7 +1103,9 @@ def tab_washer(which):
 STD, CALC, OURS = "standard", "computed", "assumption"
 M_SHAFT = dict(tr="42CrMo4 +QT, ıslah çeliği", en="42CrMo4 +QT, quenched and tempered")
 M_ALU = dict(tr="EN AW-6082 T6", en="EN AW-6082 T6")
-ROTOR_KG = 17.0               # shaft 3.0, packs 11.2, magnets 1.6, discs 0.5, nuts and inner rings 0.7
+PACKS_KG = LAM.rotor_sheet().area * D.STACK_L * D.STACK_FACTOR * 7.60e-6
+MAGNETS_KG = sum(m["polygon"].area for m in LAM.magnets()) * D.STACK_L * 7.55e-6
+ROTOR_KG = 2.98 + PACKS_KG + MAGNETS_KG + 0.48 + 0.35      # shaft, packs, magnets, discs, nuts with washers and inner rings
 
 
 def critical_speed(k_bearing=1.0e8):
@@ -1133,7 +1120,7 @@ def critical_speed(k_bearing=1.0e8):
         d = next(s[2] for s in D.SHAFT if s[0] <= zm <= s[1]) / 1000
         b = D.SHAFT_BORE / 1000 if zm > 10 else 0.0
         A, I = pi / 4 * (d * d - b * b), pi / 64 * (d ** 4 - b ** 4)
-        mu = 7850 * A + ((11.21 + 1.61 + 0.48) / 0.156 if abs(zm) < 78 else 0.0)
+        mu = 7850 * A + ((PACKS_KG + MAGNETS_KG + 0.48) / 0.156 if abs(zm) < 78 else 0.0)
         e = 2.1e11 * I / l ** 3
         k = e * np.array([[12, 6 * l, -12, 6 * l], [6 * l, 4 * l * l, -6 * l, 2 * l * l], [-12, -6 * l, 12, -6 * l], [6 * l, 2 * l * l, -6 * l, 4 * l * l]])
         m = mu * l / 420 * np.array([[156, 22 * l, 54, -13 * l], [22 * l, 4 * l * l, 13 * l, -3 * l * l], [54, 13 * l, 156, -22 * l], [-13 * l, -3 * l * l, -22 * l, 4 * l * l]])
@@ -1155,20 +1142,20 @@ def nut_load(T, d=45.0, P=1.5, mu=0.12, dk=50.3):
 
 def save_shaft(p):
     i = p.check()
-    q, ch, cs = spline_numbers(), shaft_checks(p), critical_speed()
+    q, ch, cs = spline_numbers(), shaft_checks(), critical_speed()
     return p.save(
         group="rotor", density=RHO_STEEL, mass_g=round(i["volume_mm3"] * RHO_STEEL / 1000, 1), material=M_SHAFT,
         process=dict(tr="Merkezler arasında tornalanır; kama dişleri soğuk haddelenir; rulman yerleri, sac paketi yeri ve keçe yüzeyi taşlanır; emniyet sacı kanalları frezelenir",
                      en="Turned between centres; the spline is cold rolled; bearing seats, lamination seat and seal surface are ground; the slots for the tab washers are milled"),
-        fit=dict(tr="Rulman yerleri 35 k5 ve 30 k5, sac paketi yeri 48 v6 (ISO 286-2); kama dişi DIN 5480 W30×1,25×30×22×8f",
-                 en="Bearing seats 35 k5 and 30 k5, lamination seat 48 v6 (ISO 286-2); spline DIN 5480 W30×1.25×30×22×8f"),
+        fit=dict(tr="Rulman yerleri 35 k5 ve 30 k5, sac paketi yeri 48 u6 (ISO 286-2); kama dişi DIN 5480 W30×1,25×30×22×8f",
+                 en="Bearing seats 35 k5 and 30 k5, lamination seat 48 u6 (ISO 286-2); spline DIN 5480 W30×1.25×30×22×8f"),
         note=dict(tr="Rotorun momentini kama dişleriyle dişli kutusuna verir. Taşlanan her yerin dibinde küçük bir oyuk (DIN 509) vardır: taş omza kadar gider ve rulmanın yuvarlak köşesi omza tam oturur.",
                   en="Takes the rotor's torque to the gearbox through its spline. At the foot of every ground seat there is a small undercut (DIN 509): the wheel can run up to the shoulder, and the bearing's rounded corner sits flat against it."),
         data=[num("İlk eğilme kritik hızı", "First bending critical speed", f"{round(cs[0], -3):.0f} rpm", CALC, "kiriş modeli, yatak rijitliği 100 N/µm (varsayım)", "beam model, bearing stiffness 100 N/µm (assumed)"),
               num("En ince kesitte kayma gerilmesi, 330 Nm", "Shear stress in the thinnest section, 330 Nm", f"{ch['neck_MPa']:.0f} MPa", CALC, "Ø26,6 dış, Ø14 delik", "26.6 outside, 14 bore"),
               num("Kama dişinde yüzey basıncı, 330 Nm", "Pressure on the spline's flanks, 330 Nm", f"{ch['flank_MPa']:.0f} MPa", CALC, "26 mm boy, dişlerin %75'i taşıyor", "26 mm long, 75 % of the teeth carrying"),
               num("Rulman yerleri", "Bearing seats", "35 k5 (+0.002/+0.013), 30 k5 (+0.002/+0.011 mm)", STD, "ISO 286-2"),
-              num("Sac paketi yeri", "Lamination seat", "48 v6 (+0.081/+0.097 mm)", STD, "ISO 286-2"),
+              num("Sac paketi yeri", "Lamination seat", "48 u6 (+0.070/+0.086 mm)", STD, "ISO 286-2"),
               num("Kama dişi baş çapı", "Spline tip diameter", f"{q['da']:.2f} mm", STD, "DIN 5480-1 (30 mm anma çapıdır)", "DIN 5480-1 (30 is the reference diameter)"),
               num("Taşlama oyukları", "Undercuts", "F0.8×0.3, F0.6×0.3", STD, "DIN 509"),
               num("Diş altı oyukları", "Thread undercuts", "Ø21.7, Ø42.7", STD, "DIN 76-1, adım 1,5", "DIN 76-1, pitch 1.5"),
@@ -1185,15 +1172,15 @@ def save_sleeve(p, info):
                  en=f"The stator core is shrunk into it (220 H7/u6, {f['lo']:.3f}–{f['hi']:.3f} mm); the sleeve itself slides into the housing (240 H8/f7) and seals on two o-rings"),
         note=dict(tr="Su, gövdenin alt solundan girer, statorun çevresinde altı turdan fazla dolanır ve sağ alttan çıkar. Tek bir yol olduğu için suyun atlayabileceği durgun bir köşe yoktur.",
                   en="The coolant enters at the lower left, goes round the stator more than six times and leaves at the lower right. There is only one path, so it cannot leave a corner standing still."),
-        data=[num("Kanal kesiti", "Channel section", f"{D.CHANNEL_W:g} × {D.CHANNEL_DEPTH:g} mm", OURS),
-              num("Helis adımı", "Pitch of the helix", f"{info['pitch']:.2f} mm", CALC, "iki bağlantının yerinden", "from where the two ports are"),
-              num("Kanalın boyu", "Length of the channel", f"{w['L']:.2f} m", CALC, f"{info['turn'] / 360:.2f} tur".replace(".", ","), f"{info['turn'] / 360:.2f} turns"),
+        data=[num("Basınç kaybı", "Pressure loss", f"{w['dp_bar']:.2f} bar", CALC, "Haaland sürtünmesi, bobin eki ve iki dönüş", "Haaland friction, coil surcharge and two turns"),
+              num("Isı geçiş katsayısı", "Heat transfer coefficient", f"{round(w['alpha'], -2):.0f} W/m²K", CALC, "Dittus-Boelter, helis ekiyle", "Dittus-Boelter with the coil's factor"),
               num("Debi", "Flow", f"{w['flow']:.0f} l/min", OURS),
               num("Suyun hızı", "Speed of the coolant", f"{w['v']:.1f} m/s", CALC, "debi / kesit", "flow / section"),
-              num("Reynolds sayısı", "Reynolds number", f"{round(w['Re'], -2):.0f}", CALC, "50/50 su-glikol, 65 °C", "50/50 water-glycol, 65 °C"),
-              num("Basınç kaybı", "Pressure loss", f"{w['dp_bar']:.2f} bar", CALC, "Haaland sürtünmesi, bobin eki ve iki dönüş", "Haaland friction, coil surcharge and two turns"),
-              num("Isı geçiş katsayısı", "Heat transfer coefficient", f"{round(w['alpha'], -2):.0f} W/m²K", CALC, "Dittus-Boelter, helis ekiyle", "Dittus-Boelter with the coil's factor"),
               num("O-ringlerin ezilmesi", "Squeeze of the o-rings", "14–22 %", CALC, "3,0 ± 0,09 mm kordon, Ø235,1 kanal, Ø240 H8", "3.0 ± 0.09 mm cord, 235.1 groove, 240 H8"),
+              num("Kanal kesiti", "Channel section", f"{D.CHANNEL_W:g} × {D.CHANNEL_DEPTH:g} mm", OURS),
+              num("Kanalın boyu", "Length of the channel", f"{w['L']:.2f} m", CALC, f"{info['turn'] / 360:.2f} tur".replace(".", ","), f"{info['turn'] / 360:.2f} turns"),
+              num("Helis adımı", "Pitch of the helix", f"{info['pitch']:.2f} mm", CALC, "iki bağlantının yerinden", "from where the two ports are"),
+              num("Reynolds sayısı", "Reynolds number", f"{round(w['Re'], -2):.0f}", CALC, "50/50 su-glikol, 65 °C", "50/50 water-glycol, 65 °C"),
               num("Çektirme dişleri", "Pulling threads", "3 × M6", OURS)],
         channel=dict(angle0=info["angle0"], z0=info["z0"], turn=info["turn"], dz=info["dz"], pitch=info["pitch"], rib=info["rib"], width=D.CHANNEL_W, depth=D.CHANNEL_DEPTH))
 
@@ -1207,12 +1194,12 @@ def save_plate(p, info, side):
     return p.save(
         group="rotor", density=RHO_ALU, mass_g=round(i["volume_mm3"] * RHO_ALU / 1000, 1), material=M_ALU,
         process=dict(tr="Tornalanır, sekiz cebi frezelenir; rotor tamamlandıktan sonra balans makinesinde kenarından delinir", en="Turned, its eight pockets milled; drilled at the rim on the balancing machine once the rotor is complete"),
-        fit=dict(tr=("Somunun altında sac paketini milin omzuna karşı sıkar" if not de else "Milin Ø56 omzuna dayanır, sac paketini somuna karşı sıkar") + "; mile 200 °C'ye ısıtılıp geçirilir, Ø48 H7/v6 (varsayım)",
-                 en=("Under the nut, clamps the packs against the shaft's shoulder" if not de else "Bears on the shaft's 56 mm shoulder and clamps the packs against the nut") + "; shrunk on at 200 °C, 48 H7/v6 (assumption)"),
+        fit=dict(tr=("Somunun altında sac paketini milin omzuna karşı sıkar" if not de else "Milin Ø56 omzuna dayanır, sac paketini somuna karşı sıkar") + "; mile 200 °C'ye ısıtılıp geçirilir, Ø48 H7/u6 (varsayım)",
+                 en=("Under the nut, clamps the packs against the shaft's shoulder" if not de else "Bears on the shaft's 56 mm shoulder and clamps the packs against the nut") + "; shrunk on at 200 °C, 48 H7/u6 (assumption)"),
         note=dict(tr="Mıknatısları yuvalarında eksenel tutar ve balans için malzeme verir. Alüminyumdur, çünkü çelik olsaydı mıknatısların akısı uçlardan kısa devre olurdu.",
                   en="Keeps the magnets in their pockets along the axis and gives the balancing machine metal to take. It is aluminium because steel would short the magnets' flux at the ends."),
         data=[num("Alınan balanssızlık", "Unbalance taken out", f"{info['unbalance']:.0f} g·mm", CALC, f"{len(PLATE[side])} deliğin hacmi × yarıçap", f"volume of the {len(PLATE[side])} drillings × radius"),
-              num("Bu düzlemde kalabilecek balanssızlık", "Unbalance allowed to remain in this plane", f"{per:.0f} g·mm", STD, "ISO 21940-11, G2,5; 17 kg rotor, 18 000 dev/dk", "ISO 21940-11, G2.5; 17 kg rotor, 18 000 rpm"),
+              num("Bu düzlemde kalabilecek balanssızlık", "Unbalance allowed to remain in this plane", f"{per:.0f} g·mm", CALC, f"ISO 21940-11, G2,5; {ROTOR_KG:.0f} kg rotor, 18 000 dev/dk", f"ISO 21940-11, G2.5; {ROTOR_KG:.0f} kg rotor, 18 000 rpm"),
               num("Merkezkaç gerilmesi, 18 000 dev/dk", "Centrifugal stress at 18 000 rpm", f"{s1:.0f} MPa", CALC, "delikli disk formülü, cepler hariç; 6082-T6 akma sınırı 250 MPa (EN 755-2)", "disc with a bore, pockets left out; 6082-T6 yields at 250 MPa (EN 755-2)"),
               num("Sıkma kuvveti", "Clamping force", f"{F / 1000:.0f} kN", CALC, "180 Nm somun momenti, sürtünme 0,12 (varsayım)", "180 Nm on the nut, friction 0.12 (assumed)")])
 

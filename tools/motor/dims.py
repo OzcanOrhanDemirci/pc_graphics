@@ -77,7 +77,7 @@ SHAFT = [
     (-108.0, -92.0, 30.0, "bearing seat 30 k5 (6206)"),
     (-92.0, -88.0, 36.0, "bearing shoulder"),
     (-88.0, -78.0, 45.0, "M45x1.5 thread, stack nut"),
-    (-78.0, 78.0, 48.0, "lamination seat 48 s6"),
+    (-78.0, 78.0, 48.0, "lamination seat 48 u6 (s6 would let go at speed)"),
     (78.0, 86.0, 56.0, "stack shoulder"),
     (86.0, 91.0, 42.0, "bearing shoulder"),
     (91.0, 108.0, 35.0, "bearing seat 35 k5 (6207)"),
@@ -110,7 +110,7 @@ ORING_CORD = 3.0
 HOUSING_ID = 240.0            # H8 where the o-rings seal
 HOUSING_WALL = 5.5
 HOUSING_OD = HOUSING_ID + 2 * HOUSING_WALL            # 251, ribs to 259
-HOUSING_RIB_OD = 259.0
+HOUSING_RIB_OD = 273.0        # the deepest ribs, at the bolt bosses; shallower in the middle
 HOUSING_Z = (-114.0, 114.0)   # its two machined end faces
 FLANGE_OD = 278.0             # room for the M8 heads' seats
 SHIELD_BOLTS = 10             # M8 on each end shield

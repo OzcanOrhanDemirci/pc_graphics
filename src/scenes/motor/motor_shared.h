@@ -142,6 +142,11 @@ struct MotorParams {
     float lineStep;           // flux between two lines (mWb/m)
     float* value;             // one number a pixel: the quantity shown there (< 0: none)
 
+    // a section: of the motor's parts only what lies behind the plane is there, their cut faces closed
+    int cut;
+    float3 cutN;              // out of the kept side, in the world
+    float cutD;
+
     // the outline of the car it drives, drawn on the floor (its rear axle under the motor), and what is near the eye
     const MSeg* segs;
     int nSegs;

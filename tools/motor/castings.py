@@ -16,6 +16,7 @@ assets/motor/gen/interfaces.json for the hands that make what bolts on: `python 
     python tools/motor/castings.py housing --draft one part, coarser, for a look
 """
 import json
+import os
 import sys
 from math import cos, pi, radians, sin, sqrt
 
@@ -75,6 +76,7 @@ DRAIN = dict(x=0.0, z=-93.0, y=-134.5)         # M10x1 plug
 EARTH = dict(y=38.8, z=-70.0, x=136.0)         # M8, on +x
 LVPORT = dict(y=38.8, z=-93.0, x=-133.0, d=14.0, screw_dy=14.0)   # the winding's temperature sensors, on -x
 R_LOCK_FACE = 132.0
+X_CLAMP = R_RIB + 0.5                          # the two pads the first clamping bears on stand proud of the ribs
 
 # the DE shield's front
 GEAR = dict(z=D.SHIELD_DE_Z[1], pilot_d=200.0, pilot_depth=4.0, land_d=239.0, pcd=222.0, screws=6, a0=0.0,
@@ -220,7 +222,7 @@ import math
 import numpy as np
 
 import castkit as K
-from castkit import box2, cut, meet, seg2, swept, union
+from castkit import box2, cut, meet, seg2, smoothstep, swept, union
 
 ALLOW = 1.25                                   # what the cast leaves for the cutter
 TD = math.tan(math.radians(1.5))               # draft of what the slides form
@@ -228,6 +230,7 @@ TDI = math.tan(math.radians(1.0))              # draft of the terminal box's cor
 R_EDGE = 127.8                                 # the flanges between their bosses
 Z_FL = 102.5                                   # the back of the housing's flanges
 Z_RING = 33.0                                  # the two ring ribs
+Z_LOW = 62.0                                   # the low rings beside them
 
 
 def _slides(points):
@@ -251,48 +254,69 @@ LOBES, LOBE_N = _slides([(R_PCD * cos(radians(a)), R_PCD * sin(radians(a))) for 
 
 
 def _rib_plan():
-    """The ribs as each slide's drawing shows them: straight lines in its own (u, z) plane, seen along its pull. From
-    every tapped boss two ribs run to the ring rib, half a pitch to either side; from there an axial rib leads across to
-    the other ring: the bolts' loads go round the jacket as in a truss."""
+    """The ribs as each slide's drawing shows them: straight lines in its own (u, z) plane, seen along its pull. Two
+    heights. The deep ones carry: from every tapped boss two ribs run to the ring ribs, half a pitch to either side, and
+    an axial rib leads on to the other ring, so the bolts' loads go round the jacket as in a truss. A rib with height
+    cannot run slantwise over the line where two slides part (one slide would have to leave its flank by going through
+    it); there, beside 45 degrees, the bosses are joined by straight axial ribs, and only the rings cross. The low ones
+    divide the panels, so that the jacket does not sing, and tie the bosses that take loads into the truss."""
     pitch = 360.0 / D.SHIELD_BOLTS
-    segs = [[], [], [], []]
-
-    def slide_of(a):
-        a = (a + 45) % 360
-        return int(a // 90)
+    deep, low = [[], [], [], []], [[], [], [], []]
 
     def u_of(a, s):
         x, y = R_OUT * cos(radians(a)), R_OUT * sin(radians(a))
         return y if s in (0, 2) else x
 
-    def line(a0, z0, a1, z1, half):
-        """From (angle, z) to (angle, z), broken where it crosses from one slide to the next."""
-        cuts = [0.0, 1.0]
-        for b in range(-45, 800, 90):
-            if a1 != a0:
-                t = (b - a0) / (a1 - a0)
-                if 0 < t < 1:
-                    cuts.append(t)
-        cuts.sort()
-        for t0, t1 in zip(cuts, cuts[1:]):
-            m = a0 + (a1 - a0) * (t0 + t1) / 2
-            s = slide_of(m)
-            p = [a0 + (a1 - a0) * t for t in (t0, t1)]
-            segs[s].append((u_of(p[0], s), z0 + (z1 - z0) * t0, u_of(p[1], s), z0 + (z1 - z0) * t1, half))
+    def slide_of(a):
+        return int(((a + 45) % 360) // 90)
+
+    def line(to, a0, z0, a1, z1, half):
+        s = slide_of((a0 + a1) / 2)
+        # a line that ends on the joint of two slides runs on past it: each slide draws only its own side
+        u0, u1 = (u_of(a, s) * (1.2 if abs((a - 45) % 90) < 1e-6 else 1.0) for a in (a0, a1))
+        to[s].append((u0, z0, u1, z1, half))
+        return s
     for a in BOLT_ANGLES:
-        a += 360
         for e in (-1, 1):
             for h in (-0.5, 0.5):
-                line(a, e * 96.0, a + h * pitch, e * Z_RING, 1.45)
-        line(a + pitch / 2, -Z_RING, a + pitch / 2, Z_RING, 1.5)
-    n = np.array([len(o) for o in segs])
-    out = np.zeros((4, n.max(), 5))
-    for i, o in enumerate(segs):
-        out[i, :len(o)] = o
-    return out, n
+                if slide_of(a) == slide_of(a + h * pitch):
+                    line(deep, a, e * 95.0, a + h * pitch, e * Z_RING, 1.55)
+                else:
+                    line(deep, a, 0.0, a, e * 95.0, 1.55)
+        line(deep, a + pitch / 2, -Z_RING, a + pitch / 2, Z_RING, 1.55)
+        if slide_of(a) == slide_of(a + pitch / 2) and slide_of(a) == slide_of(a - pitch / 2):
+            line(low, a, -Z_RING, a, Z_RING, 1.2)
+    # the low ring either side of the middle one, from rib to rib; it steps aside to tie in the bosses of the locking
+    # screws and of the earth
+    for a in BOLT_ANGLES:
+        for e in (-1, 1):
+            z = e * Z_LOW
+            if e > 0 and any(a < q % 360 < a + pitch for q in D.STATOR_LOCK["angles"]):
+                z = D.STATOR_LOCK["z"]
+            if e < 0 and a < 18.0 < a + pitch:
+                z = EARTH["z"]
+            lean = pitch / 2 * (95.0 - abs(z)) / (95.0 - Z_RING)
+            split = [b for b in (45, 135, 225, 315) if a < b < a + pitch]
+            a0, a1 = a + lean, a + pitch - lean
+            if split:
+                a0 = a if slide_of(a) != slide_of(a + pitch / 2) else a0
+                a1 = a + pitch if slide_of(a + pitch) != slide_of(a + pitch / 2) else a1
+                line(low, a0, z, split[0], z, 1.2)
+                line(low, split[0], z, a1, z, 1.2)
+            else:
+                line(low, a0, z, a1, z, 1.2)
+    out = []
+    for segs in (deep, low):
+        n = np.array([len(o) for o in segs])
+        m = np.zeros((4, n.max(), 5))
+        for i, o in enumerate(segs):
+            m[i, :len(o)] = o
+        out += [m, n]
+    return out
 
 
-RIBS, RIB_N = _rib_plan()
+RIBS, RIB_N, RIBS_LOW, RIB_LOW_N = _rib_plan()
+R_LOW = R_OUT + 0.5 * (R_RIB - R_OUT)          # the low ribs' tops
 LID = np.array(LID_BOLTS)
 BZM, BHZ = (BZ0 + BZ1) / 2, (BZ1 - BZ0) / 2
 CZM, CHZ = (IN_Z0 + IN_Z1) / 2, (IN_Z1 - IN_Z0) / 2
@@ -353,12 +377,19 @@ def f_housing(x, y, z):
     d = r - R_OUT
     l = flange2(u, v, s, r)
     if r > 108.0:
-        # ribs
-        g = abs(az - Z_RING) - 1.5
+        # low ribs: the middle ring, and what the plan adds
+        g = az - 1.2
+        for i in range(RIB_LOW_N[s]):
+            g = union(g, seg2(u, z, RIBS_LOW[s, i, 0], RIBS_LOW[s, i, 1], RIBS_LOW[s, i, 2], RIBS_LOW[s, i, 3]) - RIBS_LOW[s, i, 4], 2.0)
+        g = meet(g - (R_LOW - r) * TD, r - R_LOW, 0.9)
+        d = union(d, g, 2.2)
+        # the deep ones, deepest at the bosses where the bolts pull
+        top = R_RIB - (R_RIB - R_OUT) * 0.32 * smoothstep(92.0, Z_RING, az)
+        g = abs(az - Z_RING) - 1.6
         for i in range(RIB_N[s]):
             g = union(g, seg2(u, z, RIBS[s, i, 0], RIBS[s, i, 1], RIBS[s, i, 2], RIBS[s, i, 3]) - RIBS[s, i, 4], 3.0)
-        g = meet(g - (R_RIB - r) * TD, r - R_RIB, 1.0)
-        d = union(d, g, 2.5)
+        g = meet(g - (top - r) * TD, r - top, 1.1)
+        d = union(d, g, 2.8)
         # the tapped bosses run out into the ribs; the flanges
         d = union(d, meet(l, (r - 47.0 - az) * 0.70710678, 3.0), 3.0)
         d = union(d, meet(union(r - R_EDGE, l, 4.0), Z_FL + (r - R_OUT) * TD - az, 1.2), 2.5)
@@ -374,7 +405,7 @@ def f_housing(x, y, z):
         q = math.hypot(u - LOCK_U[0 if s == 0 else 1], z - LOCK_Z) - 10.8 - (R_LOCK_FACE - v) * TD
         q = max(q, v * C18 + abs(u) * S18 - R_LOCK_FACE - ALLOW)
         d = union(d, q, 3.5)
-        q = max(box2(u, z, 14.0, 9.0, 3.5) - (131.0 - v) * TD, v - 131.0 - ALLOW)
+        q = max(box2(u, z, 14.0, 9.0, 3.5) - (X_CLAMP - v) * TD, v - X_CLAMP - ALLOW)
         d = union(d, q, 3.0)
     if y > 60.0:
         d = boss(d, x, y, z, VENT["x"], VENT["z"], 10.8, VENT["y"], 3.5)
@@ -417,7 +448,7 @@ def f_housing(x, y, z):
         q = max(math.hypot(ax - FEET_X, az - FEET_Z) - 14.0 - dep * TD, w - 150.0 - ALLOW, 60.0 - w)
         web = meet(max(abs(ax - FEET_X) - 2.7 - dep * TD, az - FEET_Z), max((w - 113.0 - 0.0115 * z * z) * 0.8, w - 143.0), 1.8)
         q = union(q, max(web, 60.0 - w), 4.0)
-        pl = max((w - 125.5 - (ax - 14.0) * 0.46) / 1.101, (ax - 90.0) * 0.9774 + (w - 146.0) * 0.2130)
+        pl = max((w - 125.5 - (ax - 14.0) * 0.46) / 1.101, (ax - 86.0) * 0.9630 + (w - 143.0) * 0.2696)
         pl = max(pl, w - 143.0)
         gu = meet(abs(az - FEET_Z) - 2.4 + pl * TD, pl, 1.8)
         q = union(q, max(gu, 40.0 - w), 4.0)
@@ -590,6 +621,109 @@ def f_terminal_cover(x, y, z):
     return max(d, Y_LID - ALLOW - y)
 
 
+# ------------------------------------------------------------------------------------------------ what is cast in
+X_, Y_, Z_ = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+RIGHT = ((0, 0, -1), Y_, X_)                   # reading, up and out for someone who looks at the +x side
+LEFT = ((0, 0, 1), Y_, (-1, 0, 0))             # and at the -x side
+FRONT = (X_, Y_, Z_)                           # the DE; the NDE parts are modelled mirrored, so:
+BACK = ((-1, 0, 0), Y_, Z_)
+
+
+def _box_grid(m, O, fr, cols, rows, a, b, letters):
+    """The foundry's table: shift, die, week; a letter is struck off or a dot added as the series goes on."""
+    seg = [[0, j * b, cols * a, j * b] for j in range(rows + 1)] + [[i * a, 0, i * a, rows * b] for i in range(cols + 1)]
+    seg = np.array(seg, float) - np.tile([cols * a / 2, rows * b / 2], 2)
+    m.lines(seg, (O, *fr), 0.3, 0.22)
+    for k, ch in enumerate(letters):
+        if ch != " ":
+            i, j = k % cols, rows - 1 - k // cols
+            p = np.asarray(O, float) + ((i + 0.5 - cols / 2) * a) * np.asarray(fr[0]) + ((j + 0.22 - rows / 2) * b) * np.asarray(fr[1])
+            m.text(ch, p, *fr, 0.56 * b, H=0.28, w=0.42)
+
+
+def marks_housing(m):
+    r = lambda u: sqrt(R_OUT ** 2 - u * u)
+    for u, t, size in ((63.6, "PCG-14", 4.4), (56.6, "000 101", 4.4), (47.8, ">AlSi10Mg<", 3.1)):
+        m.text(t, (r(u), u, 16.8), *RIGHT, size, H=0.45)
+    m.date((r(57.5), 57.5, -16.8), *RIGHT, r=8.2)
+    _box_grid(m, (-r(57.5), 57.5, 16.8), LEFT, 3, 3, 7.0, 7.0, "ABC12 X E")
+    m.text("İZMİR", (-r(62.0), 62.0, -16.8), *LEFT, 4.6, H=0.45)
+    m.text("D 2/2", (-r(52.0), 52.0, -16.8), *LEFT, 3.6, H=0.4)
+    # the coolant's way; either port lies to the reader's left: IN points away from it, into the jacket, OUT towards it
+    for e, fr, t, way in ((-1, LEFT, "IN", -1), (1, RIGHT, "OUT", 1)):
+        z = e * 15.0
+        u = -57.0
+        m.text(t, (e * r(u), u - 6.0, z), *fr, 4.6, H=0.45)
+        head, s = (6.5, 1.0) if way < 0 else (-6.5, -1.0)
+        m.lines([[-6.5, 0, 6.5, 0], [head, 0, head - s * 3.0, 1.9], [head, 0, head - s * 3.0, -1.9]],
+                ((e * r(u + 5.0), u + 5.0, z), *fr), 0.8, 0.45)
+    # protective earth, beside its boss
+    m.lines([[0, 3.0, 0, 0.2], [-2.6, 0.2, 2.6, 0.2], [-1.7, -1.2, 1.7, -1.2], [-0.8, -2.6, 0.8, -2.6]],
+            ((r(38.8), 38.8, -92.5), *RIGHT), 0.55, 0.4)
+    m.ring(((r(38.8), 38.8, -92.5), *RIGHT), 4.6, 0.5, 0.4)
+    for k, a in enumerate((45, 135, 225, 315)):
+        m.seam(a, -113.6, 113.6, 118.0, 142.0, seed=k + 3)
+
+
+def marks_shield_de(m):
+    m.arc_text("PCG-14", 82.0, 90.0, 5.2, z=SO)
+    m.arc_text("000 102", 72.5, 90.0, 5.2, z=SO)
+    m.arc_text(">AlSi10Mg<", 80.0, 126.0, 4.2, z=SO)
+    c, s = cos(radians(54)), sin(radians(54))
+    m.date((74 * c, 74 * s, SO), *FRONT, r=9.0)
+    c, s = cos(radians(162)), sin(radians(162))
+    _box_grid(m, (77 * c, 77 * s, SO), FRONT, 3, 2, 7.0, 7.0, "AB C 1")
+    m.arc_text("İZMİR", 80.0, 234.0, 4.6, z=SO, top=False)
+    m.arc_text("D 1/2", 80.0, 306.0, 4.2, z=SO, top=False)
+    inner = (X_, (0, -1, 0), (0, 0, -1))
+    for k in range(10):                        # the ejectors pushed here
+        a = radians(36 * k)
+        m.pin(((86 * cos(a), 86 * sin(a), SI), *inner), 8.0, 0.2)
+
+
+def marks_shield_nde(m):
+    m.arc_text("PCG-14", 98.0, 90.0, 5.2, z=SO, mirror=-1.0)
+    m.arc_text("000 103", 98.0, 54.0, 5.2, z=SO, mirror=-1.0)
+    m.arc_text(">AlSi10Mg<", 98.5, 126.0, 4.2, z=SO, mirror=-1.0)
+    for a, w in ((18, "date"), (162, "grid")):
+        c, s = cos(radians(a)), sin(radians(a))
+        if w == "date":
+            m.date((102.3 * c, 102.3 * s, SO), *BACK, r=7.2)
+        else:
+            _box_grid(m, (102.0 * c, 102.0 * s, SO), BACK, 3, 2, 6.0, 6.0, "AB C 1")
+    m.arc_text("İZMİR", 101.0, 234.0, 4.4, z=SO, top=False, mirror=-1.0)
+    m.arc_text("D 1/2", 101.0, 306.0, 4.2, z=SO, top=False, mirror=-1.0)
+    inner = (X_, (0, -1, 0), (0, 0, -1))
+    for k in range(10):
+        a = radians(36 * k)
+        m.pin(((90 * cos(a), 90 * sin(a), SI), *inner), 8.0, 0.2)
+
+
+def marks_resolver_cover(m):
+    m.text("PCG-14 000 104", (0, 27.0, 139.0), *BACK, 3.9, H=0.4)
+    m.text(">AlSi10Mg<", (0, 18.0, 139.0), *BACK, 3.4, H=0.35)
+    m.date((0, 2.5, 139.0), *BACK, r=7.2)
+    for sx in (-1, 1):
+        m.pin(((sx * 36.0, 4.0, 139.0), *BACK), 7.0, 0.15)
+
+
+def marks_terminal_cover(m):
+    top = (X_, (0, 0, -1), Y_)
+    y, zc = 179.0, CZM - 0.5
+    # the warning: a triangle and the bolt of high voltage
+    R = 12.4
+    tri = [(R * cos(radians(a)), R * sin(radians(a))) for a in (90, 210, 330)]
+    O = (0, y, zc - 9.5)
+    m.lines([[*tri[k], *tri[(k + 1) % 3]] for k in range(3)], (O, *top), 1.7, 0.6)
+    bolt = [(1.3, 7.2), (-2.6, 0.9), (-0.35, 1.5), (-1.7, -2.3), (-3.0, -1.7), (-1.0, -5.4), (1.0, -1.9), (0.0, -2.3), (2.4, 3.1), (0.1, 2.4), (2.9, 7.2)]
+    m.shape([(0.82 * a, 0.82 * b - 0.4) for a, b in bolt], (O, *top), 0.6)
+    m.text("DİKKAT YÜKSEK GERİLİM", (0, y, zc + 8.6), *top, 3.1, H=0.45, w=0.62)
+    m.text("HIGH VOLTAGE 800 V", (0, y, zc + 15.4), *top, 3.1, H=0.45, w=0.62)
+    m.text("PCG-14 000 105", (0, y, zc + 21.2), *top, 2.3, H=0.35, w=0.42)
+    for t, x in zip("UVW", D.TERMINAL_X):
+        m.text(t, (x, Y_LID + LID_T - 1.3, -103.0), *top, 5.0, H=0.5)
+
+
 # ------------------------------------------------------------------------------------------------ the machining
 RHO = 2.68                                     # g/cm3, die-cast AlSi10Mg
 SKIN = (P.AL_CAST, P.BLASTED)
@@ -601,6 +735,10 @@ def _start(name, f, lo, hi, h, tol, ndev, mirror=False):
     book = K.Book()
     cast = book.add(*SKIN, params=(0.22, 5.0), kind="cast")
     body = K.solid(V, N, T, np.full(len(T), cast), False)
+    m = K.Marks(f, book, *SKIN, (0.22, 5.0))
+    globals()["marks_" + name](m)
+    body = m.onto(body)
+    K.log(name, f"{m.n} marks cast in: {body.num_tri()} triangles")
     return body, book, K.Cutters(book, P.AL_CAST, mirror), cast
 
 
@@ -616,8 +754,12 @@ def _finish(name, body, book, cutters, f, cast, meta, width=0.25, rule=None, ste
         s = bits[0]
     part = P.Part(name, *meta.pop("names"))
     K.to_part(part, s, book, f, [cast], cutters.mirror)
-    info = part.save(mass_g=round(part.volume() * RHO / 1000.0, 1), density=RHO, group="housing",
+    # written beside gen/ first and moved over in one step: whoever reads gen/ never meets half a file
+    tmp = P.GEN / "_neu"
+    info = part.save(tmp, mass_g=round(part.volume() * RHO / 1000.0, 1), density=RHO, group="housing",
                      material=dict(tr="EN AC-AlSi10Mg(Fe), basınçlı döküm", en="EN AC-AlSi10Mg(Fe), high-pressure die casting"), **meta)
+    for ext in ("pmsh", "json"):
+        os.replace(tmp / f"{name}.{ext}", P.GEN / f"{name}.{ext}")
     K.log(name, f"{info['triangles']} triangles, {len(part.faces)} faces, {info['volume_mm3'] * RHO / 1e6:.3f} kg, "
           f"inverted {info['inverted']}, lo {info['lo']}, hi {info['hi']}")
     return info
@@ -706,7 +848,7 @@ def housing(h=0.3, tol=0.007, ndev=2.0):
         c.tapped(o, n, dict(M10, drill=17.0, depth=15.0))
     # pads of the first clamping
     for e in (-1, 1):
-        c.plane(K.rounded_rect(17, 12, 3), (e * 131.0, 0, 0), (e, 0, 0), 4.0, y, 16.0, 0.5, 22.0, 3.2, xdir=y)
+        c.plane(K.rounded_rect(17, 12, 3), (e * X_CLAMP, 0, 0), (e, 0, 0), 4.0, y, 16.0, 0.5, 22.0, 3.2, xdir=y)
     return _finish("housing", body, book, c, f, cast, dict(
         names=("Gövde", "Housing"),
         process=dict(tr="Basınçlı döküm (dört maça sürgüsü), kumlama, tek bağlamada işleme", en="High-pressure die cast (four slides), shot blasted, machined"),

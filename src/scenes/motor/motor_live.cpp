@@ -23,6 +23,7 @@ using app::L;
 
 const float kFov = 34.0f, kZoomFov = 13.0f;
 const float3 kFirstEye = make_float3(2650.0f, 2150.0f, 2950.0f), kFirstAt = make_float3(-150.0f, 700.0f, -900.0f);
+const float kOpen = 4.42f;            // the rear end open, the rotor still turning in its place
 const float kHead = 38.0f;            // nothing comes nearer to the eye than this (mm)
 
 class MotorLive : public app::Scene {
@@ -62,6 +63,7 @@ public:
                     {"←|→", L("Önceki, sonraki adım", "Previous, next step")},
                     {L("Boşluk", "Space"), L("Motoru çalıştır, durdur", "Run the motor, stop it")},
                     {"1|2|3", L("Metal, manyetik alan, gerilme", "Metal, magnetic field, stress")},
+                    {"X", L("Kesit: eksene dik, eksen boyunca, yok", "Section: across, along, none")},
                     {"R", L("Başa dön", "Back to the start")}}},
                   {L("Bakış", "Looking"),
                    {{L("Fare", "Mouse"), L("Etrafa bak", "Look around")},
@@ -122,15 +124,29 @@ public:
         }
     }
 
+    void setCut(int k) {
+        a_.cut = k;
+        a_.cutAt = k == 1 ? 17.5f : 0.0f;
+    }
     bool hasField() const { return !a_.loads.empty(); }
     bool hasStress() const { return a_.R.params.stressTex != 0; }
     void setView(int k) {
         if ((k == 1 && !hasField()) || (k == 2 && !hasStress())) return;
         a_.R.params.view = k;
+        // a closed motor shows nothing of either: the wheel goes where it can be seen, the eye with it, if it is still led
+        if (k == 1 && u_ < 4.2f && want_ < 4.2f) {
+            want_ = 0.0f;                    // together and running, cut open across the axis
+            a_.cut = 1;
+            a_.cutAt = 17.5f;
+        }
+        if (k != 1 && a_.cut) a_.cut = 0;
+        if (k == 2 && u_ < 6.9f && want_ < 6.9f) want_ = 7.0f;
     }
 
     void home() {
         want_ = 0.0f;
+        a_.cut = 0;
+        a_.R.params.view = 0;
         led_ = true;
         gliding_ = false;
         lookX_ = lookY_ = 0.0f;
@@ -155,6 +171,8 @@ public:
             }
             if (e.id == "run") running_ = !running_;
             if (e.id == "view" && e.item >= 0) setView(e.item);
+            if (e.id == "cut" && e.item >= 0) setCut(e.item);
+            if (e.id == "cutat") a_.cutAt = a_.cut == 1 ? -112.0f + 224.0f * e.value : -120.0f + 240.0f * e.value;
             if (e.id == "amps" && e.item >= 0) a_.loadNow = std::min(e.item, int(a_.loads.size()) - 1);
             if (e.id == "rpm") a_.rpm = std::round(e.value * 21600.0f / 200.0f) * 200.0f;
         }
@@ -163,6 +181,7 @@ public:
             host.captureMouse(look_);
         }
         if (in.pressed(GLFW_KEY_R)) home();
+        if (in.pressed(GLFW_KEY_X)) setCut((a_.cut + 1) % 3);
         for (int k = 0; k < 3; ++k)
             if (in.pressed(GLFW_KEY_1 + k)) setView(k);
         if (in.pressed(GLFW_KEY_UP)) a_.exposureEv += 0.25f;
@@ -182,7 +201,7 @@ public:
         if (std::fabs(want_ - u_) < 1e-4f) u_ = want_;
 
         // the rotor: in slow motion, only while it sits in its bearings
-        const float can = 1.0f - std::clamp((u_ - 2.6f) / 0.6f, 0.0f, 1.0f);
+        const float can = 1.0f - std::clamp((u_ - 4.42f) / 0.06f, 0.0f, 1.0f);
         const float goal = running_ ? 0.85f * can : 0.0f;             // radians a second
         spin_ += (goal - spin_) * (1.0f - std::exp(-dt * 1.6f));
         angle_ += spin_ * dt;
@@ -241,6 +260,15 @@ public:
             // led: the sequence's stations, the mouse looking about from there; the look returns when the wheel turns
             float3 e, at;
             a_.seq.view(u_, e, at);
+            // the led eye goes up to what is shown: the open end with the rotor in it, or the rotor's own face
+            const float shown = a_.cut == 1 && u_ < 0.3f ? 1.0f : a_.R.params.view == 2 ? 1.0f - std::clamp(std::fabs(u_ - 7.0f) / 0.2f, 0.0f, 1.0f) : 0.0f;
+            showing_ += (shown - showing_) * (1.0f - std::exp(-dt * 2.0f));
+            if (showing_ > 0.001f) {
+                const bool field = u_ < 5.5f;
+                const float3 e2 = field ? make_float3(420.0f, 1205.0f, 150.0f) : make_float3(515.0f, 1262.0f, 690.0f), a2 = field ? make_float3(17.0f, 1150.0f, 0.0f) : make_float3(250.0f, 1175.0f, 325.0f);
+                e += (e2 - e) * showing_;
+                at += (a2 - at) * showing_;
+            }
             float k = 1.0f - std::exp(-dt * 4.0f);
             if (intro_ < 1.0f) {
                 // first the whole car, the motor small on its axle; then down to it. The wheel cuts it short
@@ -547,13 +575,29 @@ public:
                 s.controls.push_back(q);
             }
         }
+        app::Control k3;
+        k3.kind = app::Control::Kind::Choice;
+        k3.id = "cut";
+        k3.title = L("Kesit", "Section");
+        k3.items = {L("Yok", "None"), L("Eksene dik", "Across"), L("Eksen boyunca", "Along")};
+        k3.active = a_.cut;
+        s.controls.push_back(k3);
+        if (a_.cut) {
+            app::Control q;
+            q.kind = app::Control::Kind::Slider;
+            q.id = "cutat";
+            q.title = L("Yeri", "Place");
+            q.value = a_.cut == 1 ? (a_.cutAt + 112.0f) / 224.0f : (a_.cutAt + 120.0f) / 240.0f;
+            q.text = num(a_.cutAt, 0) + " mm";
+            s.controls.push_back(q);
+        }
         app::Control b;
         b.kind = app::Control::Kind::Button;
         b.id = "run";
         b.text = running_ ? L("Motoru durdur", "Stop the motor") : L("Motoru çalıştır", "Run the motor");
         b.keys = L("Boşluk", "Space");
         b.strong = !running_;
-        b.enabled = u_ < 3.0f;
+        b.enabled = u_ < 4.45f;
         s.controls.push_back(b);
     }
 
@@ -594,7 +638,7 @@ private:
     GLuint tex_ = 0;
     cudaGraphicsResource_t res_ = nullptr;
     bool texReady_ = false, started_ = false, look_ = true;
-    float intro_ = 0.0f;
+    float intro_ = 0.0f, showing_ = 0.0f;
     float want_ = 0.0f, u_ = 0.0f, sinceWheel_ = 0.0f;   // the wheel's place, the parts' place behind it
     bool running_ = true;                                // it turns from the first moment
     float spin_ = 0.0f, angle_ = 0.0f;

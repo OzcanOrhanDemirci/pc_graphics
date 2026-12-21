@@ -81,13 +81,15 @@ DEV float3 safeNormalize(float3 v, float3 other) {
 // ------------------------------------------------------------------------------------------------ rays
 struct Hit {
     bool hit;
+    float capT;               // > 0: the ray entered through the section there; what it then meets from inside is cut open
     float t;
     unsigned int inst, prim;
     float2 b;
 };
-DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask) {
-    optixTraverse(params.handle, o, d, tmin, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
+DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask, unsigned int cull = OPTIX_RAY_FLAG_NONE) {
+    optixTraverse(params.handle, o, d, tmin, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT | cull, 0, 1, 0);
     Hit h;
+    h.capT = 0.0f;
     h.hit = optixHitObjectIsHit();
     h.t = tmax;
     if (!h.hit) return h;
@@ -97,11 +99,47 @@ DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask) {
     h.b = optixHitObjectGetTriangleBarycentrics();
     return h;
 }
+// how much of a ray lies on the section's kept side: [a, b]; entered: it comes in through the plane at a
+DEV bool keptSpan(float3 o, float3 d, float& a, float& b, bool& entered) {
+    const float dn = dot(d, params.cutN), s = params.cutD - dot(o, params.cutN);
+    entered = false;
+    if (fabsf(dn) < 1e-9f) return s >= 0.0f;
+    const float t = s / dn;
+    if (dn > 0.0f) b = fminf(b, t);
+    else if (t > a) {
+        a = t;
+        entered = true;
+    }
+    return a < b;
+}
+// what a ray meets: the motor's parts (behind the section, when there is one) and the hall's own things
+DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
+    if (!params.cut) return trace(o, d, tmin, tmax, 0xFFu);
+    Hit h = trace(o, d, tmin, tmax, 2u);
+    float a = tmin, b = h.hit ? h.t : tmax;
+    bool entered;
+    if (!keptSpan(o, d, a, b, entered)) return h;
+    if (!entered) {
+        const Hit k = trace(o, d, a, b, 1u);
+        return k.hit ? k : h;
+    }
+    // inside a part where the ray comes in? Then the next face seen from behind comes before the next seen from the
+    // front. Parts pressed together share a face, met in either order: a fit's breadth is given
+    const Hit front = trace(o, d, a, b, 1u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
+    Hit back = trace(o, d, a, b, 1u, OPTIX_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES);
+    if (back.hit && (!front.hit || back.t <= front.t + 0.03f)) {
+        back.capT = a;
+        return back;
+    }
+    return front.hit ? front : h;
+}
 // a path's next ray, the threads then sorted by what it met: gone to the studio, or on another part
-DEV Hit traceSorted(float3 o, float3 d, int bounce) {
+DEV Hit traceSorted(float3 o, float3 d) {
+    if (params.cut) return see(o, d, 0.0f, 1e5f);
     optixTraverse(params.handle, o, d, 0.0f, 1e5f, 0.0f, OptixVisibilityMask(0xFFu), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
     if (params.sorting) optixReorder(optixHitObjectIsHit() ? 1u : 0u, 1);
     Hit h;
+    h.capT = 0.0f;
     h.hit = optixHitObjectIsHit();
     h.t = 1e5f;
     if (!h.hit) return h;
@@ -111,9 +149,16 @@ DEV Hit traceSorted(float3 o, float3 d, int bounce) {
     h.b = optixHitObjectGetTriangleBarycentrics();
     return h;
 }
-DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
-    optixTraverse(params.handle, o, d, 0.0f, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0, 1, 0);
+DEV bool blockedIn(float3 o, float3 d, float tmin, float tmax, unsigned int mask) {
+    optixTraverse(params.handle, o, d, tmin, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0, 1, 0);
     return optixHitObjectIsHit();
+}
+DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
+    if (!params.cut || mask != 0xFFu) return blockedIn(o, d, 0.0f, tmax, mask);
+    if (blockedIn(o, d, 0.0f, tmax, 2u)) return true;
+    float a = 0.0f, b = tmax;
+    bool entered;
+    return keptSpan(o, d, a, b, entered) && blockedIn(o, d, a, b, 1u);
 }
 DEV float3 lift(float3 p, float3 ng) {
     const float a = fmaxf(fabsf(p.x), fmaxf(fabsf(p.y), fabsf(p.z)));
@@ -373,22 +418,46 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
     }
     case P_FACE_MILLED: {
         const float R = fmaxf(f.p[0], 2.0f), feed = fmaxf(f.p[1], 0.05f), step = f.p[2] > 0.1f ? f.p[2] : 1.6f * R, ra = fmaxf(f.p[3], 0.1f) * 1e-3f;
-        const float lane = floorf(S / step + 0.5f), v = clampf((S - lane * step) / R, -0.985f, 0.985f), root = sqrtf(1.0f - v * v);
-        // the leading edge's arcs, and the fainter ones its trailing edge cuts back across them
-        const float s1 = T - R * root + 0.37f * lane * feed, s2 = T + R * root + 0.61f * lane * feed;
-        const float3 d1 = safeNormalize(along * 1.0f + across * (v / root), along), d2 = safeNormalize(along * 1.0f - across * (v / root), along);
         const float r = feed * feed / (32.0f * ra);
+        // the leading edge's arcs, and the fainter ones its trailing edge cuts back across them: the phase of each, and
+        // the way across it on the plane
+        float s1, s2, run;
+        float3 d1, d2;
+        unsigned int lane = 0u;
+        const float Rp = f.p[4];
+        if (Rp > 0.0f) {
+            // the cutter's centre ran round a circle (a ring's end face milled in one turn)
+            const float3 y = cross(f.axis, f.xdir);
+            const float px = dot(rel, f.xdir), py = dot(rel, y), rr = fmaxf(sqrtf(px * px + py * py), 1.0f), th = atan2f(py, px);
+            const float ca = clampf((rr * rr + Rp * Rp - R * R) / (2.0f * rr * Rp), -0.999f, 0.999f), al = acosf(ca);
+            s1 = (th - al) * Rp;
+            s2 = (th + al) * Rp;
+            // each arc is a circle about its centre: across it is the way from that centre
+            const float3 c1 = f.xdir * (Rp * cosf(th - al)) + y * (Rp * sinf(th - al)), c2 = f.xdir * (Rp * cosf(th + al)) + y * (Rp * sinf(th + al));
+            const float3 in = f.xdir * px + y * py;
+            d1 = safeNormalize(in - c1, along);
+            d2 = safeNormalize(in - c2, across);
+            run = rr * th;
+        } else {
+            const float ln = floorf(S / step + 0.5f), v = clampf((S - ln * step) / R, -0.985f, 0.985f), root = sqrtf(1.0f - v * v);
+            lane = unsigned(int(ln));
+            s1 = T - R * root + 0.37f * ln * feed;
+            s2 = T + R * root + 0.61f * ln * feed;
+            d1 = safeNormalize(along * 1.0f + across * (v / root), along);
+            d2 = safeNormalize(along * 1.0f - across * (v / root), along);
+            run = R * v;
+        }
         Marks a = {0, 0, 0, 0}, b = {0, 0, 0, 0};
         const float k1 = fabsf(dot(slant, d1)), k2 = fabsf(dot(slant, d2));
-        cusps(a, s1, feed, r, w * sqrtf(1.0f + k1 * k1 * (stretch * stretch - 1.0f)), sd + unsigned(int(lane)) * 31u, 1.3f);
-        cusps(b, s2, feed, 2.2f * r, w * sqrtf(1.0f + k2 * k2 * (stretch * stretch - 1.0f)), sd + unsigned(int(lane)) * 37u + 5u, 1.3f);
+        cusps(a, s1, feed, r, w * sqrtf(1.0f + k1 * k1 * (stretch * stretch - 1.0f)), sd + lane * 31u, 1.3f);
+        cusps(b, s2, feed, 2.2f * r, w * sqrtf(1.0f + k2 * k2 * (stretch * stretch - 1.0f)), sd + lane * 37u + 5u, 1.3f);
         g = d1 * a.ms + d2 * b.ms;
         // the lay follows the arc
         along = safeNormalize(cross(nq, d1), along);
         across = d1;
         m.vs += a.vs + b.vs;
         m.vt += 0.15f * b.vs;
-        scratches(m, s1, R * v, 0.022f, 40.0f, ws, wt, sd + 23u);
+        scratches(m, s1, run, 0.022f, 40.0f, ws, wt, sd + 23u);
         break;
     }
     case P_GROUND: {
@@ -480,6 +549,15 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
             const float4 v = noised(q * (1.0f / 11.0f), sd + 5u), v2 = noised(make_float3(q.x * 0.045f, q.y * 0.045f, q.z * 0.012f), sd + 7u);
             s.f0 = s.f0 * (1.0f + 0.07f * v.w + 0.09f * v2.w);
             iso *= 1.0f + 0.35f * v.w;
+        }
+        if (f.p[2] > 0.5f && f.material == M_COPPER) {
+            // oxide grown by the weld's heat, thinner with the distance: interference colours, violet, blue-green, gold
+            const float4 v = noised(q * (1.0f / 0.9f), sd + 21u);
+            const float x = uv.x + 0.35f * v.w;
+            const float3 c0 = make_float3(0.42f, 0.30f, 0.46f), c1 = make_float3(0.40f, 0.56f, 0.55f), c2 = make_float3(0.92f, 0.74f, 0.40f);
+            const float3 one = make_float3(1, 1, 1);
+            const float3 c = x < 1.0f ? c0 : x < 1.9f ? lerp3(c0, c1, x - 1.0f > 0.9f ? 1.0f : (x - 1.0f) / 0.9f) : x < 2.9f ? lerp3(c1, c2, x - 1.9f) : lerp3(c2, one, saturate((x - 2.9f) / 1.3f));
+            s.f0 = s.f0 * lerp3(one, c, 0.75f);
         }
         break;
     }
@@ -601,7 +679,7 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float w, float& value) {
     s.albedo = s.albedo * 0.2f;
 }
 
-DEV void surface(const Hit& h, float3 d, float w, bool detail, Surf& s, float3& qo, float3& qoLast, float& value) {
+DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s, float3& qo, float3& qoLast, float& value) {
     const MInst& I = params.insts[h.inst];
     const MPart& P = params.parts[I.part];
     const uint3 v = P.idx[h.prim];
@@ -634,6 +712,33 @@ DEV void surface(const Hit& h, float3 d, float w, bool detail, Surf& s, float3& 
     float3 ng = safeNormalize(cross(p1 - p0, p2 - p0), n0);
     float3 n = safeNormalize(n0 * b0 + n1 * b1 + n2 * b2, ng);
     const float3 dq = xfVectorT(I.now, d);
+    if (h.capT > 0.0f) {
+        // met from inside after coming in through the section: here the part is cut open. The face is the plane's own,
+        // ground as a sample is; a sheet shows its varnished face, a wire its bare copper
+        const float3 pw = o + d * h.capT, back = make_float3(pw.x - I.now[3], pw.y - I.now[7], pw.z - I.now[11]);
+        qo = xfVectorT(I.now, back);
+        qoLast = qo;
+        const float3 nc = xfVectorT(I.now, params.cutN);
+        MFace f = P.faces[P.face[h.prim]];
+        if (f.material == M_COPPER_WIRE) f.material = M_COPPER;
+        const bool sheet = f.material == M_ESTEEL, metal = f.material <= M_STEEL_BEARING || f.material == M_COPPER || f.material == M_TIN || f.material == M_ZINC_FLAKE || f.material == M_STAINLESS;
+        f.process = sheet ? (fabsf(nc.z) > 0.9f ? P_SHEET_FACE : P_SHEET_STACK) : metal ? P_GROUND : P_PLAIN;
+        f.origin = make_float3(0, 0, sheet ? -70.0f : 0.0f);
+        f.axis = sheet && f.process == P_SHEET_STACK ? make_float3(0, 0, 1) : nc;
+        f.xdir = fabsf(nc.z) > 0.9f ? make_float3(0.8f, 0.6f, 0) : make_float3(0, 0, 1);
+        if (f.process == P_SHEET_STACK) f.p[0] = 0.28f;
+        else f.p[0] = 1.0f, f.p[1] = 0.25f, f.p[2] = 9.0f;
+        f.seed = 77u;
+        fromMaterial(s, params.materials[f.material]);
+        machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
+        analysis(s, I, qo, w, value);
+        s.p = pw;
+        s.ng = params.cutN;
+        s.n = xfVector(I.now, s.n);
+        s.t = xfVector(I.now, s.t);
+        s.b = xfVector(I.now, s.b);
+        return;
+    }
     if (dot(ng, dq) > 0.0f) {
         ng = -ng;
         n = -n;
@@ -855,7 +960,7 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         const float3 f = evalLobes(s, lb, dir, pb);
         if (!(pb > 0.0f) || maxc(f) <= 0.0f) break;
         thr *= f * (1.0f / pb);
-        const Hit h = traceSorted(o, dir, b);
+        const Hit h = traceSorted(o, dir);
         float tl = h.t;
         int face;
         const float tr = roomHit(o, dir, face);
@@ -883,7 +988,7 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         float3 qo, ql;
         const float w = h.t * spread;
         float val;
-        surface(h, dir, w, false, s, qo, ql, val);
+        surface(h, o, dir, w, false, s, qo, ql, val);
         L += thr * s.glow;
         d = dir;
         if (b == params.bounces - 1) {
@@ -919,10 +1024,11 @@ extern "C" __global__ void __raygen__render() {
     const float cx = float(px) + 0.5f + params.jitter.x, cy = float(py) + 0.5f + params.jitter.y;
     const float x = cx / float(params.width) * 2.0f - 1.0f, y = 1.0f - cy / float(params.height) * 2.0f;
     const float3 d = normalize(params.W + params.U * x + params.V * y);
-    const Hit h = trace(params.eye, d, 1.0f, 1e5f, 0xFFu);
+    const Hit h = see(params.eye, d, 1.0f, 1e5f);
     int face;
     const float tr = roomHit(params.eye, d, face);
     float t = fminf(h.t, tr);
+    if (h.hit && h.capT > 0.0f && h.t <= tr) t = h.capT;   // the cut face is what stands there
     float3 le = make_float3(0, 0, 0);
     const int seen = lightHit(params.eye, d, t, le);
 
@@ -936,7 +1042,7 @@ extern "C" __global__ void __raygen__render() {
         float3 qo, ql;
         const float w = t * params.pixelAngle * params.footScale;
         if (h.hit && h.t <= tr) {
-            surface(h, d, w, true, s, qo, ql, value);
+            surface(h, params.eye, d, w, true, s, qo, ql, value);
             now = s.p;
             was = xfPoint(params.insts[h.inst].last, ql);
             pick = h.inst;
@@ -1029,7 +1135,7 @@ extern "C" __global__ void __raygen__lines() {
 extern "C" __global__ void __raygen__probe() {
     const int i = int(optixGetLaunchIndex().x);
     const float z = 1.0f - (2.0f * i + 1.0f) / MT_PROBE, r = sqrtf(fmaxf(0.0f, 1.0f - z * z)), phi = 2.399963f * i;
-    const Hit h = trace(params.eye, make_float3(r * cosf(phi), z, r * sinf(phi)), 0.0f, 5000.0f, 0xFFu);
+    const Hit h = see(params.eye, make_float3(r * cosf(phi), z, r * sinf(phi)), 0.0f, 5000.0f);
     params.probe[i] = h.hit ? h.t : 5000.0f;
 }
 

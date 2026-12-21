@@ -118,7 +118,6 @@ bool MotorApp::loadParts(std::string& err) {
             i.tag = int(c);
             i.stage = p.world;
             i.now = i.last = p.world ? p.places[c] : mulMat(toWorld_, p.places[c]);
-            insts.push_back(i);
             // where its field was computed: the stator's frame, or the rotor's without the pack's own turn
             const Mat34& at = p.places[c];
             const float3 mid = (p.lo + p.hi) * 0.5f;
@@ -138,6 +137,7 @@ bool MotorApp::loadParts(std::string& err) {
                 i.phase = n.find('V') != std::string::npos ? 1 : n.find('W') != std::string::npos ? 2 : 0;
                 i.sense = p.meta.has("sense") ? float(p.meta["sense"][c].number(1.0)) : n.find('-') != std::string::npos ? -1.0f : 1.0f;
             }
+            insts.push_back(i);
             instPart.push_back(int(good.size()));
             instCopy.push_back(int(c));
         }
@@ -343,6 +343,9 @@ void MotorApp::render(float dt) {
     p.pixelAngle = 2.0f * th / float(height);
     p.exposure = std::exp2(cfg.f("exposure", 0.0f) + exposureEv);
     p.wheelAngle = wheelAngle;
+    p.cut = cut;
+    p.cutN = cut == 1 ? make_float3(1, 0, 0) : make_float3(0, 0, 1);
+    p.cutD = cutAt;
     p.bTop = cfg.f("field.top", 2.1f);
     p.sTop = cfg.f("stress.top", 450.0f);
     p.lineStep = cfg.f("field.lines", 2.2f);
@@ -457,6 +460,8 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
         const float f0 = s.has("fov") ? float(s["fov"][size_t(0)].number(34)) : 34.0f, f1 = s.has("fov") ? float(s["fov"][size_t(1)].number(34)) : 34.0f;
         const float run = float(s["run"].number(0.0));
         a.R.params.view = int(s["view"].number(0));
+        a.cut = int(s["cut"].number(0));
+        const float c0 = float(s["cut_at"][size_t(0)].number(17.5)), c1 = float(s["cut_at"][size_t(1)].number(c0));
         a.R.dlssFrame.reset = true;
         a.restartHistory();
         const int warm = 10;   // the history gathered before the first frame counts
@@ -469,6 +474,7 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
             const float3 l0 = v3(ats[std::min(i, ats.size() - 1)]), l1 = v3(ats[std::min(i2, ats.size() - 1)]);
             a.cam.lookAt(l0 + (l1 - l0) * t);
             a.cam.fovY = f0 + (f1 - f0) * e;
+            a.cutAt = c0 + (c1 - c0) * e;
             const float u = u0 + (u1 - u0) * e;
             if (k > 0) angle += run / float(fps);
             a.wheelAngle = angle / 9.0f;
@@ -525,6 +531,8 @@ int runMotorCli(int argc, char** argv) {
         else if (k == "--da") da = float(std::atof(arg())) * 0.0174533f;
         else if (k == "--view") view = std::atoi(arg());   // 1 the field, 2 the stress
         else if (k == "--film") filmFile = arg();
+        else if (k == "--cut") a.cut = std::atoi(arg());
+        else if (k == "--cutat") a.cutAt = float(std::atof(arg()));
         else if (k == "--guided") guided = true;   // the sequence's own eye at this place in it
         else if (k == "--frames") frames = std::atoi(arg());
         else if (k == "--size") {

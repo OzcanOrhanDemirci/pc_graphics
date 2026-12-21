@@ -4,7 +4,7 @@
     python tools/motor/em_night.py --sweep       everything, resumable, three small processes
     python tools/motor/em_night.py --pack        the files again from what is stored
 
-The work folder is cache/motor in the repository (git-ignored), or $MOTOR_WORK. In it: states/ the solved states, night.log,
+The work folder is cache/motor in the repository (git-ignored), or $MOTOR_WORK, or --work <folder>. In it: states/ the solved states, night.log,
 pid.txt, and DUR: a file of that name stops the run between two solves; started again it goes on where it was. A state is
 a file of its own, so nothing solved is lost.
 """
@@ -17,6 +17,9 @@ from pathlib import Path
 
 for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
     os.environ.setdefault(_v, "1")                       # the processes share the machine by themselves
+
+if "--work" in sys.argv:                                 # for a start without an environment of its own
+    os.environ["MOTOR_WORK"] = sys.argv[sys.argv.index("--work") + 1]
 
 import numpy as np
 

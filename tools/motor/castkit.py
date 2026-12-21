@@ -1193,6 +1193,299 @@ def _unit_rows(a):
     return a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-12)
 
 
+# ------------------------------------------------------------------------------------------------ what the die leaves
+def _arc(cx, cy, rx, ry, a0, a1):
+    n = max(3, int(abs(a1 - a0) / 15) + 1)
+    a = np.radians(np.linspace(a0, a1, n))
+    return [(cx + rx * math.cos(t), cy + ry * math.sin(t)) for t in a]
+
+
+def _font():
+    """A single-stroke alphabet, as an engraving cutter writes it into a die: capital height 1, round ends."""
+    dot = lambda x, y: [(x, y), (x + 0.004, y)]
+    o = lambda cx, cy, rx, ry: _arc(cx, cy, rx, ry, 90, 450)
+    s = [_arc(0.3, 0.745, 0.27, 0.255, 25, 180) + _arc(0.3, 0.745, 0.27, 0.225, 195, 270) + _arc(0.3, 0.26, 0.3, 0.26, 90, -155)]
+    g = [_arc(0.34, 0.5, 0.34, 0.5, 50, 335) + [(0.66, 0.45), (0.4, 0.45)]]
+    c = [_arc(0.34, 0.5, 0.34, 0.5, 50, 310)]
+    u = [[(0, 1), (0, 0.3)] + _arc(0.3, 0.3, 0.3, 0.3, 180, 360) + [(0.6, 1)]]
+    p = [(0, 0), (0, 1), (0.32, 1)] + _arc(0.32, 0.73, 0.27, 0.27, 90, -90) + [(0, 0.46)]
+    six = [(0.45, 1), (0.28, 0.86), (0.12, 0.64), (0.02, 0.38)]
+    F = {
+        "A": [[(0, 0), (0.32, 1), (0.64, 0)], [(0.11, 0.33), (0.53, 0.33)]],
+        "B": [[(0, 0), (0, 1), (0.32, 1)] + _arc(0.32, 0.76, 0.24, 0.24, 90, -90) + [(0, 0.52)], [(0.32, 0.52)] + _arc(0.34, 0.26, 0.26, 0.26, 90, -90) + [(0, 0)]],
+        "C": c, "D": [[(0, 0), (0, 1), (0.26, 1)] + _arc(0.26, 0.5, 0.36, 0.5, 90, -90) + [(0, 0)]],
+        "E": [[(0.54, 1), (0, 1), (0, 0), (0.54, 0)], [(0, 0.52), (0.44, 0.52)]], "F": [[(0.54, 1), (0, 1), (0, 0)], [(0, 0.52), (0.44, 0.52)]],
+        "G": g, "H": [[(0, 0), (0, 1)], [(0.6, 0), (0.6, 1)], [(0, 0.52), (0.6, 0.52)]], "I": [[(0, 0), (0, 1)]],
+        "J": [[(0.4, 1), (0.4, 0.22)] + _arc(0.2, 0.22, 0.2, 0.22, 0, -170)], "K": [[(0, 0), (0, 1)], [(0.56, 1), (0, 0.4)], [(0.19, 0.6), (0.58, 0)]],
+        "L": [[(0, 1), (0, 0), (0.5, 0)]], "M": [[(0, 0), (0, 1), (0.37, 0.35), (0.74, 1), (0.74, 0)]], "N": [[(0, 0), (0, 1), (0.6, 0), (0.6, 1)]],
+        "O": [o(0.35, 0.5, 0.35, 0.5)], "P": [p], "Q": [o(0.35, 0.5, 0.35, 0.5), [(0.42, 0.24), (0.7, -0.04)]], "R": [p, [(0.3, 0.46), (0.6, 0)]],
+        "S": s, "T": [[(0, 1), (0.6, 1)], [(0.3, 1), (0.3, 0)]], "U": u, "V": [[(0, 1), (0.31, 0), (0.62, 1)]],
+        "W": [[(0, 1), (0.21, 0), (0.43, 0.78), (0.65, 0), (0.86, 1)]], "X": [[(0, 0), (0.6, 1)], [(0, 1), (0.6, 0)]],
+        "Y": [[(0, 1), (0.31, 0.45), (0.62, 1)], [(0.31, 0.45), (0.31, 0)]], "Z": [[(0, 1), (0.58, 1), (0, 0), (0.58, 0)]],
+        "l": [[(0, 0), (0, 1)]], "i": [[(0, 0), (0, 0.68)], dot(0, 0.95)],
+        "g": [o(0.24, 0.36, 0.24, 0.33), [(0.48, 0.69), (0.48, -0.08)] + _arc(0.24, -0.08, 0.24, 0.2, 0, -155)],
+        "0": [o(0.29, 0.5, 0.29, 0.5)], "1": [[(0.02, 0.78), (0.26, 1), (0.26, 0)]],
+        "2": [_arc(0.29, 0.71, 0.29, 0.29, 165, -35) + [(0, 0), (0.58, 0)]],
+        "3": [_arc(0.28, 0.76, 0.25, 0.24, 150, -90), _arc(0.28, 0.265, 0.29, 0.265, 90, -150)],
+        "4": [[(0.42, 0), (0.42, 1), (0, 0.29), (0.6, 0.29)]], "5": [[(0.52, 1), (0.08, 1), (0.04, 0.53)] + _arc(0.27, 0.32, 0.29, 0.32, 125, -145)],
+        "6": [o(0.29, 0.31, 0.29, 0.31), six], "7": [[(0, 1), (0.56, 1), (0.19, 0)]], "8": [o(0.29, 0.765, 0.235, 0.235), o(0.29, 0.265, 0.29, 0.265)],
+        "9": [o(0.29, 0.69, 0.29, 0.31), [(0.58 - x, 1 - y) for x, y in six]],
+        "-": [[(0.04, 0.46), (0.36, 0.46)]], ".": [dot(0, 0)], ":": [dot(0, 0.1), dot(0, 0.6)], ">": [[(0, 0.86), (0.5, 0.5), (0, 0.14)]],
+        "<": [[(0.5, 0.86), (0, 0.5), (0.5, 0.14)]], "/": [[(0, -0.05), (0.42, 1.05)]], "+": [[(0, 0.46), (0.5, 0.46)], [(0.25, 0.21), (0.25, 0.71)]],
+    }
+    F["İ"] = F["I"] + [dot(0, 1.25)]
+    F["Ü"] = u + [dot(0.16, 1.25), dot(0.44, 1.25)]
+    F["Ö"] = F["O"] + [dot(0.21, 1.25), dot(0.49, 1.25)]
+    F["Ğ"] = g + [_arc(0.34, 1.33, 0.15, 0.13, 200, 340)]
+    F["Ş"] = s + [[(0.3, 0), (0.27, -0.12), (0.37, -0.19), (0.24, -0.28)]]
+    F["Ç"] = c + [[(0.34, 0), (0.31, -0.12), (0.41, -0.19), (0.28, -0.28)]]
+    return F
+
+
+FONT = _font()
+
+
+@njit(parallel=True, fastmath=True)
+def _mark_field(f, P, seg, poly, O, A, C, w, H, draft, sunk, out):
+    """The solid of one mark at world points P: strokes (or a filled outline) seen along the die's pull, standing H above
+    the cast skin and following it (h = the skin's own distance), flanks drafted; sunk: the tool that presses it in."""
+    for i in prange(len(P)):
+        x, y, z = P[i, 0], P[i, 1], P[i, 2]
+        a = (x - O[0]) * A[0] + (y - O[1]) * A[1] + (z - O[2]) * A[2]
+        b = (x - O[0]) * C[0] + (y - O[1]) * C[1] + (z - O[2]) * C[2]
+        d = 1e9
+        inside = False
+        for k in range(len(seg)):
+            d = min(d, seg2(a, b, seg[k, 0], seg[k, 1], seg[k, 2], seg[k, 3]))
+            if poly and (seg[k, 1] > b) != (seg[k, 3] > b):
+                if a < seg[k, 0] + (b - seg[k, 1]) * (seg[k, 2] - seg[k, 0]) / (seg[k, 3] - seg[k, 1]):
+                    inside = not inside
+        d = (-d if inside else d) if poly else d - 0.5 * w
+        h = f(x, y, z)
+        if sunk:
+            out[i] = max(meet(d - (h + H) * draft, -h - H, 0.08), h - 0.6)
+        else:
+            out[i] = max(meet(d + h * draft, h - H, 0.13), -h - 0.4)
+
+
+@njit
+def _extract_dense(v, tab, cnt):
+    """Marching cubes on one small dense grid: vertices in grid units."""
+    nx, ny, nz = v.shape
+    ids = -np.ones((nx, ny, nz, 3), np.int32)
+    V, T = [], []
+    n = 0
+    for i in range(nx - 1):
+        for j in range(ny - 1):
+            for k in range(nz - 1):
+                c = 0
+                for m in range(8):
+                    if v[i + (m & 1), j + ((m >> 1) & 1), k + (m >> 2)] < 0:
+                        c |= 1 << m
+                for t in range(cnt[c]):
+                    tri = [0, 0, 0]
+                    for q in range(3):
+                        e = tab[c, 3 * t + q]
+                        ax = e >> 2
+                        q0, q1 = e & 1, (e >> 1) & 1
+                        if ax == 0:
+                            p = (i, j + q0, k + q1)
+                        elif ax == 1:
+                            p = (i + q0, j, k + q1)
+                        else:
+                            p = (i + q0, j + q1, k)
+                        if ids[p[0], p[1], p[2], ax] < 0:
+                            v0 = v[p]
+                            v1 = v[p[0] + (ax == 0), p[1] + (ax == 1), p[2] + (ax == 2)]
+                            s = min(max(v0 / (v0 - v1), 0.02), 0.98)
+                            V.append((p[0] + (s if ax == 0 else 0.0), p[1] + (s if ax == 1 else 0.0), p[2] + (s if ax == 2 else 0.0)))
+                            ids[p[0], p[1], p[2], ax] = n
+                            n += 1
+                        tri[q] = ids[p[0], p[1], p[2], ax]
+                    T.append((tri[0], tri[1], tri[2]))
+    return V, T
+
+
+class Marks:
+    """Lettering, date insert, box grid, ejector pins, the traces of the die's joints: raised (or sunk) on the cast skin."""
+
+    def __init__(self, f, book, material, process, params):
+        self.f, self.book = f, book
+        self.tag = book.add(material, process, params=params)
+        self.up, self.down, self.n = [], [], 0
+
+    def _solid(self, segs, frame3, w, H, poly=False, sunk=False, draft=0.25, step=0.12, simplify=0.004):
+        O, A, C, N = (np.asarray(q, float) for q in frame3)
+        A, C, N = A / np.linalg.norm(A), C / np.linalg.norm(C), N / np.linalg.norm(N)
+        seg = np.asarray(segs, float).reshape(-1, 4)
+        r = (0.0 if poly else w / 2) + 0.3
+        lo = np.minimum(seg[:, :2], seg[:, 2:]).min(0) - r
+        hi = np.maximum(seg[:, :2], seg[:, 2:]).max(0) + r
+        # where the skin lies under the mark, along the pull
+        ga, gb = np.meshgrid(np.linspace(lo[0], hi[0], 7), np.linspace(lo[1], hi[1], 7), indexing="ij")
+        q = O + ga.reshape(-1, 1) * A + gb.reshape(-1, 1) * C
+        t = np.zeros(len(q))
+        for _ in range(12):
+            d, n = field_normals(self.f, q + t[:, None] * N)
+            t -= d / np.clip(n @ N, 0.35, None)
+        z0, z1 = t.min() - (0.7 if not sunk else H + 0.3), t.max() + (H + 0.3 if not sunk else 0.9)
+        n3 = [int(math.ceil((b - a) / step)) + 1 for a, b in ((lo[0], hi[0]), (lo[1], hi[1]), (z0, z1))]
+        i, j, k = np.meshgrid(*[np.arange(m) for m in n3], indexing="ij")
+        base = O + lo[0] * A + lo[1] * C + z0 * N
+        P = base + step * (i.reshape(-1, 1) * A + j.reshape(-1, 1) * C + k.reshape(-1, 1) * N)
+        out = np.empty(len(P))
+        args = (seg, poly, O, A, C, float(w), float(H), float(draft), sunk)
+        _mark_field(self.f, P, *args, out)
+        v = out.reshape(n3)
+        assert min(v[0].min(), v[-1].min(), v[:, 0].min(), v[:, -1].min(), v[:, :, 0].min(), v[:, :, -1].min()) > 0, "mark cut off by its grid"
+        V, T = _extract_dense(v, MC_TAB, MC_CNT)
+        V, T = np.array(V), np.array(T)
+        W = base + step * (V[:, :1] * A + V[:, 1:2] * C + V[:, 2:] * N)
+        if np.dot(np.cross(A, C), N) < 0:
+            T = T[:, ::-1]
+        g = np.empty_like(W)
+        e = 0.03
+        for ax in range(3):
+            a, b = np.empty(len(W)), np.empty(len(W))
+            dx = np.zeros(3)
+            dx[ax] = e
+            _mark_field(self.f, W + dx, *args, a)
+            _mark_field(self.f, W - dx, *args, b)
+            g[:, ax] = a - b
+        s = solid(W, _unit_rows(g), T, np.full(len(T), self.tag), flip=sunk)
+        (self.down if sunk else self.up).append(s.simplify(simplify))
+        self.n += 1
+
+    def glyphs(self, s, size, w_ratio=0.16):
+        """Yields (segments, x of the glyph's left side) and at last the width."""
+        x, out = 0.0, []
+        for ch in s:
+            if ch == " ":
+                x += 0.5
+                continue
+            lines = FONT[ch]
+            seg = [(p[0], p[1], q[0], q[1]) for ln in lines for p, q in zip(ln, ln[1:])]
+            wd = max(max(p[0] for p in ln) for ln in lines)
+            out.append((np.array(seg, float), x, wd))
+            x += wd + 0.32
+        return out, x - 0.32
+
+    def text(self, s, at, read, up, out, size, H=0.45, w=None, align=0.5):
+        """A line of raised letters: `size` = capital height; `at` = the middle of its base line (align 0: its start)."""
+        gl, width = self.glyphs(s, size)
+        w = w or max(0.3, 0.17 * size)
+        R, U = np.asarray(read, float), np.asarray(up, float)
+        for seg, x, wd in gl:
+            O = np.asarray(at, float) + R * size * (x - align * width)
+            self._solid(seg * size, (O, R, U, out), w, H)
+
+    def arc_text(self, s, radius, angle, size, out=(0, 0, 1), H=0.45, w=None, top=True, mirror=1.0, centre=(0, 0), z=0.0):
+        """Letters round the z axis; angle: the middle of the line. top: read from outside with their heads outwards.
+        mirror -1: the part is turned over at the end, so the line is written mirrored here."""
+        gl, width = self.glyphs(s, size)
+        w = w or max(0.3, 0.17 * size)
+        for seg, x, wd in gl:
+            off = (x + wd / 2 - width / 2) * size / radius
+            a = math.radians(angle) - (off if top else -off) * mirror
+            er = np.array([math.cos(a), math.sin(a), 0.0])
+            et = np.array([math.sin(a), -math.cos(a), 0.0]) * mirror
+            if not top:
+                er, et = -er, -et
+            p = np.array([centre[0], centre[1], z]) + (er if top else -er) * radius
+            sg = seg.copy()
+            sg[:, [0, 2]] -= wd / 2
+            self._solid(sg * size, (p, et, er, out), w, H)
+
+    def lines(self, segs, frame3, w=0.35, H=0.25, **k):
+        self._solid(np.asarray(segs, float), frame3, w, H, **k)
+
+    def ring(self, frame3, r, w=0.35, H=0.25, **k):
+        p = np.array(_arc(0, 0, r, r, 0, 360))
+        a = np.linspace(0, 2 * math.pi, 49)
+        p = np.stack([r * np.cos(a), r * np.sin(a)], 1)
+        self._solid(np.hstack([p[:-1], p[1:]]), frame3, w, H, **k)
+
+    def pin(self, frame3, d, H=0.2, sunk=True):
+        """The print of an ejector pin."""
+        self._solid(np.array([[0, 0, 0.004, 0]]), frame3, d, H, sunk=sunk, draft=0.05, step=0.16)
+
+    def shape(self, pts, frame3, H=0.5):
+        p = np.asarray(pts, float)
+        self._solid(np.hstack([p, np.roll(p, -1, 0)]), frame3, 0.0, H, poly=True)
+
+    def date(self, O, A, C, N, r=8.0, month=12, year="26", H=0.3):
+        """The date insert: the months round the rim, the year in the middle, the arrow on the month."""
+        fr = (O, A, C, N)
+        A_, C_, O_ = (np.asarray(q, float) for q in (A, C, O))
+        self.ring(fr, r, 0.35, 0.18)
+        self.ring(fr, r * 0.53, 0.3, 0.18)
+        for m in range(1, 13):
+            a = math.radians(90 - 30 * m)
+            s = str(m)
+            gl, width = self.glyphs(s, 1)
+            size = 0.2 * r
+            segs = np.concatenate([g * size + np.array([x * size, 0, x * size, 0]) for g, x, _ in gl])
+            segs -= np.array([width / 2, 0.5, width / 2, 0.5]) * size
+            c = np.array([math.cos(a), math.sin(a)]) * r * 0.765
+            self._solid(segs + np.tile(c, 2), fr, 0.3, H)
+        a = math.radians(90 - 30 * month)
+        d, n = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+        tip, tail = d * r * 0.47, -d * r * 0.42
+        self.lines([[*tail, *tip], [*tip, *(tip - d * 1.5 + n * 0.9)], [*tip, *(tip - d * 1.5 - n * 0.9)]], fr, 0.38, H)
+        for ch, sx in zip(year, (-1, 1)):
+            seg = FONT[ch]
+            size = 0.3 * r
+            sg = np.array([(p[0], p[1], q[0], q[1]) for ln in seg for p, q in zip(ln, ln[1:])]) * size
+            self._solid(sg + np.tile([sx * 0.27 * r - 0.29 * size, -0.5 * size], 2), fr, 0.36, H)
+
+    def seam(self, angle, z0, z1, r0, r1, w=0.34, H=0.13, seed=1):
+        """The trimmed flash along the joint of two slides: where the plane through the z axis at `angle` cuts the skin
+        between r0 and r1, a thin uneven ridge."""
+        from skimage.measure import find_contours
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        st = 0.2
+        zz, rr = np.arange(z0, z1, st), np.arange(r0, r1, st)
+        gz, gr = np.meshgrid(zz, rr, indexing="ij")
+        P = np.stack([gr.ravel() * c, gr.ravel() * s, gz.ravel()], 1)
+        v = field_normals(self.f, P)[0].reshape(gz.shape)
+        k = max(find_contours(v, 0.0), key=len)
+        p2 = np.stack([z0 + k[:, 0] * st, r0 + k[:, 1] * st], 1)
+        L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p2, axis=0), axis=1))]
+        n = int(L[-1] / 0.35)
+        q = np.stack([np.interp(np.linspace(0, L[-1], n), L, p2[:, i]) for i in range(2)], 1)
+        P = np.stack([q[:, 1] * c, q[:, 1] * s, q[:, 0]], 1)
+        for _ in range(3):
+            d, nn = field_normals(self.f, P)
+            P -= d[:, None] * nn
+        side = np.array([-s, c, 0.0])
+        rng = np.random.default_rng(seed)
+        rough = np.interp(np.arange(n) * 0.35, np.arange(0, n * 0.35 + 3, 1.3), rng.random(int(n * 0.35 / 1.3) + 4))
+        hh, ww = H * (0.45 + 0.8 * rough), 0.5 * w * (0.8 + 0.4 * rough)
+        cols = [P - 0.25 * nn - 1.2 * ww[:, None] * side, P - 0.25 * nn + 1.2 * ww[:, None] * side,
+                P + hh[:, None] * nn + ww[:, None] * 0.7 * side, P + hh[:, None] * nn - ww[:, None] * 0.7 * side]
+        V = np.concatenate(cols)
+        i = np.arange(n - 1)
+        T = []
+        for a in range(4):
+            b = (a + 1) % 4
+            T += [np.stack([a * n + i, b * n + i, b * n + i + 1], 1), np.stack([a * n + i, b * n + i + 1, a * n + i + 1], 1)]
+        e = n - 1
+        T += [np.array([[0, 2 * n, n], [0, 3 * n, 2 * n]]), np.array([[e, n + e, 2 * n + e], [e, 2 * n + e, 3 * n + e]])]
+        T = np.concatenate(T)
+        if np.einsum("ij,ij->i", V[T[:, 0]], np.cross(V[T[:, 1]], V[T[:, 2]])).sum() < 0:
+            T = T[:, ::-1]
+        V, N, T = flat_split(V, T, 35.0)
+        self.up.append(solid(V, N, T, np.full(len(T), self.tag), flip=False))
+        self.n += 1
+
+    def onto(self, body):
+        if self.up:
+            body = body + Manifold.batch_boolean(self.up, OpType.Add)
+        if self.down:
+            body = body - Manifold.batch_boolean(self.down, OpType.Add)
+        return body
+
+
 # ------------------------------------------------------------------------------------------------ into the mesh file
 def to_part(part, s, book, f, cast_tags, mirror=False):
     """Writes the solid into a pmesh.Part: one face for each surface; the cast skin's normals fresh from the field."""

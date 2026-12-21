@@ -119,7 +119,7 @@ class Plane:
             rv += [d[0], d[1], -d[0], -d[1]]
         G = sp.csr_matrix((rv, (ri, rj)), shape=(len(touch), n))
         g0 = np.array([t[3] for t in touch]) if touch else np.zeros(0)
-        on = np.ones(len(touch), bool)
+        on = g0 <= 0                                              # start from what touches before the load
         s = self.K.diagonal().mean()                              # scaled so that the saddle point stays well conditioned
         for it in range(60):
             A = sp.vstack([E, G[on]]).tocsr() * s
@@ -133,6 +133,8 @@ class Plane:
             if (new == on).all():
                 break
             on = new
+        else:
+            raise RuntimeError("the contact did not settle")
         self.contact_rounds = it + 1
         return u, lam, on
 
@@ -196,8 +198,8 @@ class Rotor:
         for k in set(N1) & set(N2):
             x = m.P[k] - np.array([x0, 0.0])
             s, t = x @ leg, x @ nrm
-            shoulder = abs(s - s1) < 2e-3
-            if min(s - s0, r["mag_s"] + r["mag_w"] - s) < r["mag_edge"] and not (shoulder and t < 0):
+            shoulder, e = abs(s - s1) < 2e-3, r["mag_edge"]
+            if (t < e - r["mag_t"] / 2 or t > 0) if shoulder else min(s - s0, r["mag_s"] + r["mag_w"] - s) < e:
                 continue                                          # the magnet's broken edges do not touch
             if abs(t - nt) < 2e-3:
                 self.touch_mag.append((N2[k], N1[k], tuple(nrm), 0.0))       # the pole piece's wall
@@ -264,7 +266,10 @@ class Rotor:
         w2 = omega(rpm) ** 2
         fc = cap.area * STEEL["rho"] * w2 * np.array(cap.centroid.coords[0])
         fm = mag.area * MAGNET["rho"] * w2 * np.array(mag.centroid.coords[0])
-        F = fc[0] + fm[0]                                         # along the d axis, N per mm of stack
+        a = radians(r["tilt"])
+        nrm = np.array([cos(a), -sin(a)])
+        # the magnet presses square on the pole piece's wall; its push along the leg goes into the shoulder, not here
+        F = fc[0] + (fm @ nrm) * nrm[0]                           # along the d axis, N per mm of stack
         # it is held along x by half the post in tension and by the bridge, which leans phi off the tangent
         area = r["post"] / 2 + r["bridge"] * sin(radians(phi))
         return dict(force_N_per_mm=float(F), cap_mm2=cap.area, magnet_mm2=mag.area, mean_MPa=float(F / area),

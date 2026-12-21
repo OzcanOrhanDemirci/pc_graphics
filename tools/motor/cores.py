@@ -12,6 +12,7 @@ The outlines are lamination.py's. Run alone: python tools/motor/cores.py
 It also holds what the other builders share: num() for the labelled numbers of the metadata, and the two press fits
 (core in sleeve, packs on shaft) worked out once.
 """
+import json
 import re
 from math import asin, cos, degrees, pi, radians, sin
 
@@ -19,7 +20,7 @@ import numpy as np
 
 import dims as D
 import lamination as LAM
-from pmesh import (CUT_EDGE, ESTEEL, MAGNET, SHEET_FACE, SHEET_STACK, SINTERED, WELD, Part, rot_z)
+from pmesh import (CUT_EDGE, ESTEEL, GEN, MAGNET, SHEET_FACE, SHEET_STACK, SINTERED, WELD, Part, rot_z)
 
 STEEL_RHO = 7.60              # g/cm3, NO27 (EN 10106 / 10303 gives 7.60 for this silicon content)
 MAGNET_RHO = 7.55             # g/cm3, sintered NdFeB
@@ -38,7 +39,10 @@ def num(tr, en, value, source, ref_tr="", ref_en=None):
 
 
 def comma(s):
-    return re.sub(r"(?<=\d)\.(?=\d)", ",", s)
+    """Turkish numbers and units: 1.5 -> 1,5, rpm -> dev/dk; a bolt's class ("– 10.9") keeps its point."""
+    s = re.sub(r"(– \d+)\.(\d)", r"\1\0\2", s)
+    s = re.sub(r"(?<=\d)\.(?=\d)", ",", s).replace("\0", ".")
+    return s.replace(" rpm", " dev/dk").replace("l/min", "l/dk").replace(", dog ", ", uç ").replace("orange", "turuncu")
 
 
 # ------------------------------------------------------------------------------------------------ the two press fits
@@ -94,17 +98,23 @@ def core_in_sleeve():
 
 
 def packs_on_shaft():
-    """The rotor packs on the shaft, 48 H7/v6 (ISO 286-2: H7 +25/0, v6 +97/+81 um). At speed the packs' bore opens away
-    from the shaft: the opening and the pressures are the plane-stress solution of stress.py (Rotor.run at 18,000 rpm:
-    bore 23.4 um on the radius, 11.9 and 60.3 MPa left from the least and the greatest interference; at rest 114.5 MPa
-    and 399 MPa von Mises at the bore, under the sheet's yield of 420)."""
-    lo, hi, opening = 0.081 - 0.025, 0.097, 2 * 0.0234
-    p_lo, p_hi, mu = 11.9, 60.3, 0.15
-    r, L = D.ROTOR_ID / 2000, D.STACK_L / 1000
-    torque = mu * p_lo * 1e6 * 2 * pi * r * r * L
+    """The rotor packs on the shaft, 48 H7/u6 (ISO 286-2: H7 +25/0, u6 +86/+70 um). At speed the packs' bore opens away
+    from the shaft. How far, and what a micrometre of interference presses, is stress.py's plane-stress solution of the
+    sheet (stress.json: the pressure at rest and at 18,000 rpm for one interference; both are linear in it)."""
+    lo, hi, mu = 0.070 - 0.025, 0.086, 0.12
+    d, rest, run = 66.0, 80.99, 32.17                                          # um, MPa, MPa: the solution of 2026-12-22
+    f = GEN / "stress.json"
+    if f.exists():
+        q = json.loads(f.read_text(encoding="utf-8")).get("fit", {})
+        if "pressure_at_rest_MPa" in q and "diametral_interference_um" in q:
+            d, rest, run = q["diametral_interference_um"], q["pressure_at_rest_MPa"], q["pressure_at_max_speed_MPa"]
+    k = rest / d                                                              # MPa per um
+    opening = (d - run / k) / 1000
+    p_lo, p_hi = k * (lo - opening) * 1000, k * (hi - opening) * 1000
+    torque = mu * p_lo * 1e6 * pi * (D.ROTOR_ID / 1000) ** 2 / 2 * D.STACK_L / 1000 * D.STACK_FACTOR
     # packs at 150 C, shaft in liquid nitrogen (steel shrinks 1.9 per mille from 20 to -196 C)
     gap = D.ROTOR_ID * (A_STEEL * 130 + 1.9e-3) - hi
-    return dict(lo=lo, hi=hi, opening=opening, left_lo=lo - opening, left_hi=hi - opening, p_lo=p_lo, p_hi=p_hi, torque=torque, gap=gap, mu=mu, bore_rest=399.0)
+    return dict(lo=lo, hi=hi, opening=opening, left_lo=lo - opening, left_hi=hi - opening, p_lo=p_lo, p_hi=p_hi, torque=torque, gap=gap, mu=mu, p_rest=k * hi * 1000)
 
 
 # ------------------------------------------------------------------------------------------------ the maker of stacks
@@ -151,44 +161,62 @@ def sheet_solid(part, poly, z0, z1, side_of, f_top, f_bottom, rounds=()):
 
 
 # ------------------------------------------------------------------------------------------------ stator
-def stator_core():
-    p = Part("stator_core", tr="Stator sac paketi", en="Stator core")
-    zo = (0, 0, -D.STACK_L / 2)                       # a joint between two sheets
-    top = p.face(ESTEEL, SHEET_FACE, origin=(0, 0, D.STACK_L / 2), axis=(0, 0, 1), xdir=(1, 0, 0))
-    bot = p.face(ESTEEL, SHEET_FACE, origin=zo, axis=(0, 0, -1), xdir=(1, 0, 0))
-    back = p.face(ESTEEL, SHEET_STACK, origin=zo, params=(SHEET_PITCH, 12.0))
-    bore = p.face(ESTEEL, SHEET_STACK, origin=zo, params=(SHEET_PITCH, 8.0))        # stacked on a mandrel in the bore
-    slot = p.face(ESTEEL, SHEET_STACK, origin=zo, params=(SHEET_PITCH, 20.0))
-    R, r = D.STATOR_OD / 2, D.STATOR_ID / 2
+CORE_BLOCKS = 6               # the stack is laid in blocks, each turned by 60 degrees against the last
 
-    def side(x, y):
-        q = np.hypot(x, y)
-        return np.where(q > R - 1.5, back, np.where(q < r + 0.02, bore, slot))
-    sheet_solid(p, LAM.stator_sheet(), -D.STACK_L / 2, D.STACK_L / 2, side, top, bot, rounds=(R, r))
+
+def core_blocks():
+    """Where the core's blocks lie: a strip is never equally thick across its width, so the sheets are turned as they are
+    stacked and the errors cancel. 60 degrees carries every slot and weld groove onto another one; only the turn mark
+    moves. [(first sheet, sheets, turned by)]"""
+    edge = [round(D.SHEETS * k / CORE_BLOCKS) for k in range(CORE_BLOCKS + 1)]
+    return [(edge[k], edge[k + 1] - edge[k], 60.0 * k) for k in range(CORE_BLOCKS)]
+
+
+def stator_core():
+    """Six blocks, each a closed body. A SHEET_STACK face's xdir is the strip's rolling direction in that block: cut edges
+    shine differently along and across it, which is what shows the blocks on a real core."""
+    from shapely import affinity
+    p = Part("stator_core", tr="Stator sac paketi", en="Stator core")
+    R, r = D.STATOR_OD / 2, D.STATOR_ID / 2
+    sheet = LAM.stator_sheet()
+    for n0, n, turn in core_blocks():
+        z0, z1 = -D.STACK_L / 2 + n0 * SHEET_PITCH, -D.STACK_L / 2 + (n0 + n) * SHEET_PITCH
+        zo = (0, 0, z0)                               # a joint between two sheets
+        roll = (cos(radians(turn)), sin(radians(turn)), 0)
+        top = p.face(ESTEEL, SHEET_FACE, origin=(0, 0, z1), axis=(0, 0, 1), xdir=roll)
+        bot = p.face(ESTEEL, SHEET_FACE, origin=zo, axis=(0, 0, -1), xdir=roll)
+        back = p.face(ESTEEL, SHEET_STACK, origin=zo, xdir=roll, params=(SHEET_PITCH, 12.0))
+        bore = p.face(ESTEEL, SHEET_STACK, origin=zo, xdir=roll, params=(SHEET_PITCH, 8.0))        # stacked on a mandrel in the bore
+        slot = p.face(ESTEEL, SHEET_STACK, origin=zo, xdir=roll, params=(SHEET_PITCH, 20.0))
+
+        def side(x, y):
+            q = np.hypot(x, y)
+            return np.where(q > R - 1.5, back, np.where(q < r + 0.02, bore, slot))
+        sheet_solid(p, affinity.rotate(sheet, turn, origin=(0, 0)), z0, z1, side, top, bot, rounds=(R, r))
     f = core_in_sleeve()
     mass = p.volume() * D.STACK_FACTOR * STEEL_RHO / 1000
     info = p.save(
         group="stator", density=STEEL_RHO, mass_g=round(mass, 1),
         material=dict(tr="NO27 elektrik sacı, 0,27 mm, C5 yalıtım verniği", en="NO27 electrical steel, 0.27 mm, C5 insulating varnish"),
-        process=dict(tr="500 sac kalıpta kesilir, delikten merkezlenip dizilir, sırttaki altı olukta lazerle kaynatılır",
-                     en="500 sheets punched, stacked on a mandrel in the bore, laser-welded in six grooves on the back"),
+        process=dict(tr="500 sac kalıpta kesilir, altı blok hâlinde 60'ar derece döndürülerek dizilir, sırttaki altı olukta lazerle kaynatılır",
+                     en="500 sheets punched, stacked in six blocks turned by 60 degrees each, laser-welded in six grooves on the back"),
         fit=dict(tr=comma(f"Soğutma kılıfına sıkı geçme, Ø220 H7/u6 (ISO 286-2). Kılıf {f['heat_to']:.0f} °C'ye ısıtılır, soğuyunca sıkar (hesap)."),
                  en=f"Shrink fit in the cooling sleeve, 220 H7/u6 (ISO 286-2). The sleeve is heated to {f['heat_to']:.0f} °C and grips as it cools (computed)."),
         note=dict(tr="Manyetik akının yolu. Akı saniyede 1200 kez yön değiştirir; sac ne kadar inceyse girdap akımı o kadar az ısıtır, bu yüzden gövde tek parça değil 500 sacdır.",
                   en="The path of the magnetic flux. The flux turns over 1200 times a second; the thinner the sheet, the less the eddy currents heat it, which is why this is 500 sheets and not one block."),
-        data=[num("Sac sayısı", "Sheets", D.SHEETS, "computed", "140 mm × 0,965 doluluk / 0,27 mm", "140 mm × 0.965 stacking factor / 0.27 mm"),
-              num("Paket boyu", "Stack length", "140 mm", "assumption"),
+        data=[num("Girişim", "Interference", f"{f['lo']:.3f}–{f['hi']:.3f} mm", "standard", "ISO 286-2, Ø220 H7/u6"),
+              num("Kaymadan taşıdığı moment, sıcakken", "Torque it holds when hot", f"{round(f['torque_hot'], -2):.0f} Nm", "computed",
+                  "en küçük girişim, kılıf 75 °C, sac 100 °C, sürtünme 0,15 (varsayım)", "least interference, sleeve 75 °C, core 100 °C, friction 0.15 (assumed)"),
+              num("Temas basıncı, 20 °C", "Contact pressure, 20 °C", f"{f['p_lo']:.1f}–{f['p_hi']:.1f} MPa", "computed", "Lamé, kılıfın ortalama cidarıyla", "Lamé, with the sleeve's mean wall"),
+              num("Akının frekansı, 18 000 dev/dk", "Flux frequency at 18 000 rpm", f"{D.MAX_RPM / 60 * D.POLES / 2:.0f} Hz", "computed", "dört kutup çifti × 300 dev/s", "four pole pairs × 300 rev/s"),
+              num("Sac sayısı", "Sheets", D.SHEETS, "computed", "140 mm × 0,965 doluluk / 0,27 mm", "140 mm × 0.965 stacking factor / 0.27 mm"),
               num("Doluluk oranı", "Stacking factor", "0.965", "assumption"),
-              num("Girişim", "Interference", f"{f['lo']:.3f}–{f['hi']:.3f} mm", "standard", "ISO 286-2, Ø220 H7/u6"),
+              num("Paket boyu", "Stack length", "140 mm", "assumption"),
               num("Kılıfın ısıtıldığı sıcaklık", "Sleeve heated to", f"{f['heat_to']:.0f} °C", "assumption",
                   "6082-T6'nın yaşlanma sıcaklığının altında", "kept under 6082-T6's ageing temperature"),
               num("Geçirirken en az boşluk", "Least clearance while joining", f"{f['gap']:.2f} mm", "computed",
-                  "çapta: 23,4·10⁻⁶/K × 130 K × 220 mm − 0,287 mm", "on diameter: 23.4e-6/K × 130 K × 220 mm − 0.287 mm"),
-              num("Temas basıncı, 20 °C", "Contact pressure, 20 °C", f"{f['p_lo']:.1f}–{f['p_hi']:.1f} MPa", "computed", "Lamé, kılıfın ortalama cidarıyla", "Lamé, with the sleeve's mean wall"),
-              num("Kaymadan taşıdığı moment, sıcakken", "Torque it holds when hot", f"{round(f['torque_hot'], -2):.0f} Nm", "computed",
-                  "en küçük girişim, kılıf 75 °C, sac 100 °C, sürtünme 0,15 (varsayım)", "least interference, sleeve 75 °C, core 100 °C, friction 0.15 (assumed)"),
-              num("Akının frekansı, 18 000 dev/dk", "Flux frequency at 18 000 rpm", f"{D.MAX_RPM / 60 * D.POLES / 2:.0f} Hz", "computed", "dört kutup çifti × 300 dev/s", "four pole pairs × 300 rev/s")],
-        stack=dict(count=D.SHEETS, pitch=SHEET_PITCH, z0=-D.STACK_L / 2, sheet="stator_sheet"))
+                  "çapta: 23,4·10⁻⁶/K × 130 K × 220 mm − 0,287 mm", "on diameter: 23.4e-6/K × 130 K × 220 mm − 0.287 mm")],
+        stacks=[dict(count=n, pitch=SHEET_PITCH, z0=-D.STACK_L / 2 + n0 * SHEET_PITCH, angle=t, sheet="stator_sheet") for n0, n, t in core_blocks()])
     return p, info
 
 
@@ -303,14 +331,14 @@ def rotor_pack():
         material=dict(tr="NO27 elektrik sacı, 0,27 mm, C5 yalıtım verniği", en="NO27 electrical steel, 0.27 mm, C5 insulating varnish"),
         process=dict(tr="Stator sacının içinden çıkan diskten kesilir; 125 sac kalıp içinde nokta yapıştırmayla paketlenir (varsayım)",
                      en="Punched from the disc the stator sheet leaves; 125 sheets bonded in the die with glue dots (assumption)"),
-        fit=dict(tr=comma(f"Mile sıkı geçme, Ø48 H7/v6 (ISO 286-2): paket 150 °C'ye ısıtılır, mil sıvı azotta soğutulur (varsayım)"),
-                 en="Shrink fit on the shaft, 48 H7/v6 (ISO 286-2): the pack is heated to 150 °C, the shaft cooled in liquid nitrogen (assumption)"),
+        fit=dict(tr=comma(f"Mile sıkı geçme, Ø48 H7/u6 (ISO 286-2): paket 150 °C'ye ısıtılır, mil sıvı azotta soğutulur (varsayım)"),
+                 en="Shrink fit on the shaft, 48 H7/u6 (ISO 286-2): the pack is heated to 150 °C, the shaft cooled in liquid nitrogen (assumption)"),
         note=dict(tr="Dört paket birbirine göre döndürülmüştür: dişler mıknatısların önünden aynı anda geçmez, moment dalgalanması ve ses azalır. Hızla deliği açılır; geçme, en yüksek hızda da sıkı kalacak kadar ağır seçilmiştir.",
                   en="The four packs are turned against each other, so the teeth never pass the magnets all at once: less torque ripple, less noise. At speed the bore opens; the fit is heavy enough to stay tight at the highest speed."),
-        data=[num("Girişim", "Interference", f"{f['lo']:.3f}–{f['hi']:.3f} mm", "standard", "ISO 286-2, Ø48 H7/v6"),
+        data=[num("Girişim", "Interference", f"{f['lo']:.3f}–{f['hi']:.3f} mm", "standard", "ISO 286-2, Ø48 H7/u6"),
               num("Deliğin açılması, 18 000 dev/dk", "Opening of the bore at 18 000 rpm", f"{f['opening']:.3f} mm", "computed", "çapta; sacın düzlem gerilme sonlu eleman çözümü", "on diameter; plane-stress finite elements of the sheet"),
               num("O hızda kalan girişim", "Interference left at that speed", f"{f['left_lo']:.3f}–{f['left_hi']:.3f} mm", "computed", "girişim − açılma", "interference − opening"),
-              num("O hızda kaymadan taşıdığı moment", "Torque it holds at that speed", f"{round(f['torque'], -1):.0f} Nm", "computed", "en küçük girişimde 11,9 MPa, sürtünme 0,15 (varsayım)", "11.9 MPa at the least interference, friction 0.15 (assumed)"),
+              num("O hızda kaymadan taşıdığı moment", "Torque it holds at that speed", f"{round(f['torque'], -1):.0f} Nm", "computed", comma(f"en küçük girişimde {f['p_lo']:.1f} MPa, sürtünme {f['mu']} (varsayım)"), f"{f['p_lo']:.1f} MPa at the least interference, friction {f['mu']} (assumed)"),
               num("Çevre hızı, 18 000 dev/dk", "Rim speed at 18 000 rpm", f"{pi * D.ROTOR_OD / 1000 * D.MAX_RPM / 60:.0f} m/s", "computed", "π × 146,4 mm × 300 dev/s", "π × 146.4 mm × 300 rev/s"),
               num("Hava aralığı", "Air gap", f"{D.AIR_GAP} mm", "assumption"),
               num("Paketler arası dönüklük", "Skew step", f"{D.SKEW_STEP}°", "computed", "diş adımı 7,5° / 4 paket", "slot pitch 7.5° / 4 packs"),
@@ -440,7 +468,7 @@ def single(kind):
     sheet_solid(p, poly, 0.0, t, lambda x, y: np.full(len(x), cut), top, bot, rounds=rounds)
     mass = p.volume() * STEEL_RHO / 1000
     film = (SHEET_PITCH - t) / 2 * 1000
-    stacks = ([dict(count=D.SHEETS, pitch=SHEET_PITCH, z0=-D.STACK_L / 2, angle=0.0)] if stator else
+    stacks = ([dict(count=n, pitch=SHEET_PITCH, z0=-D.STACK_L / 2 + n0 * SHEET_PITCH, angle=a) for n0, n, a in core_blocks()] if stator else
               [dict(count=PER_PACK, pitch=SHEET_PITCH, z0=-D.STACK_L / 2 + k * D.PACK_L, angle=D.SKEW[k]) for k in range(D.ROTOR_PACKS)])
     other = dict(tr="Rotorun sacı bu sacın ortasından düşen diskten kesilir: ikisi aynı banttan, aynı vuruşta çıkar.",
                  en="The rotor's sheet is cut from the disc that falls out of this one's middle: both come off one strip.") if stator else \
@@ -490,7 +518,7 @@ def main():
     print(f"stator sheet turned by 60 degrees differs by {check_symmetry():.3f} mm2 (its turn mark)")
     f = core_in_sleeve()
     print("core in sleeve 220 H7/u6:", {k: round(v, 3) for k, v in f.items()})
-    print("packs on shaft 48 H7/v6:", {k: round(v, 4) for k, v in packs_on_shaft().items()})
+    print("packs on shaft 48 H7/u6:", {k: round(v, 4) for k, v in packs_on_shaft().items()})
 
 
 if __name__ == "__main__":

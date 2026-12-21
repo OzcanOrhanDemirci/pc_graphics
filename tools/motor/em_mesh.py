@@ -175,7 +175,7 @@ def _delaunay(Q):
     p = Q[T]
     e = np.roll(p, -1, 1) - p
     area2 = np.abs(e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0])
-    return T[area2 > 2e-3 * (e ** 2).sum(2).max(1)]
+    return T[area2 > 4e-5 * np.sqrt((e ** 2).sum(2).max(1))]              # height above 0.04 um
 
 
 def _classify(x, regions):
@@ -439,6 +439,11 @@ def wedge(r0, r1, a0, a1, tol=1e-5):
 def arc_line(r, a0, a1, tol=1e-5):
     from lamination import _arc
     return LineString(_arc((0, 0), r, a0, a1, tol))
+
+
+def _arc_points(r, a0, a1, tol=1e-5):
+    from lamination import _arc
+    return _arc((0, 0), r, a0, a1, tol)
 
 
 def ray(r0, r1, deg):

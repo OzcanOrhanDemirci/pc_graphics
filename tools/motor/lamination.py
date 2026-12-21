@@ -41,23 +41,23 @@ TOL = 0.002                              # chord error of a sampled arc, mm
 # Pole coordinates: X along the pole's d axis (radially outwards), Y towards the rotation. The two magnets stand as a V
 # that opens to the air gap. The leg's centre line leaves the d axis at X = apex and rises by `tilt` over the tangent.
 ROTOR = dict(
-    mag_w=17.0,          # magnet's width, along the leg
-    mag_t=5.6,           # its thickness, the way it is magnetised
+    mag_w=13.0,          # magnet's width, along the leg
+    mag_t=5.0,           # its thickness, the way it is magnetised
     mag_edge=0.5,        # its broken edges (drawn by whoever makes the solid; the polygon stays a rectangle)
-    tilt=27.0,           # degrees between the leg and the tangent: the V is 180 - 2 * 27 = 126 degrees wide
-    apex=55.4,           # X where the two centre lines would meet
-    mag_s=3.8,           # from there along the leg to the magnet's inner end
+    tilt=21.0,           # degrees between the leg and the tangent: the V is 180 - 2 * 21 = 138 degrees wide
+    apex=57.6,           # X where the two centre lines would meet
+    mag_s=4.5,           # from there along the leg to the magnet's inner end
     glue=0.10,           # adhesive on each broad face: the pocket is 0.2 thicker than the magnet
     end_play=0.15,       # between the magnet's outer end and the shoulder that holds it
-    shoulder=1.7,        # height of the shoulder in the pocket's inner wall: the spin pushes the magnet against it
+    shoulder=1.8,        # height of the shoulder in the pocket's inner wall: the spin pushes the magnet against it
     step_w=1.4,          # the shoulder's top, along the leg
-    relief_r=0.45,       # round relief at the shoulder's foot, so that the magnet's edge stands free
-    post=2.2,            # the centre post between the two pockets: carries the pole piece in tension
-    bridge=1.2,          # the outer bridges under the air gap: thickness of steel left at the rim
-    bar_phi0=14.6,       # the bridge begins here, degrees from the d axis: the edge of the pole piece
-    bar_phi1=18.8,       # and ends here: the barrier's far wall (the q axis is at 22.5)
-    bar_r=2.40,          # radius of the outer barrier's round head (the bridge's ends)
-    post_r=1.60,         # corner radii of the inner barrier (the post's ends)
+    relief_r=0.60,       # round relief at the shoulder's foot, so that the magnet's edge stands free
+    post=3.4,            # the centre post between the two pockets: carries the pole piece in tension
+    bridge=1.8,          # the outer bridges under the air gap: thickness of steel left at the rim
+    bar_phi0=13.6,       # the bridge begins here, degrees from the d axis: the edge of the pole piece
+    bar_phi1=20.0,       # and ends here: the barrier's far wall (the q axis is at 22.5)
+    bar_r=2.80,          # radius of the outer barrier's round head (the bridge's ends)
+    post_r=2.40,         # corner radii of the inner barrier (the post's ends)
     edge_r=0.35,         # the sheet's own outward corners inside a pocket (the shoulder)
     hole_ri=32.5,        # lightening hole on every q axis: its inner and outer arcs
     hole_ro=46.0,
