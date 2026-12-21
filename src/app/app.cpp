@@ -557,6 +557,22 @@ int App::run(const Options& opt) {
             running(); wait(5.0); log(infos_[s].id); shot(infos_[s].id + "_arayuz");
             key(GLFW_KEY_F1); wait(0.5); shot(infos_[s].id + "_yardim"); key(GLFW_KEY_F1);
             if (infos_[s].id == "altinsaat") { key(GLFW_KEY_SPACE); wait(6.0); log("altinsaat canli"); shot("altinsaat_canli"); }
+            if (infos_[s].id == "motor") {
+                // the field in the running motor, the lengthwise section, the checks; every step of the take-apart to the
+                // whole laid out; the stress; back together by the wheel
+                wait(8.0); log("motor kapali"); shot("motor_kapali");
+                key(GLFW_KEY_2); wait(3.0); log("motor alan"); shot("motor_alan");
+                key(GLFW_KEY_X); wait(1.5); shot("motor_kesit_boyuna"); key(GLFW_KEY_X); key(GLFW_KEY_1); wait(0.5);
+                key(GLFW_KEY_4); wait(1.0); shot("motor_denetim"); key(GLFW_KEY_4); wait(0.5);
+                for (int k = 1; k <= 14; ++k) {
+                    key(GLFW_KEY_RIGHT); wait(2.6);
+                    if (k == 7) { key(GLFW_KEY_3); wait(1.0); log("motor gerilme"); shot("motor_gerilme"); key(GLFW_KEY_1); wait(0.5); }
+                    shot(std::string("motor_adim_") + (k < 10 ? "0" : "") + std::to_string(k));
+                }
+                log("motor acik");
+                for (int k = 0; k < 20; ++k) { wheel(5.2f); wait(0.05); }
+                wait(3.5); shot("motor_toplandi");
+            }
             if (infos_[s].id == "fener") {
                 key(GLFW_KEY_SPACE); wait(3.0); log("fener B"); shot("fener_yucelik");   // the hard cut to B
                 key(GLFW_KEY_SPACE); wait(1.0); shot("fener_pencere");
