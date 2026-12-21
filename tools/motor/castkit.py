@@ -12,7 +12,10 @@
 
 Memory stays low on purpose: nothing is ever sampled as one dense array.
 """
+import ast
+import inspect
 import math
+import textwrap
 import time
 
 import numba as nb
@@ -90,9 +93,54 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+class _Bake(ast.NodeTransformer):
+    """Turns what a field reads from the tables of dimensions (PORT["x"], D.FEET[0]["z"]) into plain numbers, which is
+    all the compiler understands."""
+
+    def __init__(self, names):
+        self.names = names
+
+    def _try(self, node):
+        root = node
+        while isinstance(root, (ast.Subscript, ast.Attribute, ast.Call)):
+            root = root.value if not isinstance(root, ast.Call) else root.func
+        if isinstance(root, ast.Name) and root.id in self.names:
+            try:
+                v = eval(compile(ast.Expression(ast.fix_missing_locations(node)), "", "eval"), self.names)
+            except Exception:
+                return None
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return ast.copy_location(ast.Constant(v), node)
+        return None
+
+    def visit_Subscript(self, node):
+        return self._try(node) or self.generic_visit(node)
+
+    def visit_Attribute(self, node):
+        return self._try(node) or self.generic_visit(node)
+
+
+def _baked(fn):
+    g = fn.__globals__
+    src = textwrap.dedent(inspect.getsource(fn))
+    tree = ast.parse(src)
+    tree.body[0].decorator_list = []
+    local = set(fn.__code__.co_varnames)
+    names = {k: v for k, v in g.items() if k not in local}
+    tree = ast.fix_missing_locations(_Bake(names).visit(tree))
+    out = {}
+    exec(compile(tree, fn.__code__.co_filename, "exec"), g, out)
+    return out[fn.__name__]
+
+
 def field(fn):
     """Compiles a field. Not cached: its numbers come from other modules, which numba's cache would not notice."""
-    return njit(fastmath=True, error_model="numpy")(fn)
+    return njit(fastmath=True, error_model="numpy")(_baked(fn))
+
+
+def helper(fn):
+    """A piece used by fields."""
+    return njit(inline="always", fastmath=True, error_model="numpy")(_baked(fn))
 
 
 # ------------------------------------------------------------------------------------------------ marching cubes

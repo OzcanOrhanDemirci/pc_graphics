@@ -351,6 +351,65 @@ void MotorApp::release() {
 }
 
 // --------------------------------------------------------------------------------------------------- command line
+// a film from the live path: shots in a JSON file, each with where the wheel, the eye and the rotor go; frames as PNG.
+// DUR (a file beside the frames) stops it between two of them; frames already there are kept
+static int film(MotorApp& a, const std::string& file, const std::string& out) {
+    Json j;
+    std::string err;
+    if (!Json::load(file, j, &err)) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 1;
+    }
+    namespace fs = std::filesystem;
+    fs::create_directories(out);
+    const double fps = j["fps"].number(30.0);
+    auto v3 = [](const Json& v) { return make_float3(float(v[size_t(0)].number()), float(v[size_t(1)].number()), float(v[size_t(2)].number())); };
+    auto soft = [](float x) { return x * x * (3.0f - 2.0f * x); };
+    if (!a.setDlss(true)) return 1;
+    a.R.params.spp = j["spp"].type == Json::Type::Number ? int(j["spp"].number()) : 16;
+    int frame = 0;
+    float angle = 0.0f;
+    for (const Json& s : j["shots"].items) {
+        const int n = std::max(1, int(s["seconds"].number(4.0) * fps + 0.5));
+        const auto& eyes = s["eye"].items;
+        const auto& ats = s["at"].items;
+        const float u0 = float(s["u"][size_t(0)].number()), u1 = float(s["u"][size_t(1)].number(u0));
+        const float f0 = s.has("fov") ? float(s["fov"][size_t(0)].number(34)) : 34.0f, f1 = s.has("fov") ? float(s["fov"][size_t(1)].number(34)) : 34.0f;
+        const float run = float(s["run"].number(0.0));
+        a.R.params.view = int(s["view"].number(0));
+        a.R.dlssFrame.reset = true;
+        a.restartHistory();
+        const int warm = 10;   // the history gathered before the first frame counts
+        for (int k = -warm; k < n; ++k) {
+            const float x = n > 1 ? float(std::max(k, 0)) / float(n - 1) : 0.0f, e = s["linear"].flag ? x : soft(x);
+            const float at = e * float(eyes.size() - 1);
+            const size_t i = std::min(size_t(at), eyes.size() > 1 ? eyes.size() - 2 : 0), i2 = std::min(i + 1, eyes.size() - 1);
+            const float t = at - float(i);
+            a.cam.eye = v3(eyes[i]) + (v3(eyes[i2]) - v3(eyes[i])) * t;
+            const float3 l0 = v3(ats[std::min(i, ats.size() - 1)]), l1 = v3(ats[std::min(i2, ats.size() - 1)]);
+            a.cam.lookAt(l0 + (l1 - l0) * t);
+            a.cam.fovY = f0 + (f1 - f0) * e;
+            const float u = u0 + (u1 - u0) * e;
+            if (k > 0) angle += run / float(fps);
+            a.wheelAngle = angle / 9.0f;
+            a.carShown = std::clamp(1.0f - u * 0.8f, 0.0f, 1.0f);
+            a.pose(u, angle, k == -warm);
+            char b[32];
+            std::snprintf(b, sizeof(b), "/kare_%05d", frame);
+            a.render(1.0f / float(fps));
+            if (k < 0) continue;
+            a.save(out + b);
+            ++frame;
+            if (fs::exists(out + "/DUR")) {
+                std::printf("durduruldu: %d kare\n", frame);
+                return 0;
+            }
+        }
+        std::printf("cekim bitti: %d kare\n", frame);
+    }
+    return 0;
+}
+
 int runMotorCli(int argc, char** argv) {
     MotorApp a;
     a.root = PROJECT_ROOT;
@@ -363,6 +422,7 @@ int runMotorCli(int argc, char** argv) {
     float angle = 0.0f, ds = 0.0f, da = 0.0f;
     bool guided = false;
     int view = 0;
+    std::string filmFile;
     auto vec = [](const char* t) {
         float3 v{0, 0, 0};
         std::sscanf(t, "%f,%f,%f", &v.x, &v.y, &v.z);
@@ -384,6 +444,7 @@ int runMotorCli(int argc, char** argv) {
         else if (k == "--ds") ds = float(std::atof(arg()));
         else if (k == "--da") da = float(std::atof(arg())) * 0.0174533f;
         else if (k == "--view") view = std::atoi(arg());   // 1 the field, 2 the stress
+        else if (k == "--film") filmFile = arg();
         else if (k == "--guided") guided = true;   // the sequence's own eye at this place in it
         else if (k == "--frames") frames = std::atoi(arg());
         else if (k == "--size") {
@@ -413,6 +474,12 @@ int runMotorCli(int argc, char** argv) {
     std::printf("%s\nprogram %.0f ms, parcalar ve salon %.0f ms\n", a.summary().c_str(), t1 - t0, t2 - t1);
     if (guided) a.seq.view(s, eye, at);
     a.carShown = std::clamp(1.0f - s, 0.0f, 1.0f);
+    if (!filmFile.empty()) {
+        setPNGCompression(1);
+        const int r = film(a, filmFile, out);
+        a.release();
+        return r;
+    }
     a.cam.eye = eye;
     a.cam.fovY = fov;
     a.cam.lookAt(at);

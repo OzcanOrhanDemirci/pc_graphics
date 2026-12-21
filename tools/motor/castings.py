@@ -213,3 +213,377 @@ def interfaces():
     return d
 
 
+
+# ------------------------------------------------------------------------------------------------ the cast bodies
+import math
+
+import numpy as np
+
+import castkit as K
+from castkit import box2, cut, meet, seg2, swept, union
+
+ALLOW = 1.25                                   # what the cast leaves for the cutter
+TD = math.tan(math.radians(1.5))               # draft of what the slides form
+TDI = math.tan(math.radians(1.0))              # draft of the terminal box's core
+R_EDGE = 127.8                                 # the flanges between their bosses
+Z_FL = 102.5                                   # the back of the housing's flanges
+Z_RING = 33.0                                  # the two ring ribs
+
+
+def _slides(points):
+    """Points (x, y, ...) sorted to the slide that forms them: (u, v, ...) with v along its pull. 0: +x, 1: +y, 2: -x, 3: -y."""
+    out = [[], [], [], []]
+    for x, y, *rest in points:
+        if abs(x) >= abs(y):
+            out[0 if x > 0 else 2].append((y, abs(x), *rest))
+        else:
+            out[1 if y > 0 else 3].append((x, abs(y), *rest))
+    k = max(len(o) for o in out)
+    a = np.zeros((4, k, len(points[0])))
+    n = np.array([len(o) for o in out])
+    for i, o in enumerate(out):
+        for j, q in enumerate(o):
+            a[i, j] = q
+    return a, n
+
+
+LOBES, LOBE_N = _slides([(R_PCD * cos(radians(a)), R_PCD * sin(radians(a))) for a in BOLT_ANGLES])
+
+
+def _rib_plan():
+    """The ribs as each slide's drawing shows them: straight lines in its own (u, z) plane, seen along its pull. From
+    every tapped boss two ribs run to the ring rib, half a pitch to either side; from there an axial rib leads across to
+    the other ring: the bolts' loads go round the jacket as in a truss."""
+    pitch = 360.0 / D.SHIELD_BOLTS
+    segs = [[], [], [], []]
+
+    def slide_of(a):
+        a = (a + 45) % 360
+        return int(a // 90)
+
+    def u_of(a, s):
+        x, y = R_OUT * cos(radians(a)), R_OUT * sin(radians(a))
+        return y if s in (0, 2) else x
+
+    def line(a0, z0, a1, z1, half):
+        """From (angle, z) to (angle, z), broken where it crosses from one slide to the next."""
+        cuts = [0.0, 1.0]
+        for b in range(-45, 800, 90):
+            if a1 != a0:
+                t = (b - a0) / (a1 - a0)
+                if 0 < t < 1:
+                    cuts.append(t)
+        cuts.sort()
+        for t0, t1 in zip(cuts, cuts[1:]):
+            m = a0 + (a1 - a0) * (t0 + t1) / 2
+            s = slide_of(m)
+            p = [a0 + (a1 - a0) * t for t in (t0, t1)]
+            segs[s].append((u_of(p[0], s), z0 + (z1 - z0) * t0, u_of(p[1], s), z0 + (z1 - z0) * t1, half))
+    for a in BOLT_ANGLES:
+        a += 360
+        for e in (-1, 1):
+            for h in (-0.5, 0.5):
+                line(a, e * 96.0, a + h * pitch, e * Z_RING, 1.45)
+        line(a + pitch / 2, -Z_RING, a + pitch / 2, Z_RING, 1.5)
+    n = np.array([len(o) for o in segs])
+    out = np.zeros((4, n.max(), 5))
+    for i, o in enumerate(segs):
+        out[i, :len(o)] = o
+    return out, n
+
+
+RIBS, RIB_N = _rib_plan()
+LID = np.array(LID_BOLTS)
+BZM, BHZ = (BZ0 + BZ1) / 2, (BZ1 - BZ0) / 2
+CZM, CHZ = (IN_Z0 + IN_Z1) / 2, (IN_Z1 - IN_Z0) / 2
+WZM, WHZ = -95.9, 8.4                          # the window: its -z side runs on from the cavity's wall
+LANDS = np.array(BLOCK_LANDS)
+BLK_M, BLK_H = (BLOCK_Z[0] + BLOCK_Z[1]) / 2, (BLOCK_Z[1] - BLOCK_Z[0]) / 2
+PAD_X, PAD_HZ = 58.5, 14.6
+Y_PORT = R_OUT * sin(radians(D.COOLANT_PORTS[0]["angle"]))
+LOCK_U = np.array([R_LOCK_FACE * sin(radians(a)) for a in D.STATOR_LOCK["angles"]])
+LOCK_Z = D.STATOR_LOCK["z"]
+C18, S18 = cos(radians(D.STATOR_LOCK["angles"][0])), sin(radians(D.STATOR_LOCK["angles"][0]))
+
+
+@K.helper
+def box_columns(x, z, grow):
+    """The columns round the lid's screws, seen from above."""
+    c = 1e3
+    for i in range(8):
+        g = grow * 0.35 if 2 <= i <= 3 else grow
+        c = min(c, math.hypot(x - LID[i, 0], z - LID[i, 1]) - R_COL - g)
+    return c
+
+
+@K.helper
+def box_outline(x, z, grow):
+    """The terminal box from above: its walls and the screw columns."""
+    return union(box2(x, z - BZM, BX, BHZ, BOX_R) - grow, box_columns(x, z, grow), 3.0)
+
+
+@K.helper
+def box_cavity(x, z, shrink):
+    return cut(box2(x, z - CZM, IN_X, CHZ, IN_R) + shrink, box_columns(x, z, shrink), 2.5)
+
+
+@K.helper
+def flange2(u, v, s, r):
+    """The flange's outline: a ring with a boss round every bolt, each filled along its slide's pull."""
+    l = 1e3
+    for i in range(LOBE_N[s]):
+        l = min(l, swept(u, v, LOBES[s, i, 0], LOBES[s, i, 1], R_LOBE, TD))
+    return l
+
+
+@K.helper
+def boss(d, u, v, z, uc, zc, rad, vtop, r):
+    """A round boss on the barrel along the slide's pull, its top still to be milled."""
+    q = math.hypot(u - uc, z - zc) - rad - (vtop - v) * TD
+    return union(d, max(q, v - vtop - ALLOW), r)
+
+
+@K.field
+def f_housing(x, y, z):
+    az, r = abs(z), math.sqrt(x * x + y * y)
+    if abs(x) >= abs(y):
+        u, v, s = y, abs(x), (0 if x > 0 else 2)
+    else:
+        u, v, s = x, abs(y), (1 if y > 0 else 3)
+    d = r - R_OUT
+    l = flange2(u, v, s, r)
+    if r > 108.0:
+        # ribs
+        g = abs(az - Z_RING) - 1.5
+        for i in range(RIB_N[s]):
+            g = union(g, seg2(u, z, RIBS[s, i, 0], RIBS[s, i, 1], RIBS[s, i, 2], RIBS[s, i, 3]) - RIBS[s, i, 4], 3.0)
+        g = meet(g - (R_RIB - r) * TD, r - R_RIB, 1.0)
+        d = union(d, g, 2.5)
+        # the tapped bosses run out into the ribs; the flanges
+        d = union(d, meet(l, (r - 47.0 - az) * 0.70710678, 3.0), 3.0)
+        d = union(d, meet(union(r - R_EDGE, l, 4.0), Z_FL + (r - R_OUT) * TD - az, 1.2), 2.5)
+    # bosses on the barrel
+    if s == 0:
+        d = boss(d, u, v, z, Y_PORT, D.COOLANT_PORTS[1]["z"], PORT_BOSS_D / 2, X_PORT, 4.0)
+        d = boss(d, u, v, z, EARTH["y"], EARTH["z"], 10.5, EARTH["x"], 3.5)
+    elif s == 2:
+        d = boss(d, u, v, z, Y_PORT, D.COOLANT_PORTS[0]["z"], PORT_BOSS_D / 2, X_PORT, 4.0)
+        q = max(box2(u - LVPORT["y"], z - LVPORT["z"], 20.5, 10.0, 5.0) - (-LVPORT["x"] - v) * TD, v + LVPORT["x"] - ALLOW)
+        d = union(d, q, 3.0)
+    if s == 0 or s == 2:                       # the stator's locking screws; the pads the first clamping stands on
+        q = math.hypot(u - LOCK_U[0 if s == 0 else 1], z - LOCK_Z) - 10.8 - (R_LOCK_FACE - v) * TD
+        q = max(q, v * C18 + abs(u) * S18 - R_LOCK_FACE - ALLOW)
+        d = union(d, q, 3.5)
+        q = max(box2(u, z, 14.0, 9.0, 3.5) - (131.0 - v) * TD, v - 131.0 - ALLOW)
+        d = union(d, q, 3.0)
+    if y > 60.0:
+        d = boss(d, x, y, z, VENT["x"], VENT["z"], 10.8, VENT["y"], 3.5)
+        q = math.hypot(x, z - EYE["z"])
+        w = max(q - 12.5 - (EYE["y"] - y) * TD, y - EYE["y"] - ALLOW)
+        w = union(w, meet(abs(z - EYE["z"]) - 2.0 - (141.0 - y) * TD, (y - 141.0 + (abs(x) - 12.0) * 0.52) / 1.127, 1.5), 3.0)
+        w = union(w, meet(abs(x) - 2.0 - (141.0 - y) * TD, (y - 141.0 + (abs(z - EYE["z"]) - 12.0) * 0.62) / 1.177, 1.5), 3.0)
+        d = union(d, w, 4.0)
+    if y > 85.0 and z < -10.0:
+        grow = (Y_LID - y) * TD
+        b = box_outline(x, z, grow)
+        q = max(box2(x, z + Z_END + ALLOW - PAD_HZ, PAD_X, PAD_HZ, 5.0) - (y - 172.0) * 0.0, 138.0 - y)
+        b = union(b, q, 1.2)
+        # stiffening ribs down its sides
+        w = 1e3
+        for k in range(3):
+            w = min(w, abs(z + 92.0 - 20.0 * k) - 1.5)
+        w = max(w - grow * 0.5, abs(x) - BX - 3.0 - grow, 50.0 - abs(x))
+        q = 1e3
+        for k in range(3):
+            q = min(q, abs(x - 37.0 * (k - 1)) - 1.5)
+        q = max(q - grow * 0.5, z - BZ1 - 3.0 - grow, -46.0 - z)
+        w = meet(min(w, q), (y - 161.0 + 1.3 * max(abs(x) - BX, z - BZ1)) / 1.64, 1.2)
+        b = union(b, w, 2.5)
+        d = union(d, max(b, y - Y_LID - ALLOW), 4.0)
+        # its cavity, the lands for the terminal block, the window
+        shrink = (Y_LID - y) * TDI
+        c = meet(box_cavity(x, z, shrink), R_OUT - r, 4.0)
+        d = cut(d, c, 2.0)
+        q = 1e3
+        for k in range(4):
+            q = min(q, box2(x - LANDS[k, 0], z - BLK_M, LANDS[k, 1], BLK_H, 3.0))
+        d = union(d, max(q - (Y_BLOCK - y) * TD, y - Y_BLOCK - ALLOW), 3.0)
+        w = max(box2(x, z - WZM, WINDOW["x"][1], WHZ, WINDOW["r"]) - (y - 120.0) * TDI, y - 134.0)
+        d = cut(d, w, 1.5)
+    if y < -40.0:
+        d = boss(d, x, -y, z, DRAIN["x"], DRAIN["z"], 10.0, -DRAIN["y"], 3.5)
+        ax, w = abs(x), -y
+        dep = 150.0 - w
+        q = max(math.hypot(ax - FEET_X, az - FEET_Z) - 14.0 - dep * TD, w - 150.0 - ALLOW, 60.0 - w)
+        web = meet(max(abs(ax - FEET_X) - 2.7 - dep * TD, az - FEET_Z), (w - 113.0 - 0.0115 * z * z) * 0.8, 1.8)
+        q = union(q, max(web, 60.0 - w), 4.0)
+        pl = max((w - 125.5 - (ax - 14.0) * 0.46) / 1.101, (ax - 90.0) * 0.9774 + (w - 146.0) * 0.2130)
+        gu = meet(abs(az - FEET_Z) - 2.4 + pl * TD, pl, 1.8)
+        q = union(q, max(gu, 40.0 - w), 4.0)
+        d = union(d, q, 5.0)
+    return max(d, az - Z_END - ALLOW)
+
+
+@K.helper
+def fold(x, y, a0, pitch):
+    """Into the sector of the nearest spoke: (across it, along it)."""
+    p = math.atan2(y, x) - math.radians(a0)
+    q = math.radians(pitch)
+    p -= q * math.floor(p / q + 0.5)
+    r = math.sqrt(x * x + y * y)
+    return r * math.sin(p), r * math.cos(p)
+
+
+@K.helper
+def ringdots(x, y, r, a0, n):
+    """Distance to the nearest of n points on a circle."""
+    u, v = fold(x, y, a0, 360.0 / n)
+    return math.hypot(u, v - r)
+
+
+@K.helper
+def outline_shield(x, y):
+    """The housing's flange outline again, a hair smaller, so that the joint shows an even step."""
+    r = math.sqrt(x * x + y * y)
+    if abs(x) >= abs(y):
+        u, v, s = y, abs(x), (0 if x > 0 else 2)
+    else:
+        u, v, s = x, abs(y), (1 if y > 0 else 3)
+    return union(r - R_EDGE, flange2(u, v, s, r), 4.0) + 0.3
+
+
+SI = Z_END - 0.6                               # the inner face of the shields' web (s = |z|)
+SO = 119.0                                     # and its outer face
+
+
+@K.helper
+def shield_common(x, y, s, r, r_web):
+    """What the two shields share: web, rim with its raised seats, spigot. r_web: the rim's inner edge."""
+    o = outline_shield(x, y)
+    top = s - 122.6
+    pad = meet(ringdots(x, y, R_PCD, D.SHIELD_BOLT_ANGLE0, D.SHIELD_BOLTS) - 9.6 + (s - 122.6) * TD, s - Z_DE_SEAT - ALLOW, 0.4)
+    rim = meet(o + (s - Z_END) * TD, union(top, pad, 1.2), 1.4)
+    rim = max(rim, r_web - (s - SO) * TD - r)
+    web = max(s - SO, r - 118.0)
+    d = union(web, rim, 2.5)
+    # the inner face; the spigot stands out of it
+    inner = SI - s
+    sp = max(r - 121.3, 113.0 + (Z_END - s) * TD - r, Z_END - D.SPIGOT_L - ALLOW - s)
+    face = max(Z_END - ALLOW - s, 119.0 - r)
+    inner = min(inner, face)
+    return d, inner, sp
+
+
+@K.field
+def f_shield_de(x, y, s):
+    r = math.sqrt(x * x + y * y)
+    d, inner, sp = shield_common(x, y, s, r, 100.0)
+    # the gearbox land
+    q = max(r - 119.6 + (s - 122.6) * TD, 98.7 - r, s - GEAR["z"] - ALLOW)
+    d = union(d, q, 1.5)
+    u, v = fold(x, y, D.SHIELD_BOLT_ANGLE0, 36.0)
+    # hub and ribs outside
+    hub = max(r - 37.6 - (Z_DE_HUB - s) * TD, s - Z_DE_HUB - ALLOW)
+    top = s - 121.0 - (v - 37.0) * 0.062
+    rib = max(meet(abs(u) - 1.9 + top * TD, top, 1.3), v - 104.0, 20.0 - v)
+    d = union(d, union(hub, rib, 3.0), 3.0)
+    # the drain: oil that passes the gearbox's own seal finds its way out below
+    if y < 0:
+        d = cut(d, max(abs(x) - 4.0 - (s - 123.0) * TD, 123.0 - s, 90.0 - r), 1.2)
+    d = max(d, inner)
+    # inside: hub, ten webs set between the outer ribs, bosses of the gearbox's screws and dowels
+    tube = max(r - 43.8 - (s - 90.0) * TD, D.SHIELD_DE_Z[0] - ALLOW - s)
+    u2, v2 = fold(x, y, D.SHIELD_BOLT_ANGLE0 + 18.0, 36.0)
+    slope = (94.0 + (v2 - 43.0) * 0.86 - s) / 1.319
+    gus = max(meet(abs(u2) - 1.6 - (s - 94.0) * TD, slope, 1.2), 20.0 - v2)
+    # the land is cored out from inside between the bosses
+    core = max(abs(r - 107.0) - 4.6 + (s - SI) * TD, s - 120.3)
+    b = ringdots(x, y, GEAR["pcd"] / 2, GEAR["a0"], GEAR["screws"]) - 7.6
+    b2 = min(ringdots(x, y, GEAR["pcd"] / 2, GEAR["dowels"][0], 2) - 6.6, abs(u2) - 1.7)
+    core = cut(core, min(b, b2) - (s - 104.0) * TD, 2.0)
+    d = cut(d, core, 1.5)
+    ins = union(union(tube, gus, 3.0), sp, 2.0)
+    ins = union(ins, max(b - (s - 104.0) * TD, 105.2 - s), 2.0)
+    ins = union(ins, max(ringdots(x, y, GEAR["pcd"] / 2, GEAR["dowels"][0], 2) - 6.6 - (s - 104.0) * TD, 112.0 - s), 2.0)
+    return union(d, max(ins, s - 118.0), 3.0)
+
+
+@K.field
+def f_shield_nde(x, y, s):
+    r = math.sqrt(x * x + y * y)
+    d, inner, sp = shield_common(x, y, s, r, 113.5)
+    # the resolver's housing: a thick round boss, milled in front
+    zc = -RES_FACE_Z
+    hub = max(r - RES["land_d"] / 2 - (zc - s) * TD, s - zc - ALLOW)
+    u, v = fold(x, y, D.SHIELD_BOLT_ANGLE0, 36.0)
+    top = s - 123.0 + (v - 66.0) * 0.012
+    rib = max(meet(abs(u) - 1.9 + top * TD, top, 1.3), v - 119.0, 20.0 - v)
+    ring = max(meet(abs(r - 91.0) - 1.7 + (s - 121.6) * TD, s - 121.6, 1.2), 0.0 * r - 1.0)
+    d = union(d, union(union(hub, rib, 3.0), ring, 2.5), 3.0)
+    d = max(d, inner)
+    # inside: the bearing's hub, webs, and the thick boss cored out between its screw bosses
+    core = max(abs(r - 52.0) - 9.6 + (s - SI) * TD, s - 117.6)
+    b5 = ringdots(x, y, RES["pcd"] / 2, RES["a0"], RES["screws"]) - 5.4 - (s - 108.0) * TD
+    b4 = ringdots(x, y, RES["clamp_pcd"] / 2, RES["clamp_a"][0], 3) - 4.8 - (s - 108.0) * TD
+    bw = math.hypot(x, y + RES["clamp_pcd"] / 2) - 6.6 - (s - 108.0) * TD
+    core = cut(core, min(min(b5, b4), bw), 2.0)
+    d = cut(d, core, 1.5)
+    tube = max(r - 38.8 - (s - 90.0) * TD, -D.SHIELD_NDE_Z[1] - ALLOW - s)
+    u2, v2 = fold(x, y, D.SHIELD_BOLT_ANGLE0 + 18.0, 36.0)
+    slope = (94.0 + (v2 - 38.0) * 0.72 - s) / 1.232
+    gus = max(meet(abs(u2) - 1.6 - (s - 94.0) * TD, slope, 1.2), 20.0 - v2)
+    ins = union(union(tube, gus, 3.0), sp, 2.0)
+    ins = union(ins, max(b5, 108.6 - s), 2.0)
+    ins = union(ins, max(b4, 109.8 - s), 2.0)
+    return union(d, max(ins, s - 117.0), 3.0)
+
+
+@K.field
+def f_resolver_cover(x, y, s):
+    r = math.sqrt(x * x + y * y)
+    zc = -RES_FACE_Z
+    dots = ringdots(x, y, RES["pcd"] / 2, RES["a0"], RES["screws"])
+    o = union(r - 57.5, dots - 6.6, 4.0) + (s - zc) * TD
+    seat = meet(dots - 6.0 + (s - 127.0) * TD, s - zc - 4.0 - ALLOW, 0.4)
+    fl = meet(o, union(s - zc - 3.9, max(seat, r - 200.0), 1.0), 1.2)
+    dome = meet(r - 53.6 + (s - zc) * 0.055, s - 139.0, 7.0)
+    d = union(fl, dome, 3.0)
+    # shallow ribs across the front, and the connector's pad
+    q = box2(x, y - LV_OPEN["y"], 25.5, 10.8, 5.0) + (s - 139.0) * TD
+    d = union(d, max(q, s + LV_OPEN["z"] - 0.9, 130.0 - s), 2.0)
+    cav = meet(r - 50.0 + (s - zc) * 0.03, s - 135.4, 5.0)
+    bosses = min(math.hypot(x - LV_OPEN["screw_dx"], y - LV_OPEN["y"]), math.hypot(x + LV_OPEN["screw_dx"], y - LV_OPEN["y"])) - 4.4
+    cav = cut(cav, max(bosses - (s - 130.0) * TD, 130.3 - s), 1.5)
+    d = cut(d, cav, 0.6)
+    d = cut(d, box2(x, y - LV_OPEN["y"], LV_OPEN["w"] / 2, LV_OPEN["h"] / 2, LV_OPEN["r"]) - (s - 138.0) * TD, 0.5)
+    return max(d, zc - ALLOW - s)
+
+
+GASKET_W, GASKET_D, GASKET_OFF = 2.4, 1.7, 1.9
+
+
+@K.field
+def f_terminal_cover(x, y, z):
+    t = Y_LID + LID_T
+    q = box2(x, z + Z_END + ALLOW - PAD_HZ, PAD_X, PAD_HZ, 5.0)
+    o = union(box_outline(x, z, 0.0), q, 1.2) + 0.25 + (y - Y_LID) * TD
+    o = max(o, -Z_END + 0.3 - z)
+    c = 1e3
+    for i in range(8):
+        c = min(c, math.hypot(x - LID[i, 0], z - LID[i, 1]))
+    seat = meet(c - 5.6 + (y - t) * TD, y - t - ALLOW, 0.3)
+    d = meet(o, union(y - t + 0.8, seat, 1.0), 1.3)
+    # the raised field and its ribs
+    fld = meet(box2(x, z - CZM + 0.5, 50.0, 25.5, 6.0) + (y - 179.0) * TD, y - 179.0, 1.5)
+    d = union(d, fld, 2.0)
+    w = 1e3
+    for k in range(3):
+        w = min(w, abs(abs(x) - 30.0 - 7.0 * k) - 1.3)
+    w = meet(max(w + (y - 181.0) * TD, abs(z - CZM + 0.5) - 21.5), y - 181.0, 1.0)
+    d = union(d, max(w, 176.0 - y), 1.5)
+    # hollow below the field; the gasket's groove
+    hol = meet(box2(x, z - CZM + 0.5, 46.0, 21.5, 5.0) + (y - Y_LID) * TD, y - 174.6, 2.5)
+    d = cut(d, hol, 0.8)
+    g = abs(box_cavity(x, z, 0.0) - GASKET_OFF) - GASKET_W / 2 + (y - Y_LID) * TD
+    d = cut(d, max(g, y - Y_LID - GASKET_D), 0.25)
+    return max(d, Y_LID - ALLOW - y)

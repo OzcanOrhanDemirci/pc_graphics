@@ -48,16 +48,16 @@ ROTOR = dict(
     apex=55.4,           # X where the two centre lines would meet
     mag_s=3.8,           # from there along the leg to the magnet's inner end
     glue=0.10,           # adhesive on each broad face: the pocket is 0.2 thicker than the magnet
-    end_play=0.15,       # between the magnet's ends and the shoulders that hold it
-    shoulder=1.3,        # height of the two shoulders in the pocket's inner wall, which keep the magnet from sliding
-    relief_r=0.40,       # round relief at the shoulders' feet, so that the magnet's edges stand free
+    end_play=0.15,       # between the magnet's outer end and the shoulder that holds it
+    shoulder=1.3,        # height of the shoulder in the pocket's inner wall: the spin pushes the magnet against it
+    relief_r=0.60,       # round relief at the shoulder's foot, so that the magnet's edge stands free
     post=2.2,            # the centre post between the two pockets: carries the pole piece in tension
     bridge=1.2,          # the outer bridges under the air gap: thickness of steel left at the rim
     bar_phi0=14.6,       # the bridge begins here, degrees from the d axis: the edge of the pole piece
     bar_phi1=18.8,       # and ends here: the barrier's far wall (the q axis is at 22.5)
     bar_r=1.30,          # corner radii of the outer barrier (the bridge's ends)
     post_r=1.60,         # corner radii of the inner barrier (the post's ends)
-    edge_r=0.35,         # the sheet's own outward corners inside a pocket (the shoulders)
+    edge_r=0.35,         # the sheet's own outward corners inside a pocket (the shoulder)
     hole_ri=32.5,        # lightening hole on every q axis: its inner and outer arcs
     hole_ro=46.0,
     hole_web=11.0,       # width of the parallel spoke left between two holes, on the d axis
@@ -199,13 +199,13 @@ def _leg_poly(sn):
 
 
 def _pocket0(tol):
-    """The pocket on the +Y side of pole 0: the magnet's seat, a barrier at each end, shoulders and reliefs."""
+    """The pocket on the +Y side of pole 0: the magnet's seat, a barrier at each end, the shoulder and its relief."""
     r = ROTOR
     Ro = D.ROTOR_OD / 2
     s0, s1 = r["mag_s"], r["mag_s"] + r["mag_w"]
     e0, e1 = s0 - r["end_play"], s1 + r["end_play"]
     nt = r["mag_t"] / 2 + r["glue"]                    # half the seat's thickness
-    nb = -nt + r["shoulder"]                           # the barriers' inner wall: the shoulders' tops
+    nb = -nt + r["shoulder"]                           # the outer barrier's inner wall: the shoulder's top
     seat = _leg_poly([(e0, -nt), (e1, -nt), (e1, nt), (e0, nt)])
 
     # the barrier at the rim: from the magnet's end out to the bridge's inner arc between bar_phi0 and bar_phi1
@@ -223,17 +223,16 @@ def _pocket0(tol):
     # its corners are rounded together with the seat's full height, so that the radius may be as large as the seat allows
     outer = outer.intersection(_round_out(unary_union([outer, seat]), r["bar_r"], tol))
 
-    # the barrier at the post: its wall is parallel to the d axis, half the post away from it
-    inner = _leg_poly([(e0 + 4, nb), (e0 + 4, nt), (e0 - 30, nt), (e0 - 30, nb)])
+    # the barrier at the post: its wall is parallel to the d axis, half the post away from it. No shoulder here: the
+    # spin pushes the magnet outwards, and a relief at the post's foot would sit where the sheet is stressed most
+    inner = _leg_poly([(e0 + 4, -nt), (e0 + 4, nt), (e0 - 30, nt), (e0 - 30, -nt)])
     inner = inner.intersection(box(0, r["post"] / 2, 200, 100))
     inner = _round_out(inner, r["post_r"], tol)
 
     p = unary_union([seat, outer, inner])
-    # reliefs where the seat's inner wall meets the shoulders
+    # the relief where the seat's inner wall meets the shoulder
     k = r["relief_r"]
-    ears = [Point(_leg(e0 + 0.35 * k, -nt + 0.35 * k)).buffer(k, quad_segs=_qs(k, tol)),
-            Point(_leg(e1 - 0.35 * k, -nt + 0.35 * k)).buffer(k, quad_segs=_qs(k, tol))]
-    p = unary_union([p, *ears])
+    p = unary_union([p, Point(_leg(e1 - 0.35 * k, -nt + 0.35 * k)).buffer(k, quad_segs=_qs(k, tol))])
     p = _round_in(p, r["edge_r"], tol)
     assert p.geom_type == "Polygon", p.geom_type
     return _clean(p)

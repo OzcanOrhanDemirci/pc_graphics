@@ -37,7 +37,7 @@ RAMP = 0.14                      # share of a bend's length in which its curvatu
 
 # weld end (-z)
 WELD_PITCH = 3.50                # radial pitch of the layers where they are welded: the legs are spread before twisting
-WELD_R0 = 75.70                  # "layer 0", the jumpers; layer l stands at WELD_R0 + l * WELD_PITCH
+WELD_R0 = 75.50                  # "layer 0", the jumpers; layer l stands at WELD_R0 + l * WELD_PITCH
 WELD_BEND_END = 96.6             # zeta where the second bend ends and the straight, axial end begins
 WELD_END = 103.4                 # zeta of the cut ends, all flush
 STRIP = 6.6                      # length stripped of its film by laser
@@ -60,36 +60,38 @@ def slot_r(l):
 
 
 # ---------------------------------------------------------------------------------------------------- shells and tracks
-@njit(cache=True)
-def _flare(z, z0, L):
-    """0 .. 1 with two continuous derivatives, and its slope."""
-    t = (z - z0) / L
-    if t <= 0:
-        return 0.0, 0.0
-    if t >= 1:
-        return 1.0, 0.0
-    return t * t * t * (10 + t * (-15 + 6 * t)), 30 * t * t * (1 - t) * (1 - t) / L
+SH0, SHD, SHN = 70.0, 0.005, 6001                        # a shell's table: zeta 70 .. 100
 
 
 @njit(cache=True)
-def _run(ds, phi, psi, z0, r_slot, spread, fz0, fL, zout, rout, tout, bout, oout):
+def _look(z, tab, slope):
+    q = (z - SH0) / SHD
+    if q <= 0:
+        return tab[0], 0.0
+    if q >= SHN - 1:
+        return tab[-1], 0.0
+    i = int(q)
+    f = q - i
+    return tab[i] + f * (tab[i + 1] - tab[i]), slope[i] + f * (slope[i + 1] - slope[i])
+
+
+@njit(cache=True)
+def _run(ds, phi, psi, z0, tab, slope, zout, rout, tout, bout, oout):
     """Integrates one leg. phi, psi are given at the 2n+1 half steps of n steps of length ds."""
     n = (len(phi) - 1) // 2
     z, th, off = z0, 0.0, 0.0                    # off: height over the layer's own shell, along its normal
     for i in range(n + 1):
-        f, g = _flare(z, fz0, fL)
-        be = np.arctan(spread * g)
-        zout[i], rout[i], tout[i], bout[i], oout[i] = z, r_slot + spread * f, th, be, off
+        f, g = _look(z, tab, slope)
+        be = np.arctan(g)
+        zout[i], rout[i], tout[i], bout[i], oout[i] = z, f, th, be, off
         if i == n:
             break
-        # midpoint rule on the shell's meridian; the offset is measured along the normal, so the shell's own radius rules
-        r = r_slot + spread * f + off * np.cos(be)
         a, b = phi[2 * i], psi[2 * i]
         zm = z + 0.5 * ds * np.cos(b) * np.cos(a) * np.cos(be)
         om = off + 0.5 * ds * np.sin(b)
-        f, g = _flare(zm, fz0, fL)
-        be = np.arctan(spread * g)
-        r = r_slot + spread * f + om * np.cos(be)
+        f, g = _look(zm, tab, slope)
+        be = np.arctan(g)
+        r = f + om * np.cos(be)
         a, b = phi[2 * i + 1], psi[2 * i + 1]
         z += ds * np.cos(b) * np.cos(a) * np.cos(be)
         th += ds * np.cos(b) * np.sin(a) / r
@@ -113,11 +115,11 @@ class Leg:
     """One end of a wire from the slot's mouth outwards: the centre line on a fine grid of its length s, with frames.
     dirn: +1 the leg turns towards +theta, -1 towards -theta. end: +1 the crown, -1 the weld end."""
 
-    def __init__(self, s, phi, psi, r_slot, spread, fz0, fL):
+    def __init__(self, s, phi, psi, shell):
         n = (len(s) - 1) // 2
         ds = (s[-1] - s[0]) / n
         z, r, t, b, o = (np.empty(n + 1) for _ in range(5))
-        _run(ds, phi, psi, EXIT, r_slot, spread, fz0, fL, z, r, t, b, o)
+        _run(ds, phi, psi, EXIT, *shell, z, r, t, b, o)
         self.s, self.zeta, self.rs, self.th, self.beta, self.off = s[::2], z, r, t, b, o
         self.phi, self.psi, self.L = phi[::2], psi[::2], s[-1]
 
@@ -172,26 +174,64 @@ def weld_r(l):
     return WELD_R0 + l * WELD_PITCH
 
 
-def weld_flare(l):
-    """Where a layer leaves its slot's radius for the welding radius: the outer layers first, so that the shells fan out
-    and never press on one another. (start, length)"""
-    return 74.3 + 0.42 * (6 - l), 13.5
+FAN_Z = (74.0, 90.6)             # the spreading bends: the first about a centre outside at this zeta, the second inside at that
+FAN_R = (5.6, 5.0)               # centre-line radii of the outermost layer in the first and of the innermost in the second
+FAN_FIRST = (74.6, 15.0)         # layer 1 has no neighbour inside and is spread sooner: that leaves the room for the jumpers
 
 
-def _weld_leg(l, phi0, K, spread):
+def _smooth(r, width=1.2):
+    k = int(width / SHD) | 1
+    w = np.hanning(k + 2)[1:-1]
+    return np.convolve(np.pad(r, k // 2, mode="edge"), w / w.sum(), mode="valid")
+
+
+@lru_cache(maxsize=None)
+def _shell_table(l, crown):
+    """r(zeta) of a layer's shell in an end winding. Weld end: as a stack of flat bars bends, about common centres, so that
+    neighbouring layers part evenly and never press on one another."""
+    z = SH0 + SHD * np.arange(SHN)
+    r0 = slot_r(l)
+    if crown:
+        t = np.clip((z - 74.3 - 0.2 * (6 - l)) / 9.0, 0, 1)
+        return r0 + (crown_r(l) - r0) * t ** 3 * (10 + t * (-15 + 6 * t))
+    r1 = weld_r(l)
+    if l == 1:
+        t = np.clip((z - FAN_FIRST[0]) / FAN_FIRST[1], 0, 1)
+        return r0 + (r1 - r0) * t ** 3 * (10 + t * (-15 + 6 * t))
+    ca, cb = slot_r(6) + FAN_R[0], weld_r(1) - FAN_R[1]                      # radii of the two centres
+    V, H = FAN_Z[1] - FAN_Z[0], ca - cb
+    ra, rb = ca - r0, r1 - cb
+    # the straight cone between touches both circles: H cos b + V sin b = ra + rb
+    A = hypot(H, V)
+    be = atan2(V, H) - acos(min(1.0, (ra + rb) / A))
+    assert (ra + rb) <= A, "the spread is too steep"
+    za, zb = FAN_Z[0] + ra * sin(be), FAN_Z[1] - rb * sin(be)
+    r = np.where(z < FAN_Z[0], r0, np.where(z < za, ca - np.sqrt(np.maximum(ra ** 2 - (z - FAN_Z[0]) ** 2, 0)),
+        np.where(z < zb, ca - ra * cos(be) + (z - za) * tan(be), np.where(z < FAN_Z[1], cb + np.sqrt(np.maximum(rb ** 2 - (FAN_Z[1] - z) ** 2, 0)), r1))))
+    return _smooth(r)
+
+
+def shell(l, crown=False, left=1.0):
+    """(r, slope) tables; left: how much of the spread is still there."""
+    r = _shell_table(l, crown)
+    r = slot_r(l) + left * (r - slot_r(l))
+    return r, np.gradient(r, SHD)
+
+
+def _weld_leg(l, phi0, K, sh):
     s = _grid(K)
     Lb = bend_len(phi0, R_EDGE)
     phi = phi0 * np.minimum(bend(s / Lb) if Lb > 0 else 0 * s, bend((K - s) / Lb) if Lb > 0 else 0 * s) if Lb > 1e-9 else 0 * s
-    return Leg(s, phi, 0 * s, slot_r(l), spread, *weld_flare(l))
+    return Leg(s, phi, 0 * s, sh)
 
 
 @lru_cache(maxsize=None)
 def weld_design(l):
     """(phi0, K): the leg's angle and its length from the slot's mouth to the straight end, for the finished twist."""
-    sp = weld_r(l) - slot_r(l)
+    sh = shell(l)
 
     def f(p, k):
-        return _weld_leg(l, p, k, sp).end
+        return _weld_leg(l, p, k, sh).end
     p, k = _solve2(f, (1.10, 40.0), np.array([WELD_BEND_END, W.TWIST * SLOT]))
     return float(p), float(k)
 
@@ -200,7 +240,7 @@ def weld_design(l):
 def weld_leg(l, tau):
     """The leg at untwist tau: 0 twisted and welded, 1 straight. The length K is the same in all of them."""
     p0, K = weld_design(l)
-    sp = (weld_r(l) - slot_r(l)) * float(spread_left(tau))
+    sp = shell(l, left=float(spread_left(tau)))
     want = W.TWIST * SLOT * (1 - tau)
     if want < 1e-12:
         return _weld_leg(l, 0.0, K, sp)
@@ -233,10 +273,6 @@ def crown_r(l):
     return slot_r(1) + (l - 1) * CROWN_PITCH
 
 
-def crown_flare(l):
-    return 74.3 + 0.2 * (6 - l), 9.0
-
-
 def _step_half():
     """Half of the step between two layers: (length, largest climb angle) for bends of R_STEP with ramps."""
     lo, hi = 0.05, 1.5
@@ -249,7 +285,7 @@ def _step_half():
     return bend_len(m, R_STEP), m
 
 
-def _crown_leg(l, phi1, ell, step, rise):
+def _crown_leg(l, phi1, ell, step, rise, sh):
     """From the slot's mouth to the top of the head. rise +1: an odd layer climbing outwards, -1: an even one inwards."""
     L1, L2, L3 = bend_len(phi1, R_EDGE), bend_len(phi1 - CROWN_STEEP, R_REV), bend_len(pi / 2 - CROWN_STEEP, R_HEAD) * HEAD_HALF
     b1, b2, b3, b4 = L1 + ell, L1 + ell + L2, L1 + ell + L2 + STEEP_LEN, L1 + ell + L2 + STEEP_LEN + L3
@@ -257,7 +293,7 @@ def _crown_leg(l, phi1, ell, step, rise):
     phi = phi1 * bend(s / L1) - (phi1 - CROWN_STEEP) * bend((s - b1) / L2) + (pi / 2 - CROWN_STEEP) * _head((s - b3) / L3)
     Ls, pm = step
     psi = rise * pm * bend((s - (b4 - Ls)) / Ls)
-    return Leg(s, phi, psi, slot_r(l), crown_r(l) - slot_r(l), *crown_flare(l))
+    return Leg(s, phi, psi, sh)
 
 
 # the head's bend is symmetric about its top, so its first half has a ramp only at its beginning
@@ -274,12 +310,12 @@ def _head(t):
 
 @lru_cache(maxsize=None)
 def crown_leg(l):
-    step, rise = _step_half(), (1 if l % 2 else -1)
+    step, rise, sh = _step_half(), (1 if l % 2 else -1), shell(l, crown=True)
 
     def f(p, e):
-        return _crown_leg(l, p, e, step, rise).end
+        return _crown_leg(l, p, e, step, rise, sh).end
     p, e = _solve2(f, (1.13, 14.0), np.array([CROWN_APEX, W.TWIST * SLOT]))
-    leg = _crown_leg(l, float(p), float(e), step, rise)
+    leg = _crown_leg(l, float(p), float(e), step, rise, sh)
     leg.phi1, leg.ell = float(p), float(e)
     return leg
 
@@ -659,6 +695,7 @@ def _bead(seed):
     n = g.uniform(2.9, 3.4)
     c, q = np.cos(fi), np.sin(fi)
     ray = (abs(c / a) ** n + abs(q / b) ** n) ** (-1 / n)
+    oval = (abs(c / a) ** 2 + abs(q / b) ** 2) ** -0.5
     ray *= 1 + sum(g.uniform(-0.012, 0.012) * np.cos(k * fi + g.uniform(0, 6.3)) for k in (1, 2, 3, 5))
     # the bars' outline along the same direction
     ax, ay, r = HB + PINCH_GAP / 2, WB / 2, RB
@@ -687,7 +724,7 @@ def _bead(seed):
         H.append(hb - (hb + deep) * cos(t))
     w0, ph = g.uniform(0.21, 0.27), g.uniform(0, 6.3)
     for t in v:                                                                    # the dome
-        R.append(ray * cos(t))
+        R.append((ray + (oval - ray) * sin(t) ** 1.5) * cos(t))
         H.append(np.full(na, hb + (top - hb) * sin(t) ** g.uniform(0.96, 0.98)))
     R, H = np.array(R), np.array(H)
     X, Y = R * c, R * q
@@ -758,6 +795,76 @@ def build_welds():
             phase=[j["phase"] for j, _ in mine], path=[j["path"] for j, _ in mine])
         print(f"  weld_{b + 1}: {len(mine)} joints, {info['triangles']} triangles, inverted {info['inverted']}, height "
               f"{-info['lo'][2]:.2f}, {info['volume_mm3']:.1f} mm3", flush=True)
+
+
+# ------------------------------------------------------------------------------------------------------------- jumpers
+JUMP_GAP = 0.45                  # between the two nested jumpers
+
+
+def _jumper_line(span):
+    """Unrolled centre line of a jumper on the cylinder of layer 0: (s, x along the bore, zeta, heading), on a fine grid.
+    heading: 0 outwards (away from the core), pi / 2 along +theta."""
+    Lb = bend_len(pi / 2, R_EDGE)
+    t = np.linspace(0, 1, 4001)
+    reach = np.trapezoid(np.cos(pi / 2 * bend(t)), t) * Lb                    # what a square bend takes along either leg
+    over = np.trapezoid(np.sin(pi / 2 * bend(t)), t) * Lb
+    L0 = STRIP + (WI + JUMP_GAP if span == 7 else 0.0)                       # the long one runs outside the short one
+    mid = span * SLOT * WELD_R0 - 2 * over
+    L = 2 * L0 + 2 * Lb + mid
+    s = np.linspace(0, L, int(L / GRID) | 1)
+    head = pi - pi / 2 * bend((s - L0) / Lb) - pi / 2 * bend((s - L0 - Lb - mid) / Lb)
+    x = np.concatenate([[0], np.cumsum(0.5 * (np.sin(head[1:]) + np.sin(head[:-1])) * np.diff(s))])
+    z = WELD_END + np.concatenate([[0], np.cumsum(0.5 * (np.cos(head[1:]) + np.cos(head[:-1])) * np.diff(s))])
+    return s, x, z, head
+
+
+@lru_cache(maxsize=None)
+def _jumper_cache(span):
+    return _jumper_line(span)
+
+
+def jumper_track(span, s):
+    """Frames of a jumper whose first end stands at row 0, its second at row `span`."""
+    S0, X, Z, Hd = _jumper_cache(span)
+    x, z, h = (np.interp(s, S0, a) for a in (X, Z, Hd))
+    L = S0[-1]
+    e = np.minimum(s, L - s)                                                  # length from the nearer end
+    a, b = STRIP + 3.0, STRIP - 1.6
+    t = np.clip((a - e) / (a - b), 0, 1)
+    d = pinch(0, True)
+    w, dw = t * t * (3 - 2 * t), 6 * t * (1 - t) / (a - b) * np.where(s < L / 2, -1, 1)
+    r = WELD_R0 + d * w
+    th = x / WELD_R0
+    er = np.stack([np.cos(th), np.sin(th), 0 * th], 1)
+    et = np.stack([-np.sin(th), np.cos(th), 0 * th], 1)
+    C = er * r[:, None]
+    C[:, 2] = -z
+    T = et * np.sin(h)[:, None]
+    T[:, 2] = -np.cos(h)
+    T = T + er * (d * dw)[:, None]
+    return Track(C, T / np.linalg.norm(T, axis=1)[:, None], er, np.asarray(s, float))
+
+
+def build_jumpers():
+    for span in (5, 7):
+        mine = [j for j in W.jumpers() if abs(j["span"]) == span]
+        fn = lambda s, tau, span=span: jumper_track(span, s)
+        L = _jumper_cache(span)[0][-1]
+        p = M.Part(f"jumper_{span}", tr=f"Dönüş köprüsü, {span} oluk", en=f"Reversal jumper, {span} slots")
+        rings = ring_places(fn, 0, L, must=(STRIP, L - STRIP))
+        stripped_wire(p, fn, L, rings)
+        first = [j["rows"][0] if j["span"] > 0 else j["rows"][1] for j in mine]
+        info = p.save(
+            instances=[M.rot_z(r * 360 / D.SLOTS) for r in first], **GROUP_W, material=COPPER_NAME, density=RHO_CU,
+            mass_g=round((A_CU * L * RHO_CU + A_PI * (L - 2 * STRIP) * RHO_PI) / 1000, 2), copper_g=round(A_CU * L * RHO_CU / 1000, 2),
+            length_mm=round(L, 2),
+            process=dict(tr="Aynı yassı telden bükülür, iki ucu 1. katmanın uçlarına lazerle kaynatılır", en="Bent from the same flat wire, both ends laser-welded to ends of layer 1"),
+            fit=dict(tr="Deliğin 74,0 mm yarıçapının dışında kalır", en="Stays outside the bore radius of 74.0 mm"),
+            note=dict(tr="Akım dıştan içe altı katmanı dolaşıp buraya gelir; köprü onu faz kuşağının öbür oluğuna geçirir ve geri yollar. İki yol böylece tam eşit olur.",
+                      en="The current has spiralled in through six layers when it gets here; the jumper moves it to the other slot of the phase belt and sends it back. That makes the two paths exactly equal."),
+            phase=[j["phase"] for j in mine], path=[j["path"] for j in mine], rows=[list(j["rows"]) for j in mine])
+        print(f"  jumper_{span}: {len(mine)} pieces, length {L:.1f}, {info['triangles']} triangles, inverted {info['inverted']}, "
+              f"z {info['lo'][2]} .. {info['hi'][2]}", flush=True)
 
 
 # -------------------------------------------------------------------------------------------------------------- liners
@@ -872,7 +979,387 @@ def build_liner():
     print(f"  liner: 48 pieces, {info['triangles']} triangles, inverted {info['inverted']}, z {info['lo'][2]} .. {info['hi'][2]}")
 
 
-GROUPS = dict(pins=build_pins, welds=build_welds, liner=build_liner)
+# --------------------------------------------------------------------------------------- phase bars and the star bar
+# Stamped from 2.5 mm copper sheet, bent, powder-coated; only what is welded (the fingers' last 6.6 mm) and what is bolted
+# (the lug's upper face) stays bare. A finger stands beside the end of layer 6 like a seventh layer, so that all 156 joints
+# of the motor are one and the same laser weld. The star bar is a comb rolled onto the fingers' own cylinder, close to the
+# core; the three phase bars are flat plates one storey further out, between it and the welds.
+BAR_T = 2.5
+COAT = 0.30
+FING_W = WB                                                  # a finger is as wide as the bare wire
+FING_R = weld_r(6) + (WELD_PITCH - HB - PINCH_GAP) / 2 + HB / 2 + PINCH_GAP + BAR_T / 2       # its middle radius
+FING_END = STRIP - 0.4                                       # bare length
+BEND = 3.2                                                   # middle radius of the plates' bends: 1.95 inside
+PLATE_Z = 88.6                                               # zeta of the phase bars' middle plane
+PLATE_R = (FING_R + BAR_T / 2 + COAT + 1.9, 113.2)           # their band (bare copper)
+STAR_Z = (75.6, 84.6)                                        # the star bar's band (bare copper)
+LUG = dict(w=14.0, z=(90.5, 104.2), hole=6.6)
+LEAD_OF = dict(U=D.LEAD_X[0], V=D.LEAD_X[1], W=D.LEAD_X[2])
+
+
+def _round_poly(P, radii, tol=0.004):
+    """A closed polygon (counter-clockwise) with its corners rounded to the given radii (0: sharp)."""
+    P = np.asarray(P, float)
+    n, out = len(P), []
+    for i in range(n):
+        a, b, c = P[i - 1], P[i], P[(i + 1) % n]
+        r = radii[i]
+        u, v = a - b, c - b
+        lu, lv = np.linalg.norm(u), np.linalg.norm(v)
+        u, v = u / lu, v / lv
+        ang = acos(float(np.clip(u @ v, -1, 1)))
+        if r <= 0 or ang > pi - 0.02:
+            out.append(b)
+            continue
+        d = min(r / tan(ang / 2), 0.49 * lu, 0.49 * lv)
+        r = d * tan(ang / 2)
+        m = b + (u + v) / np.linalg.norm(u + v) * hypot(d, r)
+        p0, p1 = b + u * d, b + v * d
+        a0, a1 = atan2(*(p0 - m)[::-1]), atan2(*(p1 - m)[::-1])
+        da = (a1 - a0 + pi) % (2 * pi) - pi
+        k = max(2, int(ceil(abs(da) / (2 * acos(max(1 - tol / max(r, 1e-6), 0.5))))))
+        out += [m + r * np.array([cos(t), sin(t)]) for t in a0 + da * np.linspace(0, 1, k + 1)]
+    return np.array(out)
+
+
+def plate(part, poly, t, face, edge=0.35, holes=(), bend=None, face_of=None, steps=5):
+    """A sheet-metal body from its flat outline: poly (k,2) counter-clockwise, middle plane w = 0, thickness t, all edges
+    rounded by `edge`. bend(X (m,3) as (x, y, w), N) -> the same points and normals after bending. The faces' insides are
+    triangulated with extra points so that bent regions stay round. Holes: closed clockwise-or-not outlines."""
+    from shapely.geometry import Polygon as SP
+    from shapely.geometry import MultiPoint
+    rings = [np.asarray(poly, float)] + [np.asarray(h, float)[::-1] if SP(h).exterior.is_ccw else np.asarray(h, float) for h in holes]
+    if not SP(rings[0]).exterior.is_ccw:
+        rings[0] = rings[0][::-1]
+    V, N, T, F, nv = [], [], [], [], 0
+    tops = []
+    for P in rings:
+        e = np.roll(P, -1, 0) - P
+        keep = np.linalg.norm(e, axis=1) > 1e-7
+        P = P[keep]
+        e = np.roll(P, -1, 0) - P
+        e /= np.linalg.norm(e, axis=1)[:, None]
+        q = np.roll(e, 1, 0)
+        n1, n0 = np.stack([e[:, 1], -e[:, 0]], 1), np.stack([q[:, 1], -q[:, 0]], 1)
+        cosa = (n0 * n1).sum(1)
+        m = n0 + n1
+        m /= np.linalg.norm(m, axis=1)[:, None]
+        mit = 1 / np.sqrt(np.clip((1 + cosa) / 2, 0.25, 1))
+        a = np.linspace(-pi / 2, pi / 2, 2 * steps + 1)
+        off = np.concatenate([-edge * (1 - np.cos(a[:steps + 1])), -edge * (1 - np.cos(a[steps:]))])
+        ww = np.concatenate([-(t / 2 - edge) + edge * np.sin(a[:steps + 1]), (t / 2 - edge) + edge * np.sin(a[steps:])])
+        ang = np.concatenate([a[:steps + 1], a[steps:]])
+        # split vertices at real corners so that flat sides stay flat
+        split = cosa < cos(radians(20))
+        idx, nor = [], []
+        for i in range(len(P)):
+            if split[i]:
+                idx += [i, i]
+                nor += [n0[i], n1[i]]
+            else:
+                idx.append(i)
+                nor.append(m[i])
+        idx, nor = np.array(idx), np.array(nor)
+        k, h = len(idx), len(off)
+        X = np.empty((h, k, 3))
+        X[:, :, :2] = P[idx][None] + (m[idx] * mit[idx][:, None])[None] * off[:, None, None]
+        X[:, :, 2] = ww[:, None]
+        Y = np.empty((h, k, 3))
+        Y[:, :, :2] = nor[None] * np.cos(ang)[:, None, None]
+        Y[:, :, 2] = np.sin(ang)[:, None]
+        i, j = np.meshgrid(np.arange(h - 1), np.arange(k), indexing="ij")
+        a_, b_ = (i * k + j).ravel(), (i * k + (j + 1) % k).ravel()
+        T.append(np.concatenate([np.stack([a_, b_, b_ + k], 1), np.stack([a_, b_ + k, a_ + k], 1)]) + nv)
+        V.append(X.reshape(-1, 3)), N.append(Y.reshape(-1, 3))
+        nv += h * k
+        tops.append(P + m * mit[:, None] * (-edge))
+    # the two broad faces: a Delaunay net of the rim and of a grid inside it, kept where it lies inside
+    outer, inner = SP(tops[0]), [SP(q) for q in tops[1:]]
+    region = SP(tops[0], [q for q in tops[1:]])
+    from scipy.spatial import Delaunay
+    x0, y0, x1, y1 = region.bounds
+    g = 0.7
+    gx, gy = np.meshgrid(np.arange(x0 + g / 2, x1, g), np.arange(y0 + g / 2, y1, g))
+    pts = np.stack([gx.ravel(), gy.ravel()], 1)
+    from shapely import contains_xy, distance, points
+    pts = pts[contains_xy(region, pts[:, 0], pts[:, 1])]
+    pts = pts[distance(points(pts), region.boundary) > 0.35]
+    if face_of is None and bend is None:
+        pts = pts[::7]
+    rim = np.concatenate(tops)
+    fine = []
+    for q in tops:                                                                # the rim's long edges get points of their own
+        fine.append(q)
+    A = np.concatenate([rim, pts])
+    tri = Delaunay(A).simplices
+    c = A[tri].mean(1)
+    tri = tri[contains_xy(region, c[:, 0], c[:, 1])]
+    ar = np.cross(np.c_[A[tri[:, 1]] - A[tri[:, 0]], np.zeros(len(tri))], np.c_[A[tri[:, 2]] - A[tri[:, 0]], np.zeros(len(tri))])[:, 2]
+    tri[ar < 0] = tri[ar < 0][:, ::-1]
+    tri = tri[abs(ar) > 1e-9]
+    got = float(abs(ar).sum() / 2)
+    assert abs(got - region.area) < 2e-3 * region.area, ("a face is not covered", got, region.area)
+    for sg in (1, -1):
+        V.append(np.c_[A, np.full(len(A), sg * t / 2)])
+        N.append(np.tile([0, 0, float(sg)], (len(A), 1)))
+        T.append((tri if sg > 0 else tri[:, ::-1]) + nv)
+        nv += len(A)
+    V, N, T = np.concatenate(V), np.concatenate(N), np.concatenate(T)
+    uv = V[:, :2].copy()
+    if bend is not None:
+        V, N = bend(V, N)
+    g_ = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    flip = np.einsum("ij,ij->i", g_, N[T[:, 0]] + N[T[:, 1]] + N[T[:, 2]]) < 0
+    T[flip] = T[flip][:, ::-1]
+    part.add(V, N, T, face, uv)
+
+
+def _dense(P, step=0.45):
+    """The outline with points on its long edges, so that they can bend."""
+    out = []
+    for a, b in zip(P, np.roll(P, -1, 0)):
+        n = max(1, int(ceil(np.linalg.norm(b - a) / step)))
+        out.append(a + (b - a) * np.linspace(0, 1, n, endpoint=False)[:, None])
+    return np.concatenate(out)
+
+
+def _bend_down(q, w, R):
+    """Folds a flat strip: q beyond the bend's start, w above the middle plane; a quarter turn of middle radius R towards +w.
+    Returns (how far it goes on, how far it has risen) and the turned angle."""
+    a = np.clip(q / R, 0, pi / 2)
+    past = np.maximum(q - R * pi / 2, 0)
+    go = np.where(q <= 0, q, (R - w) * np.sin(a))
+    up = np.where(q <= 0, w, R - (R - w) * np.cos(a) + past)
+    return go, up, np.where(q <= 0, 0, a)
+
+
+def phase_bar(ph):
+    """The flat outline of a phase bar's copper in the plane zeta = PLATE_Z, seen from outside (-z), and its bends.
+    Here x is the machine's x, y its y; w grows outwards (towards -z)."""
+    op = W.open_rows()
+    rows = sorted(r for r, o in op.items() if o["phase"] == ph and o["end"] == "phase")
+    return rows, LEAD_OF[ph]
+
+
+def _bar_outline(ph, grow):
+    """Outline (grown by the coat), with its fingers and its lug laid flat."""
+    from shapely.geometry import Polygon as SP, box
+    from shapely.ops import unary_union
+    from shapely import affinity
+    rows, x0 = phase_bar(ph)
+    ri, ro = PLATE_R
+    a = [radians(r * 360 / D.SLOTS) for r in rows]
+    top = D.LEAD_Y - BAR_T / 2 - BEND                                          # where the lug's bend begins (middle plane)
+    lug_len = BEND * pi / 2 + (LUG["z"][1] - (PLATE_Z + BEND))
+    pad = 1.5
+    ends = {"U": (acos(-(abs(x0) - 5.6) / 103.0), a[1] + 0.034), "V": (a[0] - 0.026, pi / 2 + 6.4 / 104),
+            "W": (a[0] - 0.034, acos((abs(x0) - 5.6) / 103.0))}[ph]
+    th = np.linspace(ends[0], ends[1], 160)
+    band = SP(np.concatenate([np.stack([ri * np.cos(th), ri * np.sin(th)], 1), np.stack([ro * np.cos(th[::-1]), ro * np.sin(th[::-1])], 1)]))
+    hw = LUG["w"] / 2
+    cut = box(-200, top, 200, 300)
+    if ph == "V":                                                               # the middle one is a small plate: low beside its lug
+        low = box(-hw, 60, hw, top + 1)
+        band = unary_union([band.intersection(box(-60, 60, 60, 105.6)), band.intersection(low)])
+    band = band.difference(cut)
+    lug = box(x0 - hw, 103.0, x0 + hw, top + lug_len)
+    root = SP([(x0 - 5.4, 100.8), (x0 + 5.4, 100.8), (x0 + hw, 105.4), (x0 + hw, 108), (x0 - hw, 108), (x0 - hw, 105.4)])
+    body = unary_union([band, lug, root])
+    body = body.buffer(1.4, quad_segs=24).buffer(-2.8, quad_segs=24).buffer(1.4, quad_segs=24)
+    # bend reliefs where the lug leaves the band
+    fingers, start = [], FING_R + BEND
+    flen = BEND * pi / 2 + (WELD_END - FING_END - (PLATE_Z + BEND))
+    for t in a:
+        f = box(start - flen, -FING_W / 2, ri + 1.5, FING_W / 2)
+        notch = unary_union([box(ri - 1, s_ * (FING_W / 2 + 0.9) - 0.9, ri + 1.3, s_ * (FING_W / 2 + 0.9) + 0.9).buffer(0) for s_ in (1, -1)])
+        body = body.difference(affinity.rotate(notch, degrees(t), origin=(0, 0)))
+        fingers.append(affinity.rotate(f, degrees(t), origin=(0, 0)))
+    body = body.buffer(-0.35, quad_segs=12).buffer(0.35, quad_segs=12)
+    shape = unary_union([body, *fingers])
+    shape = shape.buffer(0.3, quad_segs=8).buffer(-0.3, quad_segs=8)
+    if grow:
+        shape = shape.buffer(grow, quad_segs=12)
+    assert shape.geom_type == "Polygon" and not shape.interiors, (ph, shape.geom_type)
+    return shape.simplify(0.002), a, x0, top
+
+
+def _bar_bend(a, x0, top):
+    """The bends of a phase bar: fingers inwards and outwards along the axis, the lug's quarter turn to face up."""
+    start = FING_R + BEND
+    hw = LUG["w"] / 2 + 1.0
+
+    def bend(V, N):
+        V, N = V.copy(), N.copy()
+        X, Y, w = V[:, 0].copy(), V[:, 1].copy(), V[:, 2].copy()
+        out = np.stack([X, Y, -(PLATE_Z + w)], 1)
+        nn = np.stack([N[:, 0], N[:, 1], -N[:, 2]], 1)
+        for t in a:
+            c, s_ = cos(t), sin(t)
+            rad, lat = X * c + Y * s_, -X * s_ + Y * c
+            k = (abs(lat) < FING_W / 2 + 0.8) & (rad < start)
+            go, up, ang = _bend_down(start - rad[k], w[k], BEND)
+            r2 = start - go
+            out[k] = np.stack([r2 * c - lat[k] * s_, r2 * s_ + lat[k] * c, -(PLATE_Z + up)], 1)
+            nr, nl, nw = N[k, 0] * c + N[k, 1] * s_, -N[k, 0] * s_ + N[k, 1] * c, N[k, 2]
+            ca, sa = np.cos(ang), np.sin(ang)
+            # inwards (-r) turns into outwards along the axis (+w)
+            n_in, n_up = -nr, nw
+            m_in, m_up = n_in * ca - n_up * sa, n_in * sa + n_up * ca
+            nn[k] = np.stack([-m_in * c - nl * s_, -m_in * s_ + nl * c, -m_up], 1)
+        k = (Y > top) & (abs(X - x0) < hw)
+        go, up, ang = _bend_down(Y[k] - top, w[k], BEND)
+        out[k] = np.stack([X[k], top + go, -(PLATE_Z + up)], 1)
+        ca, sa = np.cos(ang), np.sin(ang)
+        ny, nw = N[k, 1], N[k, 2]
+        nn[k] = np.stack([N[k, 0], ny * ca - nw * sa, -(ny * sa + nw * ca)], 1)
+        nn /= np.linalg.norm(nn, axis=1)[:, None]
+        return out, nn
+    return bend
+
+
+def _circle(c, r, n=96):
+    a = np.linspace(0, 2 * pi, n, endpoint=False)
+    return np.stack([c[0] + r * np.cos(a), c[1] + r * np.sin(a)], 1)
+
+
+def _lathe(p, origin, axis, prof, face):
+    """A small turned body about an axis: prof = [(r, h), ...] walked with the outside on the left; sharp corners."""
+    ax = np.asarray(axis, float)
+    u = np.cross(ax, [0.0, 0.0, 1.0] if abs(ax[2]) < 0.9 else [1.0, 0, 0])
+    u /= np.linalg.norm(u)
+    v = np.cross(ax, u)
+    n = 72
+    t = np.linspace(0, 2 * pi, n + 1)
+    ring = np.cos(t)[:, None] * u + np.sin(t)[:, None] * v
+    for (r0, h0), (r1, h1) in zip(prof[:-1], prof[1:]):
+        d = np.array([r1 - r0, h1 - h0])
+        if np.linalg.norm(d) < 1e-9:
+            continue
+        m = np.array([d[1], -d[0]]) / np.linalg.norm(d)
+        a = origin + ring * r0 + ax * h0
+        b = origin + ring * r1 + ax * h1
+        nn = ring * m[0] + ax * m[1]
+        V = np.concatenate([a, b])
+        i = np.arange(n)
+        T = np.concatenate([np.stack([i, i + 1, i + n + 2], 1), np.stack([i, i + n + 2, i + n + 1], 1)])
+        N = np.concatenate([nn, nn])
+        g = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+        f = np.einsum("ij,ij->i", g, N[T[:, 0]]) < 0
+        T[f] = T[f][:, ::-1]
+        T = T[np.linalg.norm(np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]), axis=1) > 1e-10]
+        p.add(V, N, T, face)
+
+
+def _finger_tip(p, row, faces, base=1.2):
+    """The bare end of a finger, straight along the axis beside the end of layer 6, from inside the coat to the cut."""
+    t = radians(row * 360 / D.SLOTS)
+    er, et = np.array([cos(t), sin(t), 0]), np.array([-sin(t), cos(t), 0])
+    z0, z1 = WELD_END - FING_END - base, WELD_END
+
+    def fn(s, tau):
+        n = len(s)
+        C = er * FING_R + np.outer(-(z0 + s), [0, 0, 1.0])
+        return Track(C, np.tile([0, 0, -1.0], (n, 1)), np.tile(er, (n, 1)), np.asarray(s, float))
+    w = Wire(fn)
+    sec = section(FING_W, BAR_T, 0.35, 4)
+    w.cap(0.0, sec, faces["bare"], -1)
+    w.tube(np.array([0, z1 - z0]), sec, faces["bare"])
+    w.cap(z1 - z0, sec, faces["cut"], 1)
+    w.into(p)
+
+
+BAR_META = dict(material=dict(tr="Cu-ETP bakır sac 2,5 mm, turuncu epoksi toz kaplı, pabuçlar kalaylı", en="Cu-ETP copper sheet 2.5 mm, orange epoxy powder coat, lugs tinned"),
+                density=RHO_CU, process=dict(tr="Sacdan kesilir, bükülür, kaplanır; parmakları lazerle kaynatılır", en="Stamped, bent, coated; its fingers are laser-welded"))
+
+
+def build_leads():
+    for ph in "UVW":
+        rows, x0 = phase_bar(ph)
+        p = M.Part(f"lead_{ph.lower()}", tr=f"{ph} fazı çıkış barası", en=f"Phase {ph} lead")
+        coat = p.face(M.HV_ORANGE, M.COATED, params=(0.35,))
+        bare = p.face(M.COPPER, M.BLASTED, params=(0.05, 2.0))
+        cut = p.face(M.COPPER, M.FACE_MILLED, axis=(0, 0, -1), xdir=(1, 0, 0), params=(6.0, 0.05, 2.0, 1.6))
+        tin = p.face(M.TIN, M.PLATED, axis=(0, 1, 0), xdir=(1, 0, 0), params=(0.4,))
+        nut = p.face(M.ZINC_FLAKE, M.COATED, params=(0.05,))
+        shape, a, x0, top = _bar_outline(ph, COAT)
+        # the coat: the whole bar but the lug's bare end
+        from shapely.geometry import box
+        flat_edge = top + BEND * pi / 2 + 1.6                                    # the coat ends just after the lug's bend
+        coated = shape.difference(box(-200, flat_edge, 200, 300))
+        copper_len = 0.0
+        plate(p, _dense(np.array(coated.exterior.coords)[:-1]), BAR_T + 2 * COAT, coat, edge=0.55, bend=_bar_bend(a, x0, top), face_of=1)
+        for r in rows:
+            _finger_tip(p, r, dict(bare=bare, cut=cut))
+        # the lug: horizontal, tinned, clearance hole, clinch nut under it
+        hw, z0, z1 = LUG["w"] / 2, PLATE_Z + BEND + 0.2, LUG["z"][1]
+        P = _round_poly([(x0 - hw, z0), (x0 + hw, z0), (x0 + hw, z1), (x0 - hw, z1)], [0, 0, 3.2, 3.2])
+        yc = D.LEAD_Y - BAR_T / 2
+
+        def lay(V, N):
+            return np.stack([V[:, 0], yc + V[:, 2], -V[:, 1]], 1), np.stack([N[:, 0], N[:, 2], -N[:, 1]], 1)
+        plate(p, P, BAR_T, tin, edge=0.25, holes=[_circle((x0, -D.LEAD_Z), LUG["hole"] / 2)], bend=lay)
+        c = np.array([x0, D.LEAD_Y - BAR_T, D.LEAD_Z])
+        # clinch nut M6: collar in the sheet, body 11 across, thread core 5.0; its axis looks down
+        _lathe(p, c, (0, -1, 0), [(2.5, -1.4), (2.5, 4.0), (2.9, 4.3), (4.9, 4.3), (5.5, 3.7), (5.5, 0.0), (3.3, 0.0), (3.3, -1.4), (2.5, -1.4)][::-1], nut)
+        from shapely.geometry import Polygon as SP
+        bare_shape, *_ = _bar_outline(ph, 0.0)
+        cu = bare_shape.area * BAR_T
+        info = p.save(**GROUP_W, **BAR_META, mass_g=round(cu * RHO_CU / 1000 + (coated.area * (BAR_T + 2 * COAT) - bare_shape.area * BAR_T) * 1.5 / 1000 + 3.1, 1),
+                      copper_g=round(cu * RHO_CU / 1000, 1),
+                      fit=dict(tr="Pabuç M6 kelepçe somunlu; bağlantı bakırı üstten pencereden cıvatalanır (9 Nm, varsayım)",
+                               en="Lug with an M6 clinch nut; the link is bolted on from above through the window (9 Nm, assumption)"),
+                      note=dict(tr="Fazın iki paralel yolunu burada birleştirir: 500 A'in yarısı bir parmaktan, yarısı ötekinden girer. Muhafazaya değmeden stator ile birlikte dışarı kayar.",
+                                en="Joins the phase's two parallel paths: half of the 500 A enters through each finger. It stays inside the housing's bore, so the stator can slide out with it."),
+                      phase=ph, rows=rows, lug=dict(centre=[x0, D.LEAD_Y, D.LEAD_Z], normal=[0, 1, 0], hole=LUG["hole"], thread="M6"))
+        r = np.hypot(p.arrays()[0][:, 0], p.arrays()[0][:, 1])
+        print(f"  lead_{ph.lower()}: rows {rows}, {info['triangles']} triangles, inverted {info['inverted']}, z {info['lo'][2]} .. {info['hi'][2]}, "
+              f"radius {r.min():.2f} .. {r.max():.2f}, copper {cu * RHO_CU / 1000:.1f} g", flush=True)
+
+
+def build_star():
+    """The neutral: a comb rolled on the fingers' cylinder, six straight fingers."""
+    from shapely.geometry import Polygon as SP, box
+    from shapely.ops import unary_union
+    op = W.open_rows()
+    rows = [r if r < 36 else r - D.SLOTS for r, o in op.items() if o["end"] == "neutral"]
+    rows.sort()
+    u = lambda r: FING_R * radians(r * 360 / D.SLOTS)
+    x0, x1 = u(rows[0]) - 4.2, u(rows[-1]) + 4.2
+
+    def outline(grow):
+        body = box(x0, STAR_Z[0], x1, STAR_Z[1]).buffer(-2.0).buffer(2.0, quad_segs=16)
+        f = [box(u(r) - FING_W / 2, STAR_Z[1] - 2, u(r) + FING_W / 2, WELD_END - FING_END) for r in rows]
+        s_ = unary_union([body, *f])
+        s_ = s_.buffer(1.6, quad_segs=16).buffer(-1.6, quad_segs=16)                # fillets at the fingers' roots
+        return s_.buffer(grow, quad_segs=12).simplify(0.002) if grow else s_
+    p = M.Part("star_bar", tr="Yıldız barası", en="Star bar")
+    coat = p.face(M.HV_ORANGE, M.COATED, params=(0.35,))
+    bare = p.face(M.COPPER, M.BLASTED, params=(0.05, 2.0))
+    cut = p.face(M.COPPER, M.FACE_MILLED, axis=(0, 0, -1), xdir=(1, 0, 0), params=(6.0, 0.05, 2.0, 1.6))
+
+    def roll(V, N):
+        t, r = V[:, 0] / FING_R, FING_R + V[:, 2]
+        c, s_ = np.cos(t), np.sin(t)
+        return (np.stack([r * c, r * s_, -V[:, 1]], 1),
+                np.stack([-N[:, 0] * s_ + N[:, 2] * c, N[:, 0] * c + N[:, 2] * s_, -N[:, 1]], 1))
+    g = outline(COAT)
+    g = g.difference(box(-1000, WELD_END - FING_END, 1000, 200))
+    plate(p, _dense(np.array(g.exterior.coords)[:-1], 1.2), BAR_T + 2 * COAT, coat, edge=0.55, bend=roll, face_of=1)
+    for r in rows:
+        _finger_tip(p, r, dict(bare=bare, cut=cut))
+    cu = (outline(0).area + 6 * FING_W * FING_END) * BAR_T
+    meta = dict(BAR_META, material=dict(tr="Cu-ETP bakır sac 2,5 mm, turuncu epoksi toz kaplı", en="Cu-ETP copper sheet 2.5 mm, orange epoxy powder coat"))
+    info = p.save(**GROUP_W, **meta, mass_g=round(cu * RHO_CU / 1000 + (g.area * (BAR_T + 2 * COAT) - outline(0).area * BAR_T) * 1.5 / 1000, 1),
+                  copper_g=round(cu * RHO_CU / 1000, 1),
+                  fit=dict(tr="Altı parmağı 6. katmanın uçlarına kaynaklı; dışarıya bağlantısı yok", en="Its six fingers are welded to ends of layer 6; no connection to the outside"),
+                  note=dict(tr="Üç fazın altı yolu burada buluşur: yıldız noktası. Dengeli çalışmada üç akımın toplamı her an sıfırdır, dışarıya bir tel gerekmez.",
+                            en="The six paths of the three phases meet here: the star point. In balanced running their sum is zero at every instant, so no wire has to leave."),
+                  rows=[r % D.SLOTS for r in rows])
+    print(f"  star_bar: rows {rows}, {info['triangles']} triangles, inverted {info['inverted']}, z {info['lo'][2]} .. {info['hi'][2]}, "
+          f"copper {cu * RHO_CU / 1000:.1f} g", flush=True)
+
+
+GROUPS = dict(pins=build_pins, welds=build_welds, liner=build_liner, jumpers=build_jumpers, leads=build_leads, star=build_star)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(GROUPS)

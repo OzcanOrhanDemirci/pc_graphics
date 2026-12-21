@@ -375,7 +375,7 @@ def bearing(side):
     return out, q
 
 
-def report_bearing(side):
+def report_bearing(side, gaps=False):
     out, q = bearing(side)
     print(f"bearing_{side}: Conrad: mouth {q['mouth']:.2f} > ball {q['ball']}; room {q['room']:.1f} deg, needed {q['need']:.1f}; at most {q['most']} balls; "
           f"published assembly angle {q['phi0']:.1f} deg allows Z <= {q['z_by_phi0']:.2f}; {'fits' if q['ok'] else 'DOES NOT FIT'}")
@@ -387,17 +387,211 @@ def report_bearing(side):
     for i, a in enumerate(ks):
         for c in ks[i + 1:]:
             v = (S[a] ^ S[c]).volume()
-            g = S[a].min_gap(S[c], 3.0) if v < 1e-6 else -1
-            print(f"   {a:6s} - {c:6s} shared {v:8.4f} mm3   gap {g:.3f} mm" + ("" if g < 3 else " or more"))
+            if gaps or v > 1e-6:                         # min_gap is slow: only when asked (python bought.py bearing_de --gaps)
+                g = S[a].min_gap(S[c], 3.0) if v < 1e-6 else -1
+                print(f"   {a:6s} - {c:6s} shared {v:8.4f} mm3   gap {g:.3f} mm" + ("" if g < 3 else " or more"))
     for k, (p, m) in out.items():
         i = p.check()
         print(f"   {p.id:20s} {i['triangles']:7d} tri inverted {i['inverted']}  {i['volume_mm3'] / 1000:.3f} cm3")
 
 
+# ================================================================================================ screws
+def runout_cutter(part, d, P, z_end, z_run, m, face, right_hand=True):
+    """The thread's cutter for a screw standing on -z: from beyond its end z_end up to z_run, where the groove runs out
+    over two pitches as a rolled thread's does."""
+    rod = helicoid(d, P, z_end - 3 * P, z_run + 4 * P, m, face, right_hand=right_hand)
+    ri, ro = d / 2 - 0.80 * P, d / 2 + 2 * P
+    up = 2.0 * P
+    c = [(ro, z_run, None, face), (ro, z_end - 1.0, None, face), (ri, z_end - 1.0, None, face), (ri, z_run - up, None, face), (d / 2 + 0.02, z_run, None, face)]
+    return turn(part, outline(c), m) - rod
+
+
+# hexagon flange bolts, small series (EN 1662): s, flange diameter, head height, flange rim, seat diameter
+FLANGE_BOLT = {5: dict(s=8.0, dc=11.4, k=5.8, c=1.0, P=0.8, dw=9.4), 6: dict(s=8.0, dc=13.6, k=6.6, c=1.1, P=1.0, dw=11.6), 8: dict(s=10.0, dc=17.0, k=8.1, c=1.2, P=1.25, dw=14.9)}
+
+
+def bolt_head(part, q, Z, m, grow=0.0):
+    """Flange and hexagon of a flange bolt as one solid, all its surfaces moved out by `grow` (the paint's film)."""
+    s, rf, k, g = q["s"] + 2 * grow, q["dc"] / 2 + grow, q["k"] + grow, grow
+    fz = Z.on(part)
+    base = q["s"] / 2 - 0.5
+    slope = tan(radians(24))
+    top = q["c"] + (q["dc"] / 2 - base) * slope + g / cos(radians(24))
+    rim = q["c"] + g / cos(radians(24)) - g * slope
+    c = [(base, top, None, Z), (rf, rim, R(0.45), Z), (rf, 0.25, R(0.25), Z), (q["dw"] / 2, 0.0, None, Z), (0.0, 0.0, None, None), (0.0, top, None, Z)]
+    flange = turn(part, outline(c), m)
+    hexr = s / 2 / cos(pi / 6)
+    ang = np.radians(np.arange(6) * 60 + 30)
+    hexa = Shape.rounded(np.stack([hexr * np.cos(ang), hexr * np.sin(ang)], 1), 0.35 + g)
+    prism = sink(hexa, [(0.0, k + 1, fz), (0.0, 0.3, fz)], fz)
+    rc = q["s"] / 2 - 0.05
+    dome = turn(part, outline([(rc, k, R(0.25), Z), (rc + 3.0, k - 3.0 * tan(radians(27)), None, Z), (rc + 3.0, 0.2, None, Z), (0.0, 0.2, None, None), (0.0, k - 0.45, None, Z),
+                               (rc - 1.35, k - 0.45, R(0.3), Z), (rc - 0.9, k, R(0.2), Z)]), m)
+    return flange + (prism ^ dome)
+
+
+def flange_bolt(pid, d, L, tr, en, mark="10.9", thread_from=None, stripe=True, body=ZINC_FLAKE):
+    """A hexagon flange bolt, its seat at z = 0, its shank down to -L, with the class on its head and the inspector's
+    paint stripe across head and flange."""
+    q = FLANGE_BOLT[d]
+    p = Part(pid, tr=tr, en=en)
+    Z = Finish(body, COATED, 0.05)
+    fz = Z.on(p)
+    th = p.face(body, ROLLED_THREAD, params=(1.0,))
+    P, k = q["P"], q["k"]
+    m = 96
+    rs = d / 2 - 0.06
+    zr = -(thread_from if thread_from is not None else 1.6)
+    shank = turn(p, outline([(rs, 0.3, None, Z), (rs, -L, C(0.75 * P), Z), (0.0, -L, None, None), (0.0, 0.3, None, Z)]), m)
+    neck = turn(p, outline([(rs + 0.45, 0.3, None, Z), (rs + 0.45, 0.0, None, Z), (rs, -0.45, None, Z), (rs - 1.0, -0.45, None, Z), (rs - 1.0, 0.3, None, Z)]), m)
+    solid_ = bolt_head(p, q, Z, m) + shank + neck
+    solid_ = solid_ - runout_cutter(p, float(d), P, -L, zr, m, th)
+    if mark:
+        g = letters(mark, 1.9 if d >= 8 else 1.45)
+        for poly in getattr(g, "geoms", [g]):
+            solid_ = solid_ + slab(p, poly, k - 0.6, k - 0.27, fz, fz, fz)
+    if stripe:
+        solid_ = solid_ + paint(p, q, m)
+    emit(p, solid_)
+    return p, solid_, q
+
+
+def paint(p, q, m):
+    """The torque stripe: a film brushed from the head's dish over one flat to the flange's rim. It is the head itself
+    grown by the film's thickness, cut to a ragged strip."""
+    Y = Finish(PAINT_YELLOW, COATED, 0.2)
+    f = Y.on(p)
+    rng = np.random.default_rng(3)
+    x = np.linspace(q["s"] / 2 - 2.3, q["dc"] / 2 + 0.4, 70)
+    wob = lambda: sum(a * np.sin(x * w + rng.uniform(0, 6.3)) for a, w in ((0.10, 1.9), (0.06, 4.3), (0.035, 9.1)))
+    end = np.sqrt(np.clip((x - x[0]) / 0.9, 0, 1))
+    hi, lo = (0.95 + wob()) * end + 0.03, -(0.90 + wob()) * end - 0.03
+    from shapely.geometry import Polygon
+    strip = Polygon(np.concatenate([np.stack([x, lo], 1), np.stack([x, hi], 1)[::-1]])).buffer(0.08, 6).buffer(-0.04, 6)
+    return bolt_head(p, q, Y, m, grow=0.045) ^ slab(p, strip, 0.45, q["k"] + 1, f, f, f)
+
+
+def stand(point, outward, turn_deg=0.0):
+    """The 3x4 matrix that puts a screw modelled on z (head up, seat at z = 0) onto a seat: +z goes to `outward`."""
+    o = np.asarray(outward, float) / np.linalg.norm(outward)
+    ref = np.array([0, 1.0, 0]) if abs(o[1]) < 0.9 else np.array([0, 0, 1.0])
+    x = ref - o * (ref @ o)                             # local x (the stripe's side) looks up, or along the axis
+    x /= np.linalg.norm(x)
+    y = np.cross(o, x)
+    c, s = cos(radians(turn_deg)), sin(radians(turn_deg))
+    X, Y = c * x + s * y, -s * x + c * y
+    M = np.c_[X, Y, o, np.asarray(point, float)]
+    return M.reshape(-1).tolist()
+
+
+def turned_by_hand(n, seed, stripe_to=0.0, spread=22.0):
+    """Angles a row of tightened screws ends at: any sixth of a turn, the paint always brushed from about one side."""
+    rng = np.random.default_rng(seed)
+    return stripe_to + rng.uniform(-spread, spread, n)
+
+
+def bolt_numbers(d, P, T, mu, dk):
+    """Preload of a screw tightened to T Nm (VDI 2230: pitch and friction in thread and under the head), N."""
+    d2 = d - 0.6495 * P
+    return 1000 * T / (0.159 * P + 0.577 * d2 * mu + dk / 2 * mu)
+
+
+def shield_bolts(side):
+    I = interfaces().get("housing", {}).get("shield_bolts", {}).get(side)
+    sg = 1 if side == "de" else -1
+    if I:
+        pts, seat, grip = I["points"], I["head_seat_z"], I["grip"]
+    else:
+        pts = [[D.SHIELD_BOLT_PCD / 2 * cos(radians(D.SHIELD_BOLT_ANGLE0 + 36 * k)), D.SHIELD_BOLT_PCD / 2 * sin(radians(D.SHIELD_BOLT_ANGLE0 + 36 * k)), 0] for k in range(10)]
+        seat, grip = sg * (D.HOUSING_Z[1] + D.SHIELD_T), D.SHIELD_T
+    which = dict(de=("DE kapağının cıvatası", "Bolt of the DE shield"), nde=("NDE kapağının cıvatası", "Bolt of the NDE shield"))[side]
+    p, body, q = flange_bolt(f"bolt_{side}", 8, 25.0, *which, thread_from=2.0)
+    ang = turned_by_hand(len(pts), 5 if side == "de" else 6)
+    inst = [stand((x, y, seat), (0, 0, sg), a) for (x, y, _), a in zip(pts, ang)]
+    F = bolt_numbers(8, 1.25, 24, 0.12, 13.0)
+    As = pi / 4 * (8 - 0.9382 * 1.25) ** 2
+    Le = 25.0 - grip
+    press = F / (pi / 4 * (q["dw"] ** 2 - 9.0 ** 2))
+    strip = F / (pi * 8 * (Le - 1.0) * 0.875 * 0.75)
+    p.save(instances=inst, group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik 10.9, çinko lamel kaplama", en="Steel 10.9, zinc flake"),
+           process=dict(tr="Soğuk şişirilir, dişi haddelenir, ıslah edilip kaplanır", en="Cold headed, thread rolled, quenched and tempered, coated"),
+           fit=dict(tr="M8×25, 24 Nm ile sıkılır; sarı çizgi momentin verildiğini gösterir, dönen cıvatada kırılır", en="M8×25, tightened to 24 Nm; the yellow stripe shows it was done and breaks if the bolt turns"),
+           note=dict(tr="Kapağı gövdeye on cıvata bastırır; merkezleme cıvataların değil, kapağın bileziğinin işidir. Dişin alüminyumda iki katı çapa yakın tutunması gerekir.",
+                     en="Ten of them press the shield to the housing; centring is the spigot's work, not theirs. In aluminium the thread needs nearly twice its diameter to hold."),
+           data=[num("Cıvata", "Bolt", "M8×25 – 10.9", STD, "EN 1662, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "24 Nm", OURS),
+                 num("Ön yükleme", "Preload", f"{F / 1000:.0f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)"),
+                 num("Gövdeye giren diş boyu", "Thread in the housing", f"{Le:.0f} mm", CALC, comma(f"25 − {grip:g} mm; {Le / 8:.1f} × çap"), f"25 − {grip:g} mm; {Le / 8:.1f} × diameter"),
+                 num("Alüminyum dişte kesme gerilmesi", "Shear stress in the aluminium thread", f"{strip:.0f} MPa", CALC, "ön yükten, dişin %75'i taşıyor", "from the preload, 75 % of the thread carrying"),
+                 num("Flanş altındaki basınç", "Pressure under the flange", f"{press:.0f} MPa", CALC, "ön yükten", "from the preload"),
+                 num("Cıvatada gerilme", "Stress in the bolt", f"{F / As:.0f} MPa", CALC, "ön yük / 36,6 mm² (ISO 898-1); 10.9 akma sınırı 940", "preload / 36.6 mm² (ISO 898-1); 10.9 yields at 940")])
+    return p, body
+
+
+def hex_socket(part, s, z_top, depth, f, m=48, cone=True):
+    """The space of a hexagon socket: chamfered mouth, flats, a drill-pointed bottom."""
+    ang = np.radians(np.arange(6) * 60 + 30)
+    r = s / 2 / cos(pi / 6)
+    hexa = Shape.rounded(np.stack([r * np.cos(ang), r * np.sin(ang)], 1), 0.12)
+    F = Finish(part.faces[f][0], PLAIN)
+    a = sink(hexa, [(0.0, z_top + 1, f), (0.0, z_top - depth, f)], f)
+    b = turn(part, outline([(r + 0.15 + 1.0, z_top + 1.0, None, f), (r + 0.15 - 0.5, z_top - 0.5, None, f), (0.0, z_top - 0.5, None, None), (0.0, z_top + 1.0, None, f)]), m)
+    c = turn(part, outline([(s / 2 - 0.05, z_top - depth + 0.4, None, f), (s / 2 - 0.05, z_top - depth, None, f), (0.0, z_top - depth - (s / 2) * tan(radians(30)), None, None), (0.0, z_top - depth + 0.4, None, f)]), m)
+    return a + b + c
+
+
+def lock_screw():
+    """ISO 4028 M10 x 16 with a long dog: modelled pointing down -z, its dog's end at z = 0 .. placed radially."""
+    I = interfaces().get("housing", {}).get("stator_lock", {})
+    lk = D.STATOR_LOCK
+    p = Part("lock_screw", tr="Stator kilit vidası", en="Stator lock screw")
+    B = Finish(BLACK_OXIDE, COATED, 0.03)
+    f, th = B.on(p), p.face(BLACK_OXIDE, ROLLED_THREAD, params=(1.0,))
+    L, dog, rd, P = 16.0, 5.0, lk["dog_d"] / 2 - 0.07, 1.5
+    m = 96
+    c = [(5.0, L, C(1.05), B), (5.0, dog - 0.9, None, B), (rd + 0.35, dog - 0.9 - 0.0, None, B), (rd, dog - 1.25, None, B), (rd, 0.0, C(0.4), B), (0.0, 0.0, None, None), (0.0, L, None, B)]
+    c = [(5.0, L, C(1.05), B), (5.0, dog + 0.95, None, B), (rd + 0.45, dog - 0.05, R(0.35), B), (rd, dog - 0.45, None, B), (rd, 0.0, C(0.4), B), (0.0, 0.0, None, None), (0.0, L, None, B)]
+    body = turn(p, outline(c), m)
+    rod = helicoid(10.0, P, -3 * P, L + 3 * P, m, th)
+    tube = bar(p, 9.0, dog - 0.05, L + 1, th, m, r_in=rd + 0.42)
+    body = body - (tube - rod) - hex_socket(p, 5.0, L, 6.0, f)
+    emit(p, body)
+    bottom = D.SLEEVE_OD / 2 - lk["depth"] + 0.30          # the dog stops 0.3 short of the blind hole's floor
+    inst = []
+    for a in lk["angles"]:
+        o = np.array([cos(radians(a)), sin(radians(a)), 0.0])
+        inst.append(stand(o * bottom + [0, 0, lk["z"]], o, 20 + a))
+    T = 330.0
+    Ft = T * 1000 / (D.SLEEVE_OD / 2) / len(inst)
+    area = pi / 4 * (2 * rd) ** 2
+    tau = Ft / area
+    bear = Ft / (2 * rd * (dog - 0.8))
+    p.save(instances=inst, group="fasteners", density=RHO_STEEL, mass_g=round(p.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik 45H, brünir", en="Steel 45H, black oxide"),
+           process=dict(tr="Diş haddelenir, ucu tornalanır, sertleştirilir", en="Thread rolled, dog turned, hardened"),
+           fit=dict(tr="M10×16; ucu gövdeden geçip kılıftaki kör deliğe girer, diş yapıştırıcısıyla kilitlenir (varsayım)", en="M10×16; its dog reaches through the housing into the sleeve's blind hole, secured with threadlocker (assumption)"),
+           note=dict(tr="Motor 330 Nm üretince statoru da aynı moment ters yöne çevirmek ister. Onu tutan iki vidanın Ø7'lik ucudur; o-ringler bu işi yapamaz.",
+                     en="When the motor makes 330 Nm the stator wants to turn the other way with the same torque. The 7 mm dogs of these two screws hold it; the o-rings could not."),
+           data=[num("Vida", "Screw", "M10×16, dog 7 mm", STD, "ISO 4028"),
+                 num("Bir vidaya düşen kuvvet, 330 Nm", "Force on one screw at 330 Nm", f"{Ft:.0f} N", CALC, "330 Nm / 120 mm / 2 vida", "330 Nm / 120 mm / 2 screws"),
+                 num("Uçtaki kayma gerilmesi", "Shear stress in the dog", f"{tau:.0f} MPa", CALC, comma(f"{Ft:.0f} N / {area:.1f} mm²"), f"{Ft:.0f} N / {area:.1f} mm²"),
+                 num("Kılıfta delik ezilmesi", "Bearing pressure in the sleeve", f"{bear:.0f} MPa", CALC, comma(f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"), f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)")])
+    return p, body
+
+
+def say(p):
+    i = p.check()
+    n = json.loads((GEN / f"{p.id}.json").read_text(encoding="utf-8")).get("instances")
+    print(f"{p.id:18s} {i['triangles']:7d} tri x{len(n) if n else 1:<3d} inverted {i['inverted']}  {i['volume_mm3'] / 1000:9.3f} cm3  lo {np.round(i['lo'], 2).tolist()} hi {np.round(i['hi'], 2).tolist()}")
+
+
 def main(which=()):
-    todo = {"bearing_de": lambda: report_bearing("de"), "bearing_nde": lambda: report_bearing("nde")}
+    gaps = "--gaps" in which
+    which = [w for w in which if not w.startswith("--")]
+    todo = {"bearing_de": lambda: report_bearing("de", gaps), "bearing_nde": lambda: report_bearing("nde", gaps),
+            "bolt_de": lambda: say(shield_bolts("de")[0]), "bolt_nde": lambda: say(shield_bolts("nde")[0]), "lock_screw": lambda: say(lock_screw()[0])}
     for k, f in todo.items():
-        if not which or any(w.startswith(k) or k.startswith(w) for w in which):
+        if not which or k in which:
             f()
 
 

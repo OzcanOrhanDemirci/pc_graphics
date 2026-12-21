@@ -29,18 +29,29 @@ DEV float unit(unsigned int h) { return float(h >> 8) * (1.0f / 16777216.0f); }
 DEV float rnd1(int i, unsigned int seed) { return unit(hash2(unsigned(i), seed)); }
 DEV float fracf(float x) { return x - floorf(x); }
 
-// a pixel's numbers: a white-noise start of its own, then the golden-ratio family's steps through the frames (each
-// dimension its own), so what DLSS gathers over a dozen frames covers the square evenly
+// a pixel's numbers: pairs of a Sobol sequence, Owen-scrambled (Burley 2020), each pair shuffled by itself: every 4, 16,
+// 64 samples of a pixel cover each pair's square evenly, across the frames as within one, and no two pixels alike
 struct Rng {
     unsigned int pix, idx, dim;
 };
-DEV float next(Rng& r) {
+DEV unsigned int owen(unsigned int x, unsigned int seed) {   // x with its bits already reversed; the result reversed too
+    x += seed;
+    x ^= x * 0x6c50b47cu;
+    x ^= x * 0xb82f1e52u;
+    x ^= x * 0xc7afe638u;
+    x ^= x * 0x8d22f6e6u;
+    return x;
+}
+DEV float2 next2(Rng& r) {
     const unsigned int h = hash2(r.pix, r.dim * 0x51ED270Bu + 7u);
-    // 1 / plastic-number powers in 32-bit fixed point, one per dimension in turn
-    static const unsigned int A[8] = {2654435769u, 1640531527u, 3367900313u, 2847034079u, 1779033703u, 3144134277u, 2380621763u, 987654323u};
-    const unsigned int v = h + r.idx * A[r.dim & 7u];
     ++r.dim;
-    return float(v >> 8) * (1.0f / 16777216.0f);
+    unsigned int i = __brev(owen(__brev(r.idx), h));
+    const unsigned int x = i;                                 // van der Corput: the index's bits reversed, twice cancels
+    unsigned int y = 0u;
+    for (unsigned int v = 1u << 31; i; i >>= 1, v ^= v >> 1)
+        if (i & 1u) y ^= v;
+    const unsigned int a = __brev(owen(x, hash32(h ^ 0x9E3779B9u))), b = __brev(owen(__brev(y), hash32(h ^ 0x7F4A7C15u)));
+    return make_float2(float(a >> 8) * (1.0f / 16777216.0f), float(b >> 8) * (1.0f / 16777216.0f));
 }
 
 DEV float3 xfPoint(const float m[12], float3 p) {
@@ -250,7 +261,8 @@ DEV void cusps(Marks& m, float s, float f, float r, float w, unsigned int seed, 
     id = int(floorf(s / f));
     float mean = (H[1] - H[0]) / w, sq = (G[1] - G[0]) / w;
     // no two revolutions alike: the tool vibrates, the metal tears
-    const float near = saturate(1.5f - w / f), top = f / (2 * r);
+    // (one revolution's own marks only while the footprint is well inside it: past that they would alias)
+    const float near = saturate(1.6f - 2.4f * w / f), top = f / (2 * r);
     mean = mean * (1.0f + uneven * near * (rnd1(id, seed) - 0.5f) * 1.2f) + uneven * near * top * 0.35f * (rnd1(id, seed + 1u) - 0.5f);
     // and slower waves over many of them
     const float slow = 9.0f * f;
@@ -803,7 +815,8 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         const float3 o = lift(s.p, s.ng);
         // a light
         {
-            const float uc = next(rng), u1 = next(rng), u2 = next(rng);
+            const float2 pick = next2(rng), at = next2(rng);
+            const float uc = pick.x, u1 = at.x, u2 = at.y;
             float w[MT_MAX_LIGHTS], sum = 0.0f;
             for (int k = 0; k < params.nLights; ++k) {
                 w[k] = lightWeight(params.lights[k], s.p, s.n);
@@ -833,7 +846,8 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         // the surface's own lobes
         float3 dir;
         bool gloss;
-        const float uc = next(rng), u1 = next(rng), u2 = next(rng);
+        const float2 pick = next2(rng), at = next2(rng);
+        const float uc = pick.x, u1 = at.x, u2 = at.y;
         if (!sampleLobe(s, lb, uc, u1, u2, dir, gloss)) break;
         float pb;
         const float3 f = evalLobes(s, lb, dir, pb);
@@ -859,7 +873,7 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         }
         const float q = fminf(maxc(thr), 0.96f);
         if (b >= 2) {
-            if (next(rng) >= q) break;
+            if (next2(rng).x >= q) break;
             thr *= 1.0f / q;
         }
         // the next surface: its marks only as gloss, the footprint grown by the lobe that led here
