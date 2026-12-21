@@ -84,8 +84,8 @@ GEAR = dict(z=D.SHIELD_DE_Z[1], pilot_d=200.0, pilot_depth=4.0, land_d=239.0, pc
 Z_DE_HUB = 122.0
 # the NDE shield's outside
 RES_FACE_Z = D.RESOLVER_COVER_Z[1]             # -124
-RES = dict(pcd=120.0, screws=6, a0=30.0, pocket_d=97.0, clamp_pcd=88.0, clamp_a=(90.0, 210.0, 330.0),
-           groove_id=101.0, groove_w=2.7, groove_depth=1.5, cord=2.0, wire_hole=8.0, wire_a=270.0, land_d=134.0)
+RES = dict(pcd=120.0, screws=6, a0=30.0, pocket_d=101.0, clamp_pcd=88.0, clamp_a=(90.0, 210.0, 330.0),
+           groove_id=104.0, groove_w=2.7, groove_depth=1.5, cord=2.0, wire_hole=8.0, wire_a=270.0, land_d=134.0)
 LV_OPEN = dict(y=-27.0, w=26.0, h=14.0, r=3.0, z=-140.0, screw_dx=19.0)       # the resolver's connector, in the cover
 
 
@@ -196,7 +196,7 @@ def interfaces():
                                                for k in range(GEAR["screws"])], (0, 0, 1), dict(M8, drill=14.5, depth=12.0)),
                                  dowels=dict(points=[polar(GEAR["pcd"] / 2, a, GEAR["z"]) for a in GEAR["dowels"]],
                                              d=GEAR["dowel_d"], fit="H7", depth=GEAR["dowel_depth"])),
-            "bolt_seat_z": Z_DE_SEAT,
+            "bolt_seat_z": Z_DE_SEAT, "levering_notches_deg": [PRY_A, PRY_A + 180.0],
         },
         "shield_nde": {
             "spigot": dict(d=D.SPIGOT_D, z=[-Z_END, -Z_END + D.SPIGOT_L], fit="h7", left_out_deg=[71.5, 108.5],
@@ -211,7 +211,7 @@ def interfaces():
                                                         d=RES["wire_hole"])),
             "cover_face": dict(z=RES_FACE_Z, land_d=[RES["pocket_d"], RES["land_d"]],
                                oring_groove=dict(inner_d=RES["groove_id"], width=RES["groove_w"], depth=RES["groove_depth"],
-                                                 cord=RES["cord"], oring="100 x 2 HNBR"),
+                                                 cord=RES["cord"], oring="103 x 2 HNBR"),
                                screws=holes([polar(RES["pcd"] / 2, RES["a0"] + k * 360.0 / RES["screws"], RES_FACE_Z)
                                              for k in range(RES["screws"])], (0, 0, -1), dict(M5, drill=13.0, depth=10.0),
                                             screw="M5x12 flange head, 5 Nm", grip=4.0, head_seat_z=RES_FACE_Z - 4.0)),
@@ -510,6 +510,7 @@ SI = Z_END - 0.6                               # the inner face of the shields' 
 SO = 118.2                                     # and its outer face
 
 
+PRY_A = 162.0                                  # the levering notches, here and opposite
 GAP_C, GAP_S = cos(radians(18.5)), sin(radians(18.5))      # half the opening in the NDE spigot, at the top
 
 
@@ -524,6 +525,9 @@ def shield_common(x, y, s, r, r_web, gap):
     rim = meet(rim, r_web - (s - SO) * TD - r, 1.2)
     web = max(s - SO, r - 118.0)
     d = union(web, rim, 2.5)
+    # two notches in the joint's edge: the liquid gasket glues the shield on, a lever has to get in somewhere
+    u, v = fold(x, y, PRY_A, 180.0)
+    d = cut(d, meet(meet(abs(u) - 6.5, 124.3 - v, 1.5), s - 116.6, 0.8), 0.6)
     # the inner face; the spigot stands out of it
     inner = SI - s
     sp = meet(max(r - 121.3, 113.0 + (s - Z_END) * TD - r, Z_END - D.SPIGOT_L - ALLOW - s), -gap, 1.5)
@@ -688,6 +692,10 @@ def marks_housing(m):
     m.lines([[0, 3.0, 0, 0.2], [-2.6, 0.2, 2.6, 0.2], [-1.7, -1.2, 1.7, -1.2], [-0.8, -2.6, 0.8, -2.6]],
             ((r(38.8), 38.8, -92.5), *RIGHT), 0.55, 0.4)
     m.ring(((r(38.8), 38.8, -92.5), *RIGHT), 4.6, 0.5, 0.4)
+    # where the metal came in (below, on the DE flange) and where it ran over: the stubs are sheared off, a trace stays
+    for a, half, w in ((270, 25.0, 2.3), (18, 6.5, 1.7), (162, 6.5, 1.7), (198, 6.5, 1.7), (342, 6.5, 1.7)):
+        n = (cos(radians(a)), sin(radians(a)), 0.0)
+        m.lines([[-half, 0, half, 0]], ((R_EDGE * n[0], R_EDGE * n[1], 108.9), (n[1], -n[0], 0.0), Z_, n), w, 0.4 if half > 10 else 0.3)
     for k, a in enumerate((45, 135, 225, 315)):
         m.seam(a, -113.6, 113.6, 118.0, 142.0, seed=k + 3)
 
@@ -972,7 +980,7 @@ def resolver_cover(h=0.25, tol=0.006, ndev=2.0):
     return _finish("resolver_cover", body, book, c, f, cast, dict(
         names=("Resolver kapağı", "Resolver cover"),
         process=dict(tr="Basınçlı döküm, oturma yüzü tornalama", en="High-pressure die cast, seating face turned"),
-        fit=dict(tr="Altı M5 (5 Nm), 100 x 2 o-ring", en="Six M5 (5 Nm), 100 x 2 o-ring"),
+        fit=dict(tr="Altı M5 (5 Nm), 103 x 2 o-ring", en="Six M5 (5 Nm), 103 x 2 o-ring"),
         note=dict(tr="Konum algılayıcısını tozdan ve sudan korur; alüminyum gövde, sincap kafes gibi dönen manyetik alanlara karşı da ekrandır.",
                   en="Keeps dust and water off the position sensor; being aluminium it also screens it from stray alternating fields.")), width=0.2)
 

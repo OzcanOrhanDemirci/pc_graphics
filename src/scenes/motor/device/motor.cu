@@ -508,12 +508,12 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
                 drift += keep * v * (k == 0 ? 0.045f : 0.06f);
                 m.vs += amp[k] * amp[k] * 0.3f * (1.0f - keep * keep);
             }
-            const float lt[3] = {0.35f, 1.3f, 5.0f}, at[3] = {0.050f, 0.034f, 0.020f};
+            const float lt[3] = {0.35f, 1.3f, 5.0f}, at[3] = {0.010f, 0.008f, 0.005f};
             for (int k = 0; k < 3; ++k) {
                 const float keep = expf(-1.5f * (wt / lt[k]) * (wt / lt[k]));
                 const float v = streak(T / lt[k], z / 90.0f, sd + 50u + unsigned(k));
                 m.mt += at[k] * keep * v;
-                streaks += keep * v * 0.05f;
+                streaks += keep * v * 0.010f;
                 m.vt += at[k] * at[k] * 0.22f * (1.0f - keep * keep);
             }
         }
@@ -645,9 +645,11 @@ DEV float3 fieldAt(int layer, float r, float phi, float deg, bool rotorFrame) {
     return lerp3(v[0], v[1], a);
 }
 // the quantity at a point of the metal, laid over the surface as light of its own; w the footprint (mm)
-DEV void analysis(Surf& s, const MInst& I, float3 q, float w, float& value) {
+DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, float& value) {
     value = -1.0f;
     if (!params.view || I.role == 0) return;
+    // the solution is a sheet's own plane: its faces and cuts carry it, not the walls of slots and holes, which are air's
+    if (I.role != 4 && fabsf(nq.z) < 0.7f) return;
     const float3 p = xfPoint(I.field, q);
     if (I.role == 4) {
         // a conductor: how much current it carries at this instant, warm one way, cold the other
@@ -678,7 +680,13 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float w, float& value) {
         if (!params.stressTex || I.role != 2) return;
         const float sector = floorf(phi / 45.0f);
         const float4 v = tex2D<float4>(params.stressTex, (phi / 45.0f - sector) * 512.0f, saturate((r - 24.0f) / 49.2f) * 512.0f);
-        value = v.x * params.stressScale;
+        if (params.stressFitTex) {
+            // the fit's stress at rest and the whole at 18,000 rpm: what the speed adds grows with its square, component
+            // by component; the one number to hold against the yield is taken after
+            const float4 f = tex2D<float4>(params.stressFitTex, (phi / 45.0f - sector) * 512.0f, saturate((r - 24.0f) / 49.2f) * 512.0f);
+            const float x = f.x + (v.x - f.x) * params.stressScale, y = f.y + (v.y - f.y) * params.stressScale, z = f.z + (v.z - f.z) * params.stressScale;
+            value = sqrtf(fmaxf(x * x - x * y + y * y + 3.0f * z * z, 0.0f));
+        } else value = v.x;
         t = value / params.sTop;
     }
     const float3 c = heat(0.04f + 0.94f * t);
@@ -739,7 +747,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         f.seed = 77u;
         fromMaterial(s, params.materials[f.material]);
         machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
-        analysis(s, I, qo, w, value);
+        analysis(s, I, qo, nc, w, value);
         s.p = pw;
         s.ng = params.cutN;
         s.n = xfVector(I.now, s.n);
@@ -756,7 +764,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
     const MFace& f = P.faces[P.face[h.prim]];
     fromMaterial(s, params.materials[f.material]);
     machine(s, f, qo, n, dq, uv, w, detail);
-    analysis(s, I, qo, w, value);
+    analysis(s, I, qo, n, w, value);
     s.p = xfPoint(I.now, qo);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);

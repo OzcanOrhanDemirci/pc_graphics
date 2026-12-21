@@ -31,6 +31,9 @@ FILES in assets/motor/gen (little endian)
                     displacement in micrometres, spin and fit together at 18,000 rpm; radius 24.0 .. 73.2 mm, angle
                     0 .. 45 degrees from +x in the rotor's frame, texel centres at (i + 0.5) / 512; steel only, its
                     values carried 8 texels out over the pockets.
+  stress_t_fit.bin, stress_t_18000.bin   the same raster with sxx, syy, sxy in MPa (rotor frame): the press fit alone at rest,
+                    and fit and spin together at 18,000 rpm. At another speed n: fit + (n / 18000)^2 (full - fit),
+                    component by component, von Mises afterwards; right up to stress.json: blend.valid_to_rpm.
   stress.json       the numbers, each marked computed, assumed or published.
 """
 import json
@@ -54,7 +57,12 @@ GEN = Path(__file__).resolve().parents[2] / "assets" / "motor" / "gen"
 STEEL = dict(E=200e3, nu=0.29, rho=7600e-12)                      # N, mm, t: MPa, t/mm3
 MAGNET = dict(E=160e3, nu=0.24, rho=7550e-12)
 SHAFT = dict(E=206e3, nu=0.29, rho=7850e-12)
-FIT = 0.066                                                       # diametral interference, mm: the middle of H7/u6 at 48 mm
+FIT = 0.066                                                       # diametral interference, mm: nominal of the matched pair (FIT_TEXT)
+FIT_TEXT = dict(
+    en="48 H7/u6, matched pair: the seat is ground to the measured bore for 56 to 76 um of interference (66 nominal). 56 still holds at 1.2 x 18,000 rpm; "
+       "H7/u6 as it falls (45 to 86) would let go near 19,400 rpm at its loosest, H7/x6 (72 to 113) would take the lightening hole's corner past yield at its tightest",
+    tr="48 H7/u6, eşlenmiş çift: oturma yüzeyi ölçülen deliğe göre taşlanır, sıkılık 56 ile 76 µm arasında (anma 66). 56 µm, 18.000'in 1,2 katında da tutar; "
+       "seçilmeden H7/u6 (45-86) en gevşeğinde 19.400 d/dk'ya yakın bırakır, H7/x6 (72-113) en sıkısında hafifletme deliğinin köşesini akmanın üstüne çıkarır")
 YIELD_MIN, YIELD_TYP, TENSILE = 420.0, 450.0, 572.0               # thyssenkrupp powercore traction 027-140Y420, MPa
 YIELD_SOURCE = "thyssenkrupp Steel, powercore traction 027-140Y420, product information, August 2025, p. 2"
 
@@ -121,7 +129,7 @@ class Plane:
         g0 = np.array([t[3] for t in touch]) if touch else np.zeros(0)
         on = g0 <= 0                                              # start from what touches before the load
         s = self.K.diagonal().mean()                              # scaled so that the saddle point stays well conditioned
-        for it in range(60):
+        for it in range(120):
             A = sp.vstack([E, G[on]]).tocsr() * s
             KK = sp.bmat([[self.K, A.T], [A, None]], format="csc")
             x = spl.splu(KK, permc_spec="COLAMD").solve(np.r_[F, np.zeros(len(equal)), -g0[on] * s])
@@ -132,6 +140,11 @@ class Plane:
             new = np.where(on, lam > 0, gap < -1e-10)
             if (new == on).all():
                 break
+            if it > 12:                                           # it goes round in circles: from here one row at a time
+                miss = np.where(on, -lam / max(np.abs(lam).max(), 1e-30), -gap / max(np.abs(gap).max(), 1e-30)) * (new != on)
+                k = int(np.argmax(miss))
+                new = on.copy()
+                new[k] = not on[k]
             on = new
         else:
             raise RuntimeError("the contact did not settle")
@@ -301,6 +314,47 @@ def raster(R, u, S, n=512):
     return np.concatenate([out, m], 1)
 
 
+def tensor_raster(R, S, n=512):
+    """[radius][angle][sxx, syy, sxy] MPa in the rotor's frame, 0 to 45 degrees: the half beyond the q axis is the mirror
+    image, tensor and all."""
+    out = np.zeros((n, n, 3))
+    for k in range(3):                                            # the scalar raster, one component at a time
+        out[..., k] = raster(R, np.zeros(2 * R.fe.n), np.c_[np.zeros((R.fe.n, 3)), S[:, k]], n)[..., 0]
+    h = n // 2
+    a = radians(45.0)                                             # twice the q axis' angle
+    M = np.array([[cos(a), sin(a)], [sin(a), -cos(a)]])
+    t = out[:, h:]
+    s = np.stack([np.stack([t[..., 0], t[..., 2]], -1), np.stack([t[..., 2], t[..., 1]], -1)], -2)
+    s = M @ s @ M.T
+    out[:, h:] = np.stack([s[..., 0, 0], s[..., 1, 1], s[..., 0, 1]], -1)
+    return out
+
+
+def by_speed(R, fit, rpms):
+    """Real solutions over the speed, and how far the blend fit + (n / 18000)^2 (full - fit) is from them."""
+    a, b = R.run(0.0, fit), R.run(float(D.MAX_RPM), fit)
+    vm = lambda s: np.sqrt(s[:, 0] ** 2 - s[:, 0] * s[:, 1] + s[:, 1] ** 2 + 3 * s[:, 2] ** 2)
+    steel = np.array(sorted(R.fe.node[1].values()))
+    rows = []
+    for n in rpms:
+        u, s, o = R.run(float(n), fit)
+        q = vm(a[1] + (n / D.MAX_RPM) ** 2 * (b[1] - a[1]))
+        d = np.abs(q - s[:, 3])[steel]
+        rows.append(dict(rpm=float(n), **{k: o["peak"][k]["von_mises"] for k in ("bridge", "post", "hole", "bore")}, highest=o["peak"]["all"]["von_mises"],
+                         fit_pressure=o["fit_pressure"], fit_touching=o["fit_nodes"] / o["fit_of"], rim_growth_um=1e3 * o["rim_growth"],
+                         blend_error_MPa=float(d.max()), blend_error_at_peak_MPa=float(q[steel].max() - s[steel, 3].max())))
+    return rows
+
+
+def first_gap(R, fit, lo=6000.0, hi=40000.0):
+    """The speed at which the first piece of the bore leaves the shaft."""
+    for _ in range(12):
+        mid = 0.5 * (lo + hi)
+        o = R.run(mid, fit)[2]
+        lo, hi = (mid, hi) if o["fit_nodes"] == o["fit_of"] else (lo, mid)
+    return 0.5 * (lo + hi)
+
+
 def lift_off(R, fit, lo=6000.0, hi=40000.0):
     """The speed at which the bore lets go of the shaft everywhere: the fit's force on the bore has gone to zero."""
     for _ in range(12):
@@ -324,6 +378,10 @@ def export(bridge=None, post=None, f=0.8, folder=GEN):
         res[name] = R.run(rpm, fit)
     x = raster(R, *res["run"][:2])
     x.astype("<f2").tofile(folder / "stress_18000.bin")
+    for name, k in (("stress_t_fit.bin", "fit"), ("stress_t_18000.bin", "run")):
+        tensor_raster(R, res[k][1]).astype("<f2").tofile(folder / name)
+    rows = by_speed(R, FIT, np.arange(0, 21601, 1200))
+    gap1 = first_gap(R, FIT)
     keep = fe.body != 3
     ids, inv = np.unique(np.concatenate([fe.T[keep][:, [0, 3, 5]], fe.T[keep][:, [3, 1, 4]], fe.T[keep][:, [5, 4, 2]], fe.T[keep][:, [3, 4, 5]]]),
                          return_inverse=True)
@@ -356,7 +414,13 @@ def export(bridge=None, post=None, f=0.8, folder=GEN):
                     against="the minimum yield strength, peak of the elastic field"),
         rim_growth_um=growth("run"), rim_growth_overspeed_um=growth("run_over"), rim_growth_by_the_fit_um=growth("fit"),
         gap_closes_pct=100 * res["run"][2]["rim_growth"] / D.AIR_GAP,
-        fit=dict(diametral_interference_um=FIT * 1e3, pressure_at_rest_MPa=res["fit"][2]["fit_pressure"], pressure_at_max_speed_MPa=res["run"][2]["fit_pressure"],
+        by_rpm=rows,
+        blend=dict(formula="s(n) = fit + (n / 18000)^2 (full - fit), component by component, von Mises afterwards", files=["stress_t_fit.bin", "stress_t_18000.bin"],
+                   valid_to_rpm=gap1, largest_error_below_MPa=max(r["blend_error_MPa"] for r in rows if r["rpm"] < gap1),
+                   why=dict(en="linear as long as the whole bore stays on the shaft and the magnets touch where they touch at 18,000 rpm; past valid_to_rpm the bore "
+                               "begins to leave the shaft and the fit's part fades", tr="Delik bütünüyle mile bastığı ve mıknatıslar 18.000 d/dk'daki yerlerinden dokunduğu sürece "
+                               "doğrusaldır; valid_to_rpm üstünde delik milden ayrılmaya başlar ve geçmenin payı söner")),
+        fit=dict(choice=FIT_TEXT, diametral_interference_um=FIT * 1e3, allowed_um=[56.0, 76.0], pressure_at_rest_MPa=res["fit"][2]["fit_pressure"], pressure_at_max_speed_MPa=res["run"][2]["fit_pressure"],
                  pressure_at_overspeed_MPa=res["run_over"][2]["fit_pressure"], lift_off_rpm=lo,
                  torque_capacity_at_max_speed_Nm=0.12 * res["run"][2]["fit_pressure"] * 1e6 * pi * (D.ROTOR_ID / 1e3) ** 2 / 2 * D.STACK_L / 1e3 * D.STACK_FACTOR,
                  friction=dict(value=0.12, kind="assumed")),
@@ -367,7 +431,7 @@ def export(bridge=None, post=None, f=0.8, folder=GEN):
         raster=dict(file="stress_18000.bin", type="float16 little endian", layout=[512, 512, 3], values=["von Mises MPa", "u_r um", "u_theta um"],
                     r_mm=[D.ROTOR_ID / 2, D.ROTOR_OD / 2], angle_deg=[0, 45], state="spin and press fit together at 18,000 rpm"),
         kind=dict(peak_MPa="computed", peak_overspeed_MPa="computed", spin_only="computed", press_fit_only="computed", safety="computed", rim_growth_um="computed",
-                  fit="computed (interference chosen by us)", hand_calculation="computed", bridge_curve="computed", post_curve="computed"))
+                  fit="computed (interference chosen by us)", by_rpm="computed", blend="computed", hand_calculation="computed", bridge_curve="computed", post_curve="computed"))
     if bridge:
         out["bridge_curve"] = [dict(bridge_mm=b["change"]["bridge"], torque_Nm=b["torque_Nm"], psi_m_Wb=b["psi_m_Wb"], stress_max_speed_MPa=b["stress_max"]["bridge"],
                                     stress_overspeed_MPa=b["stress_over"]["bridge"], post_overspeed_MPa=b["stress_over"]["post"]) for b in bridge]

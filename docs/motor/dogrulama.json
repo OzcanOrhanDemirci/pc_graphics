@@ -121,7 +121,7 @@
      22.5
     ],
     "ours_T": [
-     -2.05747e-14,
+     -2.284e-14,
      0.26546,
      0.446961,
      0.564292,
@@ -211,7 +211,7 @@
      0.564292,
      0.446961,
      0.26546,
-     2.16552e-14
+     2.39205e-14
     ],
     "exact_T": [
      5.64251e-16,
@@ -1417,19 +1417,19 @@
     "tr": "Kutup parçasını tutan kuvvet",
     "en": "The force that holds the pole piece"
    },
-   "value": 355.456,
+   "value": 391.244,
    "value_kind": "computed",
    "reference": 383.677,
    "reference_kind": "calculated by hand",
    "unit": "N/mm",
-   "error_pct": -7.35549,
+   "error_pct": 1.97218,
    "source": "kütle x yarıçap x ω²",
    "text": {
     "tr": "Orta direk ile köprünün kesitlerinde gerilmenin toplamı, kutup parçası ile mıknatısın merkezkaç kuvvetine eşit olmalı",
     "en": "The stress summed over the post's and the bridge's sections must equal the centrifugal force of pole piece and magnet"
    },
-   "post_N_per_mm": 274.574,
-   "bridge_N_per_mm": 80.8817
+   "post_N_per_mm": 311.091,
+   "bridge_N_per_mm": 80.1536
   }
  ]
 }

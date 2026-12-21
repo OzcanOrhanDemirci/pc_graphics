@@ -977,7 +977,8 @@ def orings():
         rm = q["inner_d"] / 2 + w / 2 + 0.02              # it lies on the groove's inner wall
         oring_mesh(p, f, rm, z + h / 2, cord, h, False, 360)
         p.save(group="sensor", density=1.25, mass_g=round(p.volume() * 1.25e-3, 2), **ORING_META,
-               fit=dict(tr=comma(f"Yüz kanalında {h:g} mm'ye ezilir, 100 × 2"), en=f"Squeezed to {h:g} mm in a face groove, 100 × 2"),
+               fit=dict(tr=comma(f"Yüz kanalında {h:g} mm'ye ezilir, {q['inner_d'] - 1:g} × {cord:g}"),
+                        en=f"Squeezed to {h:g} mm in a face groove, {q['inner_d'] - 1:g} × {cord:g}"),
                note=dict(tr="Rezolveri sudan ve tozdan ayırır.", en="Keeps water and dust away from the resolver."),
                data=[num("Kordon", "Cord", f"{cord:g} mm", OURS), num("Ezilme", "Squeeze", f"{100 * (1 - h / cord):.0f} %", CALC, comma(f"1 − {h:g} / {cord:g}"), f"1 − {h:g} / {cord:g}")])
         out.append(p)

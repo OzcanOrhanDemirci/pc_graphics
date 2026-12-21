@@ -23,6 +23,7 @@ using app::L;
 
 const float kFov = 34.0f, kZoomFov = 13.0f;
 const float3 kFirstEye = make_float3(2650.0f, 2150.0f, 2950.0f), kFirstAt = make_float3(-150.0f, 700.0f, -900.0f);
+const float kIntro = 15.0f;          // the opening's length (s)
 const float kOpen = 4.42f;            // the rear end open, the rotor still turning in its place
 const float kHead = 38.0f;            // nothing comes nearer to the eye than this (mm)
 
@@ -272,14 +273,39 @@ public:
                 e += (e2 - e) * showing_;
                 at += (a2 - at) * showing_;
             }
+            const bool asked = wheelMoves || !in.pressedKeys.empty() || in.leftClicked || !in.events.empty();
+            if (intro_ < kIntro && asked) {
+                if (in.events.empty() && !in.pressed(GLFW_KEY_X) && !in.pressed(GLFW_KEY_2) && !in.pressed(GLFW_KEY_3)) a_.cut = 0, a_.R.params.view = 0;
+                intro_ = kIntro;
+            }
             float k = 1.0f - std::exp(-dt * 4.0f);
-            if (intro_ < 1.0f) {
-                // first the whole car, the motor small on its axle; then down to it. The wheel cuts it short
-                intro_ = wheelMoves ? 1.0f : intro_ + dt / 7.0f;
-                const float x = std::clamp((intro_ - 0.38f) / 0.62f, 0.0f, 1.0f), w = x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
-                e = kFirstEye + (e - kFirstEye) * w;
-                at = kFirstAt + (at - kFirstAt) * w;
-                if (intro_ < 1.0f) k = 1.0f;
+            if (intro_ < kIntro) {
+                // the opening tells what it is before anything is asked: the car, then down to its motor, cut open and
+                // running, then closed again and round to the side it is taken apart from. The wheel or a step ends it
+                intro_ += dt;
+                const auto part = [&](float t0, float t1) {
+                    const float x = std::clamp((intro_ - t0) / (t1 - t0), 0.0f, 1.0f);
+                    return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
+                };
+                const float3 near0 = make_float3(560.0f, 1290.0f, 400.0f), near1 = make_float3(420.0f, 1212.0f, 190.0f), mid = make_float3(17.0f, 1150.0f, 0.0f);
+                if (intro_ < 11.2f) {
+                    const float w = part(2.4f, 6.2f), in = part(6.6f, 11.6f);
+                    e = kFirstEye + (near0 + (near1 - near0) * in - kFirstEye) * w;
+                    at = kFirstAt + (mid - kFirstAt) * w;
+                } else {
+                    // round the front, at the motor's height
+                    const float w = part(11.2f, kIntro);
+                    const float3 c0 = near1 - mid, c1 = e - mid;
+                    const float a0 = std::atan2(c0.z, c0.x), a1 = std::atan2(c1.z, c1.x), r0 = std::hypot(c0.x, c0.z), r1 = std::hypot(c1.x, c1.z);
+                    const float ang = a0 + (a1 - a0) * w, rr = r0 + (r1 - r0) * w + 160.0f * std::sin(3.14159f * w);
+                    e = mid + make_float3(rr * std::cos(ang), c0.y + (c1.y - c0.y) * w, rr * std::sin(ang));
+                    at = mid + (at - mid) * w;
+                }
+                const bool open = intro_ > 5.6f && intro_ < 12.6f;
+                a_.cut = open ? 1 : 0;
+                a_.R.params.view = open ? 1 : 0;
+                a_.cutAt = 165.0f - 147.5f * (part(5.6f, 7.4f) - part(11.0f, 12.6f));
+                k = 1.0f;
             }
             c.eye += (e - c.eye) * k;
             at_ += (at - at_) * k;
@@ -399,7 +425,7 @@ public:
         std::string head, name, note;
         if (k < 0) {
             name = L("Elektrikli arabayı yürüten motor", "The motor that drives an electric car");
-            note = intro_ < 0.8f ? L("Arka aksta, iki tekerleğin arasında durur.", "It sits on the rear axle, between the two wheels.") : L("Fare tekerleğini çevir: parçalarına ayrılır.", "Turn the mouse wheel: it comes apart.");
+            note = intro_ < 6.0f ? L("Arka aksta, iki tekerleğin arasında durur.", "It sits on the rear axle, between the two wheels.") : L("Fare tekerleğini çevir: parçalarına ayrılır.", "Turn the mouse wheel: it comes apart.");
         } else {
             head = std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
             name = a_.seq.stages[size_t(k)].name[lang];
@@ -420,8 +446,9 @@ public:
             const double q = a_.R.params.stressScale;
             head.clear();
             name = L("Rotor sacındaki gerilme", "Stress in the rotor's sheet");
-            note = L("Dış kenardaki ince köprü: manyetik alan onu istemez, merkezkaç kuvveti ister. En çok ", "The thin bridge at the rim: the field would rather have none, the centrifugal force needs it. At most ") +
-                   theme::num(a_.stressInfo["peak_MPa"]["all"].number() * q, 0) + L(" MPa; çeliğin akma sınırı ", " MPa; the steel yields at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) + ".";
+            (void)q;
+            note = L("Dış kenardaki ince köprü: manyetik alan onu istemez, merkezkaç kuvveti ister. Köprüde ", "The thin bridge at the rim: the field would rather have none, the centrifugal force needs it. In the bridge ") +
+                   theme::num(bridgeAt(a_.rpm), 0) + L(" MPa; çeliğin akma sınırı ", " MPa; the steel yields at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) + ".";
         }
         const float fade = v ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
         const ui::TextStyle ts = theme::serif(S, 34.0f, ui::withAlpha(theme::text(), fade)), ns = theme::body(S, ui::withAlpha(theme::text(), 0.74f * fade)),
@@ -510,6 +537,15 @@ public:
         }
     }
 
+    // the bridge's peak at a speed, between the solved ones
+    double bridgeAt(double rpm) const {
+        const auto& rows = a_.stressInfo["by_rpm"].items;
+        for (size_t i = 0; i + 1 < rows.size(); ++i) {
+            const double a = rows[i]["rpm"].number(), b = rows[i + 1]["rpm"].number();
+            if (rpm >= a && rpm <= b && b > a) return rows[i]["bridge"].number() + (rows[i + 1]["bridge"].number() - rows[i]["bridge"].number()) * (rpm - a) / (b - a);
+        }
+        return a_.stressInfo["peak_MPa"]["bridge"].number();
+    }
     // the colours' meaning, and the number at the middle of the view
     void scale(const app::Overlay& o, const theme::Scale& S) {
         const int v = a_.R.params.view;
@@ -529,6 +565,13 @@ public:
             const float q = v == 1 ? 0.5f * i : 100.0f * i, yy = y + h * (1.0f - q / top);
             ui::rect({x + w, yy - 0.5f, S(7.0f), 1.0f}, ui::hex(0xFFFFFF, 0.5f));
             ui::text(x + w + S(13.0f), yy - S(10.0f), theme::num(q, v == 1 ? 1 : 0) + (i == steps ? " " + unit : ""), tick);
+        }
+        ui::text(x + w + S(13.0f), y - S(8.0f), "≥ " + theme::num(top, v == 1 ? 1 : 0), tick);
+        if (v == 2) {
+            // where this steel yields
+            const float sy = float(a_.stressInfo["yield_MPa"]["minimum"].number()), yy = y + h * (1.0f - sy / top);
+            ui::rect({x - S(6.0f), yy - 1.0f, w + S(12.0f), 2.0f}, ui::hex(0xFFFFFF, 0.95f));
+            ui::text(x + w + S(60.0f), yy - S(10.0f), L("akma ", "yield ") + theme::num(sy, 0), theme::small(S, theme::text()));
         }
         ui::text(x, y - S(58.0f), v == 1 ? L("Akı yoğunluğu |B|", "Flux density |B|") : L("Von Mises gerilmesi", "Von Mises stress"), title);
         ui::text(x, y - S(33.0f), v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress"),
@@ -656,7 +699,7 @@ public:
                 q.active = a_.loadNow;
                 s.controls.push_back(q);
             }
-            if (a_.R.params.view == 2) {
+            if (a_.R.params.view == 2 && a_.R.params.stressFitTex) {   // (another speed needs the fit and the spin apart)
                 app::Control q;
                 q.kind = app::Control::Kind::Slider;
                 q.id = "rpm";

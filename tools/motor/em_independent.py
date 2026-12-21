@@ -133,7 +133,7 @@ def solve(path, out):
     G = 1e3 * ng.grad(gf)
     Br, Bt = (G[1] * x - G[0] * y) / r, (-G[1] * y - G[0] * x) / r
     r1, r2 = J["gap"]
-    T = mm2 * J["length_m"] * nu0 / (r2 - r1) * ng.Integrate(r * Br * Bt * ng.dx(f"r{GAP}"), mesh, order=8)
+    T = mm2 * J["length_m"] * nu0 / (r2 - r1) * ng.Integrate(r * Br * Bt * ng.dx(f"r{GAP}", bonus_intorder=4), mesh)
     lam = dict(U=0.0, V=0.0, W=0.0)
     for n, (ph, s) in enumerate(J["conductors"]):
         lam[ph] += s * J["length_m"] * ng.Integrate(gf * ng.dx(f"r{COPPER + n}"), mesh) / J["bar_mm2"] / J["parallel"]

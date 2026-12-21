@@ -200,7 +200,12 @@ void MotorApp::loadPhysics() {
         loads.push_back(l);
     }
     loadNow = int(loads.size()) - 1;
-    R.params.stressTex = R.loadRaster(dir + "stress_18000.bin", 0, 512, 512, 0);
+    R.params.stressFitTex = R.loadRaster(dir + "stress_t_fit.bin", 0, 512, 512, 0);
+    R.params.stressTex = R.params.stressFitTex ? R.loadRaster(dir + "stress_t_18000.bin", 0, 512, 512, 0) : 0;
+    if (!R.params.stressTex) {
+        R.params.stressFitTex = 0;
+        R.params.stressTex = R.loadRaster(dir + "stress_18000.bin", 0, 512, 512, 0);
+    }
     MotorParams& p = R.params;
     for (int k = 0; k < 4; ++k) p.packSkew[k] = (float(k) - 1.5f) * 1.875f * 0.0174533f;
 }

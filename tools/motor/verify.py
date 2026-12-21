@@ -263,14 +263,21 @@ def sheet():
     h = R.section_forces(D.MAX_RPM)
     u, s, _ = R.run(D.MAX_RPM, None)
     fe, r = R.fe, L.ROTOR
-    # force carried across the post at its narrowest, and across the bridge at its middle: integrate the FE stress
-    x0 = r["apex"] + 0.4
-    y = np.linspace(1e-6, r["post"] / 2 - 1e-6, 41)
-    sx = _sample(fe, s[:, 0], np.c_[np.full(41, x0), y])
+    # force carried across the post at its narrowest, and across the bridge at its middle: integrate the FE stress from
+    # the pocket's true edge on
+    from shapely.geometry import LineString
+    pocket = L._pocket_pair(1e-3)[0]
+    free = lambda p, q: next(np.asarray(g.coords) for g in _parts(LineString([p, q]).difference(pocket)) if np.allclose(g.coords[-1], q) or np.allclose(g.coords[0], q))
+    x0 = r["apex"] + r["post"] / 2 * np.tan(radians(r["tilt"]))
+    cut = free((x0, 6.0), (x0, 0.0))
+    y = np.linspace(1e-6, np.abs(cut[:, 1]).max() - 1e-5, 81)
+    sx = _sample(fe, s[:, 0], np.c_[np.full(81, x0), y])
     Fp = float(np.trapezoid(sx, y))
     ph = radians(0.5 * (r["bar_phi0"] + r["bar_phi1"]))
-    rr = np.linspace(D.ROTOR_OD / 2 - r["bridge"] - 0.02, D.ROTOR_OD / 2 - 1e-4, 41)
-    pt = np.c_[rr * np.cos(ph), rr * np.sin(ph)]
+    e = np.array([np.cos(ph), sin(ph)])
+    cut = free(tuple(62.0 * e), tuple((D.ROTOR_OD / 2 - 1e-4) * e))
+    rr = np.linspace(np.hypot(*cut.T).min() + 1e-5, D.ROTOR_OD / 2 - 1e-4, 81)
+    pt = rr[:, None] * e
     st = np.stack([_sample(fe, s[:, k], pt) for k in range(3)], 1)
     n = np.array([-sin(ph), np.cos(ph)])
     tx = st[:, 0] * n[0] + st[:, 2] * n[1]
@@ -279,6 +286,10 @@ def sheet():
                      "calculated by hand", "kütle x yarıçap x ω²", "Orta direk ile köprünün kesitlerinde gerilmenin toplamı, kutup parçası ile mıknatısın merkezkaç kuvvetine eşit olmalı",
                      "The stress summed over the post's and the bridge's sections must equal the centrifugal force of pole piece and magnet", post_N_per_mm=Fp, bridge_N_per_mm=Fb))
     return out
+
+
+def _parts(g):
+    return list(getattr(g, "geoms", [g]))
 
 
 def _sample(fe, v, x):
