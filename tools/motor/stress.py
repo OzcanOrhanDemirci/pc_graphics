@@ -220,6 +220,8 @@ class Rotor:
                 self.touch_mag.append((N2[k], N1[k], tuple(-nrm), 2 * r["glue"]))      # the inner wall, a clearance away
             elif abs(s - s1) < 2e-3:
                 self.touch_mag.append((N2[k], N1[k], tuple(leg), 0.0))       # the shoulder
+        if not any(abs(np.dot(t[2], leg)) > 0.9 for t in self.touch_mag):
+            raise ValueError("no shoulder is left to hold the magnet")
         for k in set(N1) & set(N3):
             p = m.P[k] / np.hypot(*m.P[k])
             self.touch_fit.append((N3[k], N1[k], tuple(p)))

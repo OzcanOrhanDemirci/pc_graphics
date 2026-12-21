@@ -14,7 +14,7 @@ It also holds what the other builders share: num() for the labelled numbers of t
 """
 import json
 import re
-from math import asin, cos, degrees, pi, radians, sin
+from math import asin, ceil, cos, degrees, pi, radians, sin, sqrt
 
 import numpy as np
 
@@ -24,25 +24,55 @@ from pmesh import (CUT_EDGE, ESTEEL, GEN, MAGNET, SHEET_FACE, SHEET_STACK, SINTE
 
 STEEL_RHO = 7.60              # g/cm3, NO27 (EN 10106 / 10303 gives 7.60 for this silicon content)
 MAGNET_RHO = 7.55             # g/cm3, sintered NdFeB
-SHEET_PITCH = D.STACK_L / D.SHEETS                     # 0.28: the sheet and its two varnish films
+SHEET_PITCH = D.STACK_L / D.SHEETS                     # 0.28: the sheet, its two varnish films (1 to 2 um each), burr and waviness
 PER_PACK = D.SHEETS // D.ROTOR_PACKS                   # 125
 
 
 # ------------------------------------------------------------------------------------------------ labelled numbers
 def num(tr, en, value, source, ref_tr="", ref_en=None):
     """One number of the metadata with where it comes from: source is "standard" (the ref names it), "computed" (the ref
-    says from what) or "assumption" (ours). `value` is written the English way; Turkish gets its decimal comma."""
-    assert source in ("standard", "computed", "assumption"), source
-    value = str(value)
-    return dict(name=dict(tr=tr, en=en), value=dict(tr=comma(value), en=value), source=source,
+    says from what), "published" (somebody's data, the ref says whose) or "assumption" (ours). `value` is written the
+    English way and Turkish gets its decimal comma; a pair (Turkish, English) is taken as it is."""
+    assert source in ("standard", "computed", "assumption", "published"), source
+    vt, ve = value if isinstance(value, tuple) else (comma(str(value)), str(value))
+    return dict(name=dict(tr=tr, en=en), value=dict(tr=vt, en=ve), source=source,
                 ref=dict(tr=ref_tr, en=ref_tr if ref_en is None else ref_en))
 
 
 def comma(s):
-    """Turkish numbers and units: 1.5 -> 1,5, rpm -> dev/dk; a bolt's class ("– 10.9") keeps its point."""
+    """Turkish numbers and units: 1.5 -> 1,5, rpm -> d/dk, 18 % -> %18; a bolt's class ("– 10.9") keeps its point."""
     s = re.sub(r"(– \d+)\.(\d)", r"\1\0\2", s)
     s = re.sub(r"(?<=\d)\.(?=\d)", ",", s).replace("\0", ".")
-    return s.replace(" rpm", " dev/dk").replace("l/min", "l/dk").replace(", dog ", ", uç ").replace("orange", "turuncu")
+    s = re.sub(r"(\d[\d,–]*) %", r"%\1", s)
+    return s.replace(" rpm", " d/dk").replace("l/min", "l/dk").replace(", dog ", ", uç ").replace("orange", "turuncu")
+
+
+def peak_torque():
+    """The motor's peak torque, Nm, and the ripple with and without the packs' skew, % (field.json: our finite-element
+    solution at I_MAX_RMS). Every card that needs the torque reads it here."""
+    T, skewed, straight = 349.7, 3.72, 11.20              # the solution of 2026-12-22
+    f = GEN / "field.json"
+    if f.exists():
+        for q in json.loads(f.read_text(encoding="utf-8")).get("files", []):
+            if q.get("current_rms_A") == D.I_MAX_RMS and q.get("torque_ripple_pct"):
+                T, skewed, straight = q["torque_avg_Nm"], q["torque_ripple_pct"], q["single_slice"]["torque_ripple_pct"]
+    return dict(T=round(T, -1), skewed=skewed, straight=straight)
+
+
+def thousands(x, digits=0):
+    """18000 -> "18 000", as both languages write it here; four digits stay together."""
+    n = round(x, digits)
+    return f"{n:,.0f}".replace(",", " ") if abs(n) >= 10000 else f"{n:.0f}"
+
+
+def torque_at_speed():
+    """What the inverter can still get out of the motor at MAX_RPM, Nm (field_tables.json, the envelope's last point)."""
+    f = GEN / "field_tables.json"
+    if f.exists():
+        e = json.loads(f.read_text(encoding="utf-8")).get("envelope", [])
+        if e and abs(e[-1]["rpm"] - D.MAX_RPM) < 1:
+            return e[-1]["torque_Nm"]
+    return 69.0
 
 
 # ------------------------------------------------------------------------------------------------ the two press fits
@@ -97,11 +127,15 @@ def core_in_sleeve():
                 hoop_cold=p(hi + cold) * r / thin, heat_to=T, opened=opened, gap=opened - hi, mu=mu)
 
 
+# the rotor packs on the shaft: hole and shaft tolerance (ISO 286-2) in mm. Every card that names this fit reads it here.
+PACK_FIT = dict(hole="H7", ES=0.025, shaft="u6", ei=0.070, es=0.086)
+
+
 def packs_on_shaft():
-    """The rotor packs on the shaft, 48 H7/u6 (ISO 286-2: H7 +25/0, u6 +86/+70 um). At speed the packs' bore opens away
+    """The rotor packs on the shaft, PACK_FIT (48 H7/u6: H7 +25/0, u6 +86/+70 um). At speed the packs' bore opens away
     from the shaft. How far, and what a micrometre of interference presses, is stress.py's plane-stress solution of the
     sheet (stress.json: the pressure at rest and at 18,000 rpm for one interference; both are linear in it)."""
-    lo, hi, mu = 0.070 - 0.025, 0.086, 0.12
+    lo, hi, mu = PACK_FIT["ei"] - PACK_FIT["ES"], PACK_FIT["es"], 0.12
     d, rest, run = 66.0, 80.99, 32.17                                          # um, MPa, MPa: the solution of 2026-12-22
     f = GEN / "stress.json"
     if f.exists():
@@ -114,7 +148,10 @@ def packs_on_shaft():
     torque = mu * p_lo * 1e6 * pi * (D.ROTOR_ID / 1000) ** 2 / 2 * D.STACK_L / 1000 * D.STACK_FACTOR
     # packs at 150 C, shaft in liquid nitrogen (steel shrinks 1.9 per mille from 20 to -196 C)
     gap = D.ROTOR_ID * (A_STEEL * 130 + 1.9e-3) - hi
-    return dict(lo=lo, hi=hi, opening=opening, left_lo=lo - opening, left_hi=hi - opening, p_lo=p_lo, p_hi=p_hi, torque=torque, gap=gap, mu=mu, p_rest=k * hi * 1000)
+    # the opening goes with the speed squared: where the loosest pair lets go, and what the overspeed test asks for
+    lift, need = D.MAX_RPM * sqrt(lo / opening), opening * D.OVERSPEED ** 2
+    return dict(lo=lo, hi=hi, opening=opening, left_lo=lo - opening, left_hi=hi - opening, p_lo=p_lo, p_hi=p_hi, torque=torque, gap=gap, mu=mu, p_rest=k * hi * 1000,
+                lift=lift, need=need, over=D.MAX_RPM * D.OVERSPEED, name=f"{PACK_FIT['hole']}/{PACK_FIT['shaft']}")
 
 
 # ------------------------------------------------------------------------------------------------ the maker of stacks
@@ -200,20 +237,20 @@ def stator_core():
         material=dict(tr="NO27 elektrik sacı, 0,27 mm, C5 yalıtım verniği", en="NO27 electrical steel, 0.27 mm, C5 insulating varnish"),
         process=dict(tr="500 sac kalıpta kesilir, altı blok hâlinde 60'ar derece döndürülerek dizilir, sırttaki altı olukta lazerle kaynatılır",
                      en="500 sheets punched, stacked in six blocks turned by 60 degrees each, laser-welded in six grooves on the back"),
-        fit=dict(tr=comma(f"Soğutma kılıfına sıkı geçme, Ø220 H7/u6 (ISO 286-2). Kılıf {f['heat_to']:.0f} °C'ye ısıtılır, soğuyunca sıkar (hesap)."),
-                 en=f"Shrink fit in the cooling sleeve, 220 H7/u6 (ISO 286-2). The sleeve is heated to {f['heat_to']:.0f} °C and grips as it cools (computed)."),
-        note=dict(tr="Manyetik akının yolu. Akı saniyede 1200 kez yön değiştirir; sac ne kadar inceyse girdap akımı o kadar az ısıtır, bu yüzden gövde tek parça değil 500 sacdır.",
-                  en="The path of the magnetic flux. The flux turns over 1200 times a second; the thinner the sheet, the less the eddy currents heat it, which is why this is 500 sheets and not one block."),
+        fit=dict(tr=comma(f"Soğutma gömleğine sıkı geçme, Ø220 H7/u6 (ISO 286-2). Gömlek {f['heat_to']:.0f} °C'ye ısıtılır (varsayım), soğuyunca paketi sıkar."),
+                 en=f"Shrink fit in the cooling sleeve, 220 H7/u6 (ISO 286-2). The sleeve is heated to {f['heat_to']:.0f} °C (assumption) and grips the core as it cools."),
+        note=dict(tr="Manyetik akının yolu. 18 000 d/dk'da akının frekansı 1200 Hz'dir, yani saniyede 2400 kez yön değiştirir. Sac ne kadar inceyse girdap akımları onu o kadar az ısıtır; paket bu yüzden tek parça demir değil, 500 sacdır.",
+                  en="The path of the magnetic flux. At 18,000 rpm the flux alternates at 1200 Hz, so it reverses 2400 times a second. The thinner the sheet, the less the eddy currents heat it, which is why this is 500 sheets and not one block of iron."),
         data=[num("Girişim", "Interference", f"{f['lo']:.3f}–{f['hi']:.3f} mm", "standard", "ISO 286-2, Ø220 H7/u6"),
-              num("Kaymadan taşıdığı moment, sıcakken", "Torque it holds when hot", f"{round(f['torque_hot'], -2):.0f} Nm", "computed",
-                  "en küçük girişim, kılıf 75 °C, sac 100 °C, sürtünme 0,15 (varsayım)", "least interference, sleeve 75 °C, core 100 °C, friction 0.15 (assumed)"),
-              num("Temas basıncı, 20 °C", "Contact pressure, 20 °C", f"{f['p_lo']:.1f}–{f['p_hi']:.1f} MPa", "computed", "Lamé, kılıfın ortalama cidarıyla", "Lamé, with the sleeve's mean wall"),
-              num("Akının frekansı, 18 000 dev/dk", "Flux frequency at 18 000 rpm", f"{D.MAX_RPM / 60 * D.POLES / 2:.0f} Hz", "computed", "dört kutup çifti × 300 dev/s", "four pole pairs × 300 rev/s"),
+              num("Kaymadan taşıdığı tork, sıcakken", "Torque it holds when hot", f"{round(f['torque_hot'], -2):.0f} Nm", "computed",
+                  "en küçük girişim, gömlek 75 °C, sac 100 °C, sürtünme 0,15 (varsayım)", "least interference, sleeve 75 °C, core 100 °C, friction 0.15 (assumed)"),
+              num("Temas basıncı, 20 °C", "Contact pressure, 20 °C", f"{f['p_lo']:.1f}–{f['p_hi']:.1f} MPa", "computed", "Lamé, gömleğin ortalama et kalınlığıyla", "Lamé, with the sleeve's mean wall"),
+              num("Akının frekansı, 18 000 d/dk", "Flux frequency at 18 000 rpm", f"{D.MAX_RPM / 60 * D.POLES / 2:.0f} Hz", "computed", "dört kutup çifti × 300 d/s", "four pole pairs × 300 rev/s"),
               num("Sac sayısı", "Sheets", D.SHEETS, "computed", "140 mm × 0,965 doluluk / 0,27 mm", "140 mm × 0.965 stacking factor / 0.27 mm"),
-              num("Doluluk oranı", "Stacking factor", "0.965", "assumption"),
+              num("Doluluk oranı", "Stacking factor", "0.965", "assumption", "paket boyunda çeliğin payı; kalanı vernik, çapak ve sacın dalgalılığı", "steel in the stack's length; the rest is varnish, burr and the sheet's waviness"),
               num("Paket boyu", "Stack length", "140 mm", "assumption"),
-              num("Kılıfın ısıtıldığı sıcaklık", "Sleeve heated to", f"{f['heat_to']:.0f} °C", "assumption",
-                  "6082-T6'nın yaşlanma sıcaklığının altında", "kept under 6082-T6's ageing temperature"),
+              num("Gömleğin ısıtıldığı sıcaklık", "Sleeve heated to", f"{f['heat_to']:.0f} °C", "assumption",
+                  "6082-T6'nın yaşlandırma sıcaklığının altında: gömlek mukavemetini korur", "kept under 6082-T6's ageing temperature, so that the sleeve keeps its strength"),
               num("Geçirirken en az boşluk", "Least clearance while joining", f"{f['gap']:.2f} mm", "computed",
                   "çapta: 23,4·10⁻⁶/K × 130 K × 220 mm − 0,287 mm", "on diameter: 23.4e-6/K × 130 K × 220 mm − 0.287 mm")],
         stacks=[dict(count=n, pitch=SHEET_PITCH, z0=-D.STACK_L / 2 + n0 * SHEET_PITCH, angle=t, sheet="stator_sheet") for n0, n, t in core_blocks()])
@@ -292,9 +329,9 @@ def stator_weld():
         mass_g=round(p.volume() * STEEL_RHO / 1000, 2),
         material=dict(tr="Sacın kendisi, eriyip donmuş (ilave tel yok)", en="The sheets' own steel, fused (no filler)"),
         process=dict(tr="Paket preste sıkılıyken lazer kaynağı, olukta tek paso", en="Laser weld with the stack held in a press, one pass in the groove"),
-        fit=dict(tr="Dikiş dış çapın altında kalır, kılıfa değmez", en="The seam stays under the outer diameter and never touches the sleeve"),
-        note=dict(tr="500 sacı bir arada tutar. Kaynak sacları elektriksel olarak birbirine bağladığı için azdır ve dişin arkasına, akının en seyrek olduğu yere konur.",
-                  en="Holds the 500 sheets together. A weld also joins the sheets electrically, so there are few of them, behind the teeth on the outer edge, where the flux is thinnest."),
+        fit=dict(tr="Dikiş dış çapın altında kalır, gömleğe değmez", en="The seam stays under the outer diameter and never touches the sleeve"),
+        note=dict(tr="500 sacı bir arada tutar. Kaynak, sacları elektriksel olarak da birbirine bağlar ve girdap akımına yol açar; bu yüzden dikiş azdır ve dişlerin arkasına, dış kenara, akının en seyrek olduğu yere konur.",
+                  en="Holds the 500 sheets together. A weld also joins the sheets electrically and gives eddy currents a path, so there are few of them, behind the teeth on the outer edge, where the flux is thinnest."),
         data=[num("Dikiş sayısı", "Seams", g, "assumption"),
               num("Dikişin tepesinden dış çapa", "Seam's top below the outer diameter", f"{R - top:.2f} mm", "computed", "ağdan ölçüldü", "measured on the mesh")])
     return p, info
@@ -324,24 +361,47 @@ def rotor_pack():
         q = np.hypot(x, y)
         return np.where(q > R - 0.05, rim, np.where(q < r + 0.05, bore, hole))
     sheet_solid(p, LAM.rotor_sheet(), -h, h, side, top, bot, rounds=(R, r))
-    f = packs_on_shaft()
+    f, t = packs_on_shaft(), peak_torque()
+    peak, least = 332.0, 420.0
+    if (GEN / "stress.json").exists():
+        q = json.loads((GEN / "stress.json").read_text(encoding="utf-8"))
+        peak, least = q["peak_MPa"]["all"], q["yield_MPa"]["minimum"]
+    # said as the numbers stand: a heavier fit changes the sentence by itself
+    if f["need"] > f["lo"]:
+        tight = ("Dönerken merkezkaç kuvveti paketin deliğini açar ve geçmeyi gevşetir; mil ile paketler bu yüzden ölçülüp eşleştirilir (varsayım).",
+                 "As it spins, centrifugal force opens the packs' bore and loosens the fit, so shaft and packs are measured and matched (assumption).")
+        asked = ("tolerans bunu tek başına vermez: mil ile paketler ölçülüp eşleştirilir (varsayım)", "the tolerances alone do not give it: shaft and packs are measured and matched (assumption)")
+    else:
+        tight = ("Dönerken merkezkaç kuvveti paketin deliğini açar; geçme, aşırı hız deneyinde de sıkı kalacak kadar ağırdır.",
+                 "As it spins, centrifugal force opens the packs' bore; the fit is heavy enough to stay tight in the overspeed test too.")
+        asked = ("toleransın en küçük girişimi bunun üstünde", "the least interference of the tolerances is above it")
     info = p.save(
         instances=pack_places(), group="rotor", density=STEEL_RHO,
         mass_g=round(p.volume() * D.STACK_FACTOR * STEEL_RHO / 1000, 1),
         material=dict(tr="NO27 elektrik sacı, 0,27 mm, C5 yalıtım verniği", en="NO27 electrical steel, 0.27 mm, C5 insulating varnish"),
         process=dict(tr="Stator sacının içinden çıkan diskten kesilir; 125 sac kalıp içinde nokta yapıştırmayla paketlenir (varsayım)",
                      en="Punched from the disc the stator sheet leaves; 125 sheets bonded in the die with glue dots (assumption)"),
-        fit=dict(tr=comma(f"Mile sıkı geçme, Ø48 H7/u6 (ISO 286-2): paket 150 °C'ye ısıtılır, mil sıvı azotta soğutulur (varsayım)"),
-                 en="Shrink fit on the shaft, 48 H7/u6 (ISO 286-2): the pack is heated to 150 °C, the shaft cooled in liquid nitrogen (assumption)"),
-        note=dict(tr="Dört paket birbirine göre döndürülmüştür: dişler mıknatısların önünden aynı anda geçmez, moment dalgalanması ve ses azalır. Hızla deliği açılır; geçme, en yüksek hızda da sıkı kalacak kadar ağır seçilmiştir.",
-                  en="The four packs are turned against each other, so the teeth never pass the magnets all at once: less torque ripple, less noise. At speed the bore opens; the fit is heavy enough to stay tight at the highest speed."),
-        data=[num("Girişim", "Interference", f"{f['lo']:.3f}–{f['hi']:.3f} mm", "standard", "ISO 286-2, Ø48 H7/u6"),
-              num("Deliğin açılması, 18 000 dev/dk", "Opening of the bore at 18 000 rpm", f"{f['opening']:.3f} mm", "computed", "çapta; sacın düzlem gerilme sonlu eleman çözümü", "on diameter; plane-stress finite elements of the sheet"),
+        fit=dict(tr=f"Mile sıkı geçme, Ø48 {f['name']} (ISO 286-2); paket 150 °C'ye ısıtılır, mil sıvı azotta soğutulur (varsayım)",
+                 en=f"Shrink fit on the shaft, 48 {f['name']} (ISO 286-2); the pack is heated to 150 °C, the shaft cooled in liquid nitrogen (assumption)"),
+        note=dict(tr=comma(f"Dört paket birbirine göre {D.SKEW_STEP}° dönüktür: dişler mıknatısların önünden aynı anda geçmez, tork dalgalanması {t['straight']:.1f} % yerine {t['skewed']:.1f} % olur. ") + tight[0],
+                  en=f"The four packs are turned by {D.SKEW_STEP}° against each other: the teeth never pass the magnets all at once, and the torque ripple is {t['skewed']:.1f} % instead of {t['straight']:.1f} %. " + tight[1]),
+        data=[num("Girişim, tolerans sınırları", "Interference, limits of the fit", f"{f['lo']:.3f}–{f['hi']:.3f} mm", "standard", f"ISO 286-2, Ø48 {f['name']}"),
+              num("Deliğin açılması, 18 000 d/dk", "Opening of the bore at 18 000 rpm", f"{f['opening']:.3f} mm", "computed", "çapta, merkezkaç kuvvetiyle; sacın düzlem gerilme sonlu eleman çözümü", "on diameter, by centrifugal force; plane-stress finite elements of the sheet"),
               num("O hızda kalan girişim", "Interference left at that speed", f"{f['left_lo']:.3f}–{f['left_hi']:.3f} mm", "computed", "girişim − açılma", "interference − opening"),
-              num("O hızda kaymadan taşıdığı moment", "Torque it holds at that speed", f"{round(f['torque'], -1):.0f} Nm", "computed", comma(f"en küçük girişimde {f['p_lo']:.1f} MPa, sürtünme {f['mu']} (varsayım)"), f"{f['p_lo']:.1f} MPa at the least interference, friction {f['mu']} (assumed)"),
-              num("Çevre hızı, 18 000 dev/dk", "Rim speed at 18 000 rpm", f"{pi * D.ROTOR_OD / 1000 * D.MAX_RPM / 60:.0f} m/s", "computed", "π × 146,4 mm × 300 dev/s", "π × 146.4 mm × 300 rev/s"),
+              num("En küçük girişimle paketin mili bıraktığı hız", "Speed at which the least interference lets go", f"{thousands(f['lift'], -2)} rpm", "computed",
+                  comma(f"{f['lo']:.3f} mm girişimle; açılma hızın karesiyle artar. Aşırı hız deneyi {thousands(f['over'])} rpm (1.2 kat, varsayım)"),
+                  f"at {f['lo']:.3f} mm; the opening goes with the speed squared. The overspeed test is {thousands(f['over'])} rpm (1.2 times, assumption)"),
+              num(f"{thousands(f['over'])} d/dk'lık aşırı hız deneyi için gereken girişim", f"Interference the overspeed test at {thousands(f['over'])} rpm asks for", f"≥ {ceil(f['need'] * 1000) / 1000:.3f} mm", "computed", *asked),
+              num("Tork dalgalanması, 500 A", "Torque ripple at 500 A", f"{t['skewed']:.1f} %", "computed", comma(f"tepeden tepeye / ortalama, iki boyutlu alan çözümü; paketler dönük olmasaydı {t['straight']:.1f} %"),
+                  f"peak to peak over mean, two-dimensional field solution; {t['straight']:.1f} % without the skew"),
+              num("18 000 d/dk'da kaymadan taşıdığı tork", "Torque it holds at 18 000 rpm", f"{round(f['torque'], -1):.0f} Nm", "computed",
+                  comma(f"en gevşek çiftte {f['p_lo']:.1f} MPa, sürtünme {f['mu']} (varsayım); motorun bu hızdaki en büyük torku {torque_at_speed():.0f} Nm"),
+                  f"{f['p_lo']:.1f} MPa in the loosest pair, friction {f['mu']} (assumed); the motor's largest torque at this speed is {torque_at_speed():.0f} Nm"),
+              num("Sacdaki en yüksek gerilme, 18 000 d/dk", "Highest stress in the sheet at 18 000 rpm", f"{peak:.0f} MPa", "computed", f"dönme ve sıkı geçme birlikte; sacın akma sınırı en az {least:.0f} MPa (üretici verisi)",
+                  f"rotation and shrink fit together; the sheet yields at {least:.0f} MPa or more (maker's data)"),
+              num("Çevre hızı, 18 000 d/dk", "Rim speed at 18 000 rpm", f"{pi * D.ROTOR_OD / 1000 * D.MAX_RPM / 60:.0f} m/s", "computed", "π × 146,4 mm × 300 d/s", "π × 146.4 mm × 300 rev/s"),
               num("Hava aralığı", "Air gap", f"{D.AIR_GAP} mm", "assumption"),
-              num("Paketler arası dönüklük", "Skew step", f"{D.SKEW_STEP}°", "computed", "diş adımı 7,5° / 4 paket", "slot pitch 7.5° / 4 packs"),
+              num("Paketler arası dönüklük", "Skew step", f"{D.SKEW_STEP}°", "computed", "oluk adımı 7,5° / 4 paket", "slot pitch 7.5° / 4 packs"),
               num("Köprü kalınlığı", "Bridge", f"{LAM.ROTOR['bridge']} mm", "assumption", "gerilme çözümüyle sınandı", "checked by the stress solution"),
               num("Montajda en az boşluk", "Least clearance while joining", f"{f['gap']:.2f} mm", "computed", "paket 150 °C, mil −196 °C", "pack 150 °C, shaft −196 °C")],
         stack=dict(count=PER_PACK, pitch=SHEET_PITCH, z0=-h, sheet="rotor_sheet_s"))
@@ -439,16 +499,17 @@ def magnet():
     pull = mass / 1000 * (rc / 1000) * (D.MAX_RPM * 2 * pi / 60) ** 2
     info = p.save(
         instances=places, group="rotor", density=MAGNET_RHO, mass_g=round(mass, 2),
-        material=dict(tr="Sinterlenmiş NdFeB, epoksi kaplı", en="Sintered NdFeB, epoxy coated"),
+        material=dict(tr="Sinterlenmiş NdFeB, N45UH sınıfı (varsayım), epoksi kaplı", en="Sintered NdFeB, N45UH class (assumption), epoxy coated"),
         process=dict(tr="Toz manyetik alanda yönlendirilip preslenir, sinterlenir, taşlanıp dilimlenir, kenarları yuvarlatılıp kaplanır",
                      en="Powder aligned in a field and pressed, sintered, ground and sliced, its edges tumbled, then coated"),
         fit=dict(tr=comma(f"Yuvasında her geniş yüzde {r['glue']} mm yapıştırıcı payı, uçlarda {MAGNET_GAP} mm boşluk (varsayım); eksenel sokulur"),
                  en=f"{r['glue']} mm of adhesive on each broad face and {MAGNET_GAP} mm free at the ends (assumptions); goes in axially"),
-        note=dict(tr="Rotorun alanını akımsız kurar. Bir yuvada sekiz kısa parça vardır: uzun tek mıknatısın içinde dolaşacak girdap akımı böyle kesilir, mıknatıs serin kalır ve mıknatıslığını korur.",
-                  en="Makes the rotor's field without a current. A pole's pocket holds eight short pieces: that cuts the eddy currents a single long magnet would carry, so it stays cool and keeps its magnetisation."),
+        note=dict(tr="Rotorun alanını akımsız kurar. Her yuvaya eksen boyunca sekiz kısa parça girer: tek uzun mıknatısta dolaşacak girdap akımları böyle küçülür ve mıknatıs daha az ısınır. Fazla ısınan mıknatıs gücünün bir kısmını kalıcı olarak yitirir.",
+                  en="Makes the rotor's field without a current. Eight short pieces go into each pocket along the axis: that cuts down the eddy currents one long magnet would carry, so it runs cooler. A magnet that gets too hot loses part of its strength for good."),
         data=[num("Adet", "Count", len(places), "computed", "8 kutup × 2 yuva × 4 paket × 2 dilim", "8 poles × 2 pockets × 4 packs × 2 slices"),
               num("Ölçü", "Size", f"{size[0]:g} × {size[1]:g} × {size[2]:g} mm", "assumption"),
-              num("Merkezkaç yükü, 18 000 dev/dk", "Centrifugal load at 18 000 rpm", f"{round(pull, -1):.0f} N", "computed",
+              num("Kalıcı akı yoğunluğu Br, 20 °C / 100 °C", "Remanence Br, 20 °C / 100 °C", "1.35 / 1.22 T", "assumption", "N45UH sınıfının tipik katalog değeri; alan 100 °C'de çözüldü", "typical catalogue value of the N45UH class; the field is solved at 100 °C"),
+              num("Merkezkaç yükü, 18 000 d/dk", "Centrifugal load at 18 000 rpm", f"{round(pull, -1):.0f} N", "computed",
                   comma(f"{mass:.1f} g, yarıçap {rc:.1f} mm"), f"{mass:.1f} g at radius {rc:.1f} mm")],
         magnetised="+y of each copy's own frame", order="pack (from -z), slice (from -z), pole, side (+, -)")
     return p, info
@@ -467,21 +528,23 @@ def single(kind):
     rounds = (D.STATOR_OD / 2, D.STATOR_ID / 2) if stator else (D.ROTOR_OD / 2, D.ROTOR_ID / 2)
     sheet_solid(p, poly, 0.0, t, lambda x, y: np.full(len(x), cut), top, bot, rounds=rounds)
     mass = p.volume() * STEEL_RHO / 1000
-    film = (SHEET_PITCH - t) / 2 * 1000
+    extra = (SHEET_PITCH - t) * 1000                       # um a sheet takes in the stack beyond its steel
     stacks = ([dict(count=n, pitch=SHEET_PITCH, z0=-D.STACK_L / 2 + n0 * SHEET_PITCH, angle=a) for n0, n, a in core_blocks()] if stator else
               [dict(count=PER_PACK, pitch=SHEET_PITCH, z0=-D.STACK_L / 2 + k * D.PACK_L, angle=D.SKEW[k]) for k in range(D.ROTOR_PACKS)])
-    other = dict(tr="Rotorun sacı bu sacın ortasından düşen diskten kesilir: ikisi aynı banttan, aynı vuruşta çıkar.",
-                 en="The rotor's sheet is cut from the disc that falls out of this one's middle: both come off one strip.") if stator else \
-        dict(tr="Birinci deliğin kenarındaki küçük çentik kutup sıfırı gösterir; ters konmuş bir sac hemen belli olur.",
-             en="The small nick in the first hole marks pole zero, so a sheet laid face down shows at once.")
+    other = dict(tr="Rotorun sacı bu sacın ortasından düşen diskten kesilir: ikisi aynı banttan çıkar, geriye az hurda kalır.",
+                 en="The rotor's sheet is cut from the disc that falls out of this one's middle: both come off one strip and little is scrapped.") if stator else \
+        dict(tr="Mıknatıslar bu sacın yuvalarında durur. Birinci deliğin kenarındaki küçük çentik ilk kutbu gösterir; ters konmuş bir sac böylece hemen belli olur.",
+             en="The magnets sit in this sheet's pockets. The small nick in the first hole marks the first pole, so a sheet laid face down shows at once.")
     info = p.save(
         instances=None if stator else [rot_z(D.SKEW[2])], group="stator" if stator else "rotor", density=STEEL_RHO, mass_g=round(mass, 2),
         material=dict(tr="NO27 elektrik sacı, 0,27 mm, C5 yalıtım verniği", en="NO27 electrical steel, 0.27 mm, C5 insulating varnish"),
         process=dict(tr="Kalıpta kesilir; bir yüzü çapaklı, bir yüzü yuvarlak kenarlı kalır, hepsi aynı yöne dizilir",
                      en="Punched; one side keeps the burr, the other a rolled edge, and all are stacked the same way up"),
-        fit=dict(tr="Komşusuna iki vernik filmiyle değer", en="Touches its neighbour through two films of varnish"), note=other,
+        fit=dict(tr="Komşu sacla arasında iki vernik filmi vardır; pakette ayrıca çapak ile sacın dalgalılığı yer kaplar", en="Two films of varnish lie between it and its neighbour; burr and the sheet's waviness take some room in the stack as well"), note=other,
         data=[num("Kalınlık", "Thickness", f"{t} mm", "standard", "EN 10303, NO27"),
-              num("Bir yüzdeki vernik", "Varnish on a side", f"{film:.0f} µm", "computed", "(0,280 − 0,270) / 2 mm, doluluktan", "(0.280 − 0.270) / 2 mm, from the stacking factor"),
+              num("Bir yüzdeki vernik", "Varnish on a side", "1–2 µm", "published", "C5 verniği için çelik üreticilerinin katalog değeri", "steel makers' catalogue value for a C5 varnish"),
+              num("Bir sacın pakette çeliğinden fazla kapladığı yer", "Room a sheet takes in the stack beyond its steel", f"{extra:.0f} µm", "computed",
+                  "0,280 − 0,270 mm, 0,965 doluluktan: 2–4 µm'si iki vernik filmi, kalanı çapak ve sacın dalgalılığı", "0.280 − 0.270 mm, from the stacking factor 0.965: 2–4 µm are the two films of varnish, the rest is burr and the sheet's waviness"),
               num("Paketteki sayısı", "Sheets in all", D.SHEETS, "computed", "140 mm × 0,965 / 0,27 mm", "140 mm × 0.965 / 0.27 mm")],
         stacks=stacks)
     return p, info
@@ -518,7 +581,8 @@ def main():
     print(f"stator sheet turned by 60 degrees differs by {check_symmetry():.3f} mm2 (its turn mark)")
     f = core_in_sleeve()
     print("core in sleeve 220 H7/u6:", {k: round(v, 3) for k, v in f.items()})
-    print("packs on shaft 48 H7/u6:", {k: round(v, 4) for k, v in packs_on_shaft().items()})
+    f = packs_on_shaft()
+    print(f"packs on shaft 48 {f.pop('name')}:", {k: round(v, 4) for k, v in f.items()})
 
 
 if __name__ == "__main__":

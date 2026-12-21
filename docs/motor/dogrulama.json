@@ -332,7 +332,7 @@
   {
    "id": "prius_peak",
    "name": {
-    "tr": "2004 Prius motoru: ölçülmüş moment",
+    "tr": "2004 Prius motoru: ölçülmüş tork",
     "en": "2004 Prius motor: measured torque"
    },
    "value": 377.333,
@@ -343,7 +343,7 @@
    "error_pct": 11.2092,
    "source": "ORNL/TM-2004/185 rev. 2007, Fig. 9-10, https://www.osti.gov/servlets/purl/921782",
    "text": {
-    "tr": "Oak Ridge'in söküp ölçtüğü motor, kilitli rotor, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe momentin ortalama farkı % 8,9. Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta biz 0,92 T buluyoruz, onlar 0,745 T ölçtü",
+    "tr": "Oak Ridge'in söküp ölçtüğü motor, kilitli rotor, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe torkun ortalama farkı % 8,9. Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta biz 0,92 T buluyoruz, onlar 0,745 T ölçtü",
     "en": "The motor Oak Ridge took apart and measured, rotor locked, 250 A; nothing adjusted. Over seven currents the peak torque differs by 8.9 % on average. The main cause: in the motor the magnets give less flux than their material data say; we find 0.92 T in the gap, they measured 0.745 T"
    },
    "table": [
@@ -803,7 +803,7 @@
    "error_pct": 4.81889,
    "source": "ORNL/TM-2004/185 rev. 2007, Fig. 9-10, https://www.osti.gov/servlets/purl/921782",
    "text": {
-    "tr": "Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (x 0,860), momentten hiçbir şey alınmadı. Yedi akımda tepe momentin ortalama farkı % 1,7, 161 noktada farkın karekök ortalaması 9,5 Nm: doyma ve relüktans momenti doğru çözülüyor",
+    "tr": "Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (x 0,860), torktan hiçbir şey alınmadı. Yedi akımda tepe torkun ortalama farkı % 1,7, 161 noktada farkın karekök ortalaması 9,5 Nm: doyma ve relüktans torku doğru çözülüyor",
     "en": "The magnets' strength taken from the voltage measured without current alone (x 0.860), nothing from the torque. Over seven currents the peak differs by 1.7 % on average, over 161 points the root mean square of the difference is 9.5 Nm: saturation and reluctance torque are solved right"
    },
    "table": [
@@ -1267,7 +1267,7 @@
   {
    "id": "route_stress",
    "name": {
-    "tr": "Moment: enerjiden ve gerilme integralinden",
+    "tr": "Tork: enerjiden ve gerilme integralinden",
     "en": "Torque: from the energy and from the stress integral"
    },
    "value": 359.898,
@@ -1285,7 +1285,7 @@
   {
    "id": "route_linkage",
    "name": {
-    "tr": "Moment: alandan ve sargının akısından",
+    "tr": "Tork: alandan ve sargının akısından",
     "en": "Torque: from the field and from the winding's flux"
    },
    "value": 359.898,
@@ -1303,7 +1303,7 @@
   {
    "id": "route_coenergy",
    "name": {
-    "tr": "Moment: koenerjinin eğimi",
+    "tr": "Tork: koenerjinin eğimi",
     "en": "Torque: the slope of the co-energy"
    },
    "value": 356.619,
@@ -1311,7 +1311,7 @@
    "reference": 356.62,
    "reference_kind": "computed another way",
    "unit": "Nm",
-   "error_pct": -0.000240219,
+   "error_pct": -0.000240218,
    "source": "Sanal iş ilkesi",
    "text": {
     "tr": "Akımlar dondurulup rotor 0,1° döndürüldüğünde depolanan koenerjinin değişimi, tek bir konumda",
@@ -1321,7 +1321,7 @@
   {
    "id": "mesh",
    "name": {
-    "tr": "Moment: ağ sıklığı",
+    "tr": "Tork: ağ sıklığı",
     "en": "Torque: mesh density"
    },
    "value": 359.898,
@@ -1372,7 +1372,7 @@
    "error_pct": 0.00142169,
    "source": "NGSolve 6.2.2608, TU Wien, https://ngsolve.org",
    "text": {
-    "tr": "Aynı anın momenti, bizim yazmadığımız açık bir çözücüde: bütün makine, 235085 üçgen, Akı bağlarında en büyük fark % 0,20",
+    "tr": "Aynı anın torku, bizim yazmadığımız açık bir çözücüde: bütün makine, 235085 üçgen, Akı bağlarında en büyük fark % 0,20",
     "en": "The torque of the same instant in an open solver we did not write: the whole machine, 235085 triangles. Largest difference in the flux linkages 0.20 %"
    },
    "operating_point": {
@@ -1402,7 +1402,7 @@
   {
    "id": "hand_torque",
    "name": {
-    "tr": "Moment, elle",
+    "tr": "Tork, elle",
     "en": "Torque, by hand"
    },
    "value": 359.898,

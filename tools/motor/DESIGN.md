@@ -21,7 +21,7 @@ personal paths, no copied drawings. Dimensions from standards (ISO, DIN, bearing
 ## The machine
 
 Interior-permanent-magnet synchronous motor, our own design, of the class cars drive on today: 48 slots, 8 poles,
-six-layer hairpin winding, 800 V, 500 A rms, 18,000 rpm, about 330 Nm and 250 kW at peak, a water jacket round the stator,
+six-layer hairpin winding, 800 V, 500 A rms, 18,000 rpm, about 350 Nm and 230 kW at peak (our field computation), a water jacket round the stator,
 standing alone (two end shields, spline to a gearbox). `dims.py` holds it, with the axes: z is the machine axis, +z the
 drive end (DE), -z the non-drive end (NDE: welds, terminals, resolver), y up. Everything is modelled in place, assembled.
 

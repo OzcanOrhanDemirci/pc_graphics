@@ -319,7 +319,6 @@ class Machine:
     # --------------------------------------------------------------------------------------------------- the equations
     def _pattern(self):
         """The sparse matrix once and for all: element entries, plus the dense blocks of the ring."""
-        rows, cols = [], []
         D = self.dof[self.T]
         i, j = np.repeat(D, 6, 1).ravel(), np.tile(D, (1, 6)).ravel()
         ok = (i >= 0) & (j >= 0)
@@ -352,8 +351,6 @@ class Machine:
         np.add.at(data, self.bpos[0], self.Kaa.ravel())
         np.add.at(data, self.bpos[1], self.Kbb.ravel())
         self.data0 = data
-        # an ordering that keeps the factors thin, found once and reused
-        K = sp.csc_matrix((np.where(data == 0, 1.0, data), self.indices, self.indptr), shape=(self.n, self.n))
         self.sets = []
         for t in range(len(self.steels)):
             m = np.nonzero(self.kind == t)[0]

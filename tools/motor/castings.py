@@ -907,8 +907,8 @@ def housing(h=0.3, tol=0.007, ndev=2.0):
     return _finish("housing", body, book, c, f, cast, dict(
         names=("Gövde", "Housing"),
         process=dict(tr="Basınçlı döküm (dört maça sürgüsü), kumlama, tek bağlamada işleme", en="High-pressure die cast (four slides), shot blasted, machined"),
-        fit=dict(tr="Stator kovanı 240 H8/f7 içinde kayar, iki o-ring sızdırmaz; kapaklar 20 adet M8 (24 Nm), birleşme yüzlerinde sıvı conta", en="The stator's sleeve slides in 240 H8/f7 on two o-rings; the shields are held by twenty M8 (24 Nm), sealed by a liquid gasket on the joint faces"),
-        note=dict(tr="Su ceketinin dış duvarı ve motorun taşıyıcısı. Kaburgalar cıvata göbeklerinden gömlek boyunca kafes gibi yürür; yan yüzleri ışınsal değil, onları oluşturan kalıp sürgüsünün çekiş yönüne paraleldir.",
+        fit=dict(tr="Soğutma gömleği 240 H8/f7 ile içinde kayar, sızdırmazlığı iki o-ring sağlar; kapaklar 20 adet M8 ile (24 Nm, varsayım) bağlanır, birleşme yüzlerinde sıvı conta", en="The stator's sleeve slides in 240 H8/f7 on two o-rings; the shields are held by twenty M8 (24 Nm, assumption), sealed by a liquid gasket on the joint faces"),
+        note=dict(tr="Soğutma kanalının dış duvarı ve motorun taşıyıcısı. Kaburgalar cıvata göbeklerinden gömlek boyunca kafes gibi yürür; yan yüzleri ışınsal değil, onları oluşturan kalıp sürgüsünün çekiş yönüne paraleldir.",
                   en="The water jacket's outer wall and the motor's backbone. The ribs run from the bolt bosses round the jacket like a truss; their flanks are not radial but lie along the pull of the die slide that forms them.")))
 
 
@@ -943,10 +943,10 @@ def shield_de(h=0.3, tol=0.007, ndev=2.0):
     _shield_holes(c, 0)
     return _finish("shield_de", body, book, c, f, cast, dict(
         names=("Tahrik tarafı kapağı", "Drive-end shield"),
-        process=dict(tr="Basınçlı döküm, kumlama, yatak ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing seat and spigot turned in one clamping"),
+        process=dict(tr="Basınçlı döküm, kumlama, rulman ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing seat and spigot turned in one clamping"),
         fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm), sıvı conta (silikon); 6207 dış bileziği 72 H7 içinde", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm), liquid gasket (silicone); the 6207's outer ring in 72 H7"),
-        note=dict(tr="Şanzımanın bağlandığı yüz: 200 H7 merkezleme, altı M8, iki pim. Yatağın dış bileziğini bu kapağın omzu tutar; rotorun eksenel konumu buradan ölçülür. Alttaki yarık, şanzımandan sızan yağa çıkış verir.",
-                  en="The face the gearbox bolts to: a 200 H7 pilot, six M8, two dowels. This shield's shoulder holds the bearing's outer ring, so the rotor's axial position is measured from here. The slot at the bottom lets oil that leaks from the gearbox out.")))
+        note=dict(tr="Dişli kutusunun bağlandığı yüz: yeri iki pim belirler, altı M8 sıkar; Ø200 yuva merkezlemez, boşlukludur. Rulmanın dış bileziği bu kapağın omzuna dayanır; rotorun eksenel konumu buradan ölçülür. Alttaki yarık, dişli kutusundan sızan yağa çıkış verir.",
+                  en="The face the gearbox bolts to: two dowels locate it, six M8 clamp it; the 200 mm recess does not centre, it has clearance. This shield's shoulder holds the bearing's outer ring, so the rotor's axial position is measured from here. The slot at the bottom lets oil that leaks from the gearbox out.")))
 
 
 def shield_nde(h=0.3, tol=0.007, ndev=2.0):
@@ -976,9 +976,9 @@ def shield_nde(h=0.3, tol=0.007, ndev=2.0):
     _shield_holes(c, 0)
     return _finish("shield_nde", body, book, c, f, cast, dict(
         names=("Tahrik karşısı kapağı", "Non-drive-end shield"),
-        process=dict(tr="Basınçlı döküm, kumlama, yatak, resolver ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing, resolver and spigot diameters turned in one clamping"),
+        process=dict(tr="Basınçlı döküm, kumlama, rulman, resolver ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing, resolver and spigot diameters turned in one clamping"),
         fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm), sıvı conta (silikon); 6206 dış bileziği 62 H7 içinde kayar", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm), liquid gasket (silicone); the 6206's outer ring slides in 62 H7"),
-        note=dict(tr="Dalgalı yay bu kapağın omzuna dayanır ve iki yatağa ön yük verir; mil ısınıp uzadıkça bu taraftaki yatak yuvasında kayar. Dıştaki 80 H7 yuva resolver statorunu mile eş merkezli tutar.",
+        note=dict(tr="Dalgalı yay bu kapağın omzuna dayanır ve iki rulmana ön yük verir; mil ısınıp uzadıkça bu taraftaki rulman yuvasında kayar. Dıştaki 80 H7 yuva resolver statorunu mile eş merkezli tutar.",
                   en="The wave spring rests on this shield's shoulder and preloads both bearings; as the shaft warms and grows, the bearing slides in its seat at this end. The 80 H7 seat outside holds the resolver's stator concentric with the shaft.")))
 
 
@@ -1000,9 +1000,9 @@ def resolver_cover(h=0.25, tol=0.006, ndev=2.0):
     return _finish("resolver_cover", body, book, c, f, cast, dict(
         names=("Resolver kapağı", "Resolver cover"),
         process=dict(tr="Basınçlı döküm, oturma yüzü tornalama", en="High-pressure die cast, seating face turned"),
-        fit=dict(tr="Altı M5 (5 Nm), 103 x 2 o-ring", en="Six M5 (5 Nm), 103 x 2 o-ring"),
-        note=dict(tr="Konum algılayıcısını tozdan ve sudan korur; alüminyum gövde, sincap kafes gibi dönen manyetik alanlara karşı da ekrandır.",
-                  en="Keeps dust and water off the position sensor; being aluminium it also screens it from stray alternating fields.")), width=0.2)
+        fit=dict(tr="Altı M5 (5 Nm, varsayım), 103 × 2 o-ring", en="Six M5 (5 Nm, assumption), 103 × 2 o-ring"),
+        note=dict(tr="Milin açısını ölçen sensörü tozdan ve sudan korur. Alüminyum olduğu için dışarıdan gelen değişken manyetik alanları da zayıflatır.",
+                  en="Keeps dust and water off the sensor that measures the shaft's angle. Being aluminium it also weakens alternating magnetic fields from outside.")), width=0.2)
 
 
 def terminal_cover(h=0.25, tol=0.006, ndev=2.0):

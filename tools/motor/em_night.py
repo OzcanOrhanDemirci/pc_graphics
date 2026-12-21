@@ -1,7 +1,7 @@
 """Scene "motor": the long runs of the field, unattended. field.py calls this; the work folder holds everything solved.
 
     python tools/motor/em_night.py --quick       0 A and 500 A at the best angle: rasters, field.json, tables (minutes)
-    python tools/motor/em_night.py --sweep       everything, resumable, three small processes
+    python tools/motor/em_night.py --sweep       everything, resumable, three small processes in all
     python tools/motor/em_night.py --pack        the files again from what is stored
 
 The work folder is cache/motor in the repository (git-ignored), or $MOTOR_WORK, or --work <folder>. In it: states/ the solved states, night.log,
@@ -30,7 +30,7 @@ import lamination as L
 WORK = Path(os.environ.get("MOTOR_WORK", F.ROOT / "cache" / "motor"))
 F.WORK = WORK / "states"
 STOP, LOG, PID = WORK / "DUR", WORK / "night.log", WORK / "pid.txt"
-WORKERS = 3
+WORKERS = 2                                              # and this process: three in all, about 2 GB of commit
 MIN_RAM, MIN_COMMIT = 3000.0, 6000.0                     # MB that must stay free for the machine's other work
 GUARD = os.environ.get("MOTOR_GUARD", "0") == "1"        # on in the unattended run
 
@@ -288,7 +288,7 @@ def sweep():
         # 5. the bridge
         b0 = L.ROTOR["bridge"]
         have = {json.dumps(x["change"]): x for x in (store("bridge") or [])}
-        todo = [("bridge", dict(bridge=b)) for b in (0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.4)]
+        todo = [("bridge", dict(bridge=b)) for b in (0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2)]    # at 2.4 the barrier has eaten the magnet's shoulder
         for k, v in run([t for t in todo if json.dumps(t[1]) not in have], p, "bridge curve").items():
             have[json.dumps(v["change"])] = v
         store("bridge", sorted(have.values(), key=lambda x: x["change"]["bridge"]))

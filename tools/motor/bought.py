@@ -1,8 +1,8 @@
 """Scene "motor": what is bought in.
 
-    bearing_de_*    6207 (steel balls): _outer, _inner, _ball (9), _cage, _seal
-    bearing_nde_*   6206 hybrid (silicon nitride balls), likewise
-    bolt_de, bolt_nde, lock_screw, resolver_screw, bolt_resolver, bolt_terminal, dowel_de
+    bearing_de_*    hybrid in 6207's dimensions (silicon nitride balls): _outer, _inner, _ball (9), _cage, _seal
+    bearing_nde_*   hybrid in 6206's dimensions, likewise
+    bolt_de, bolt_nde, lock_screw, resolver_screw, bolt_resolver, bolt_terminal, dowel_de, dowel_de_flat
     resolver_rotor, resolver_stator
     wave_spring, seal_de, oring_*
     coolant_port, hv_gland, hv_cable, terminal_block, terminal_nut, phase_link, link_bolt, lv_connector
@@ -20,7 +20,7 @@ import manifold3d as mf
 import numpy as np
 
 import dims as D
-from cores import comma, num
+from cores import comma, num, peak_torque
 from machined import (CALC, OURS, RHO_ALU, RHO_STEEL, STD, C, Finish, R, Shape, bar, divisions, edge_break, emit, fillet_levels,
                       helicoid, nut_load, orient, outline, overlap, sink, solid, tapped, turn)
 from pmesh import (AL_WROUGHT, BLACK_OXIDE, CERAMIC, COATED, COPPER, COPPER_WIRE, CUT_EDGE, DRILLED, EPOXY, ESTEEL, FACE_MILLED, GEN, GROUND, HV_ORANGE, MOULDED,
@@ -36,8 +36,11 @@ def interfaces():
 # ================================================================================================ the bearings
 # ISO 15 gives d, D, B and the corners; the rest is a maker's: shoulders and recesses as catalogues list them for these
 # sizes (d1 46.9 / 40.4, D2 62.7 / 54.1), raceway radii 0.515 and 0.525 of the ball, clearance C3 of ISO 5753-1.
+# Both are hybrids: the motor has no grounding ring, so a steel-balled bearing at either end would be the way the shaft
+# voltage discharges. And both are special high-speed bearings (cage, grease): a catalogue 2Z of this size ends near
+# 10,000 rpm.
 BEAR = dict(
-    de=dict(D.BEARING_DE, d1=46.94, D2=62.69, c3=(0.015, 0.033), ball=STEEL_BEARING, open=+1),
+    de=dict(D.BEARING_DE, d1=46.94, D2=62.69, c3=(0.015, 0.033), ball=CERAMIC, open=+1),
     nde=dict(D.BEARING_NDE, d1=40.36, D2=54.06, c3=(0.013, 0.028), ball=CERAMIC, open=-1))
 FI, FO = 0.515, 0.525
 
@@ -129,7 +132,7 @@ def ring_text(part, text, size, r, z, up, start, depth, faces, spacing=1.0):
 def bearing_rings(side):
     b = bearing_numbers(side)
     z0, z1, zc = b["z0"], b["z1"], b["zc"]
-    names = dict(de=("6207", "tahrik tarafı", "drive end"), nde=("6206", "karşı taraf", "non-drive end"))[side]
+    names = dict(de=("6207", "tahrik tarafı", "drive end"), nde=("6206", "tahrik karşısı", "non-drive end"))[side]
     G = Finish(STEEL_BEARING, GROUND, 0.0, 0.25, 3.0)
     S = Finish(STEEL_BEARING, GROUND, 0.0, 0.4, 4.0)
     H = Finish(STEEL_BEARING, TURNED, 0.06, 0.4, 0.8)
@@ -194,7 +197,7 @@ def cage(side):
     b = bearing_numbers(side)
     n, rp, rb, zc = b["balls"], b["rp"], b["rb"], b["zc"]
     back = -b["open"]                                   # the ring of the crown lies on the shielded side
-    names = dict(de=("6207", "tahrik tarafı", "drive end"), nde=("6206", "karşı taraf", "non-drive end"))[side]
+    names = dict(de=("6207", "tahrik tarafı", "drive end"), nde=("6206", "tahrik karşısı", "non-drive end"))[side]
     p = Part(f"bearing_{side}_cage", tr=f"Rulman {names[0]}, kafes", en=f"Bearing {names[0]}, cage")
     M = Finish(PA66_GF, MOULDED, 0.25, 3.0)
     fm = M.on(p)
@@ -264,7 +267,7 @@ def slot_prism(x0, x1, w, z_floor, z_top, f):
 def shield(side):
     """The non-contact steel shield on the rotor's side; the outer side is left open so that the balls are seen."""
     b = bearing_numbers(side)
-    names = dict(de=("6207", "tahrik tarafı", "drive end"), nde=("6206", "karşı taraf", "non-drive end"))[side]
+    names = dict(de=("6207", "tahrik tarafı", "drive end"), nde=("6206", "tahrik karşısı", "non-drive end"))[side]
     p = Part(f"bearing_{side}_seal", tr=f"Rulman {names[0]}, sac kapak", en=f"Bearing {names[0]}, shield")
     s = -b["open"]                                       # which side it closes
     zf = b["z1"] if s > 0 else b["z0"]
@@ -300,18 +303,22 @@ def bearing(side):
     ndm = D.MAX_RPM * b["pcd"] / 1e6
     # speed of the balls' set (outer ring still, contact angle left out): f = n/2 (1 - Dw/dm)
     fc = 0.5 * (1 - b["ball_d"] / b["pcd"]) * D.MAX_RPM
-    m_ball = 4 / 3 * pi * (b["rb"] / 10) ** 3 * (3.23 if not de else 7.81)
+    rho = 3.23                                           # silicon nitride, g/cm3
+    m_ball = 4 / 3 * pi * (b["rb"] / 10) ** 3 * rho
     Fc = m_ball / 1000 * b["pcd"] / 2000 * (fc * 2 * pi / 60) ** 2
-    which = dict(tr="tahrik tarafı" if de else "karşı taraf", en="drive end" if de else "non-drive end")
-    openside = dict(tr=f"Modelde dış yüzdeki kapak takılmadı ({'+z' if b['open'] > 0 else '−z'} yanı), bilyalar görünsün diye; gerçek rulmanda iki yüz de kapalıdır.",
+    which = dict(tr="tahrik tarafı" if de else "tahrik karşısı", en="drive end" if de else "non-drive end")
+    openside = dict(tr=f"Modelde dış yüzdeki kapak takılmadı ({'+z' if b['open'] > 0 else '−z'} yanı), bilyeler görünsün diye; gerçek rulmanda iki yüz de kapalıdır.",
                     en=f"In the model the shield on the outer side ({'+z' if b['open'] > 0 else '-z'}) is left off so that the balls are seen; the real bearing is shielded on both sides.")
     base = [num("Ana ölçüler", "Boundary dimensions", f"{b['d']:g} × {b['D']:g} × {b['B']:g} mm", STD, "ISO 15"),
             num("Radyal boşluk C3", "Radial clearance C3", f"{b['c3'][0] * 1000:.0f}–{b['c3'][1] * 1000:.0f} µm", STD, "ISO 5753-1")]
-    speed = num("Hız katsayısı n·dm", "Speed factor n·dm", f"{ndm:.2f} million mm/min", CALC, f"18 000 dev/dk × {b['pcd']:g} mm".replace(".", ","), f"18 000 rpm × {b['pcd']:g} mm")
+    kind = num("Rulmanın türü", "Kind of bearing", ("hibrit; kafesi ve gresi yüksek hız için özel", "hybrid; cage and grease special for high speed"), OURS,
+               f"{b['name']} ölçülerinde; kafesi ve gresi 18 000 d/dk için seçilir. Katalogdaki 2Z tipinin sınır hızı " + ("10 000 d/dk dolayındadır" if de else "bunun altındadır"),
+               f"in {b['name']}'s dimensions; cage and grease chosen for 18 000 rpm. " + ("A catalogue 2Z type ends near 10 000 rpm" if de else "A catalogue 2Z type ends below that"))
+    speed = num("Hız katsayısı n·dm", "Speed factor n·dm", f"{ndm:.2f} million mm/min", CALC, f"18 000 d/dk × {b['pcd']:g} mm".replace(".", ","), f"18 000 rpm × {b['pcd']:g} mm")
     speed["value"]["tr"] = comma(f"{ndm:.2f} milyon mm/dk")
-    con = [num("Bilyaların yan yana kapladığı açı", "Angle the balls take side by side", f"{q['need']:.1f}°", CALC, f"{n} bilya, iç bilezik kenara çekili", f"{n} balls, inner ring pushed aside"),
+    con = [num("Bilyelerin yan yana kapladığı açı", "Angle the balls take side by side", f"{q['need']:.1f}°", CALC, f"{n} bilye, iç bilezik kenara çekili", f"{n} balls, inner ring pushed aside"),
            num("Montajda bulunan açı", "Angle there is when assembling", f"{q['room']:.1f}°", CALC, "omuzlar birbirine değene kadar çekilmiş bilezik", "ring pushed aside until the shoulders touch"),
-           num("Omuzlar arasında açılan ağız", "Mouth opened between the shoulders", f"{q['mouth']:.2f} mm", CALC, comma(f"bilya {b['ball_d']} mm"), f"ball {b['ball_d']} mm")]
+           num("Omuzlar arasında açılan ağız", "Mouth opened between the shoulders", f"{q['mouth']:.2f} mm", CALC, comma(f"bilye {b['ball_d']} mm"), f"ball {b['ball_d']} mm")]
     kg = "bearings"
     out = {}
     p, body = rings["inner"]
@@ -320,9 +327,9 @@ def bearing(side):
     p.save(group=kg, density=7.81, mass_g=round(v * 7.81e-3, 2), material=dict(tr="100Cr6, 60 HRC", en="100Cr6, 60 HRC"),
            process=dict(tr="Sertleştirilir, taşlanır; yuvarlanma yolu honlanır", en="Hardened and ground; the raceway is honed"),
            fit=dict(tr=f"Mile sıkı geçme, {b['d']:g} k5; omza kadar preslenir", en=f"Interference fit on the shaft, {b['d']:g} k5; pressed up to the shoulder"),
-           note=dict(tr=("Bu uçtaki rulman milin eksenel yerini belirler: iç bileziği milin omzunda, dış bileziği kapağın omzunda durur." if de else "Mille birlikte döner; bilyaları seramik olduğu için invertörün mile bindirdiği gerilim buradan akım geçiremez."),
-                     en=("The bearing at this end fixes the shaft along the axis: its inner ring sits on the shaft's shoulder, its outer ring on the shield's." if de else "Turns with the shaft; its balls are ceramic, so the voltage the inverter puts on the shaft finds no way through here.")),
-           data=base + [num("Yuvarlanma yolu yarıçapı", "Raceway radius", f"{b['ri']:.2f} mm", OURS, "bilya çapının 0,515'i", "0.515 of the ball's diameter"), speed], open_side=openside)
+           note=dict(tr=("Milin bir ucunu taşır ve eksenel yerini belirler: iç bileziği milin omzunda, dış bileziği kapağın omzunda durur." if de else "Milin öbür ucunu taşır ve onunla döner. Mil ısınıp uzayınca bu uçtaki rulman, dış bileziğiyle birlikte kapağın yuvasında kayar."),
+                     en=("Carries one end of the shaft and fixes it along the axis: its inner ring sits on the shaft's shoulder, its outer ring on the shield's." if de else "Carries the other end of the shaft and turns with it. As the shaft warms and grows, the bearing at this end slides in the shield with its outer ring.")),
+           data=[kind] + base + [num("Yuvarlanma yolu yarıçapı", "Raceway radius", f"{b['ri']:.2f} mm", OURS, "bilye çapının 0,515'i", "0.515 of the ball's diameter"), speed], open_side=openside)
     out["inner"] = (p, body)
     p, body = rings["outer"]
     emit(p, body)
@@ -330,41 +337,43 @@ def bearing(side):
            process=dict(tr="Sertleştirilir, taşlanır; yuvarlanma yolu honlanır", en="Hardened and ground; the raceway is honed"),
            fit=dict(tr=f"Kapakta kayar geçme, Ø{b['D']:g} H7: mil ısınıp uzayınca eksenel kayabilir" if not de else f"Kapakta kayar geçme, Ø{b['D']:g} H7; kapağın omzuna dayanır",
                     en=f"Slides in the shield, {b['D']:g} H7: it can move along the axis as the shaft warms and grows" if not de else f"Slides into the shield, {b['D']:g} H7; bears on the shield's shoulder"),
-           note=dict(tr=(f"İç bilezik kenara çekilince {n} bilya aradan sığar, sonra çepeçevre dağıtılıp kafesle tutulur. Onuncusu sığmaz."),
-                     en=(f"With the inner ring pushed aside the {n} balls just go in; then they are spread round and held apart by the cage. A tenth would not fit.")),
-           data=base + con, open_side=openside)
+           note=dict(tr=(f"Kapağın içinde durur, bilyeler iç yüzündeki yolda yuvarlanır. Montajda iç bilezik kenara çekilir, açılan aralığa {n} bilye sığar; sonra çepeçevre dağıtılıp kafesle tutulurlar. Onuncusu sığmaz."),
+                     en=(f"Stands still in the shield; the balls roll on the track inside it. When it is assembled the inner ring is pushed aside, the {n} balls just go into the gap, then they are spread round and held apart by the cage. A tenth would not fit.")),
+           data=[kind] + base + con, open_side=openside)
     out["outer"] = (p, body)
-    p = Part(f"bearing_{side}_ball", tr=("Çelik bilya" if de else "Seramik bilya") + f" ({which['tr']})", en=("Steel ball" if de else "Ceramic ball") + f" ({which['en']})")
+    p = Part(f"bearing_{side}_ball", tr=f"Seramik bilye ({which['tr']})", en=f"Ceramic ball ({which['en']})")
     f = p.face(b["ball"], POLISHED)
     body = sphere(p, b["rb"], f, 5)
     emit(p, body)
     places = [[1, 0, 0, b["rp"] * cos(2 * pi * k / n), 0, 1, 0, b["rp"] * sin(2 * pi * k / n), 0, 0, 1, b["zc"]] for k in range(n)]
-    rho = 7.81 if de else 3.23
+    inch = "7/16" if de else "3/8"
     p.save(instances=places, group=kg, density=rho, mass_g=round(p.volume() * rho * 1e-3, 3),
-           material=dict(tr="100Cr6", en="100Cr6") if de else dict(tr="Silisyum nitrür (Si₃N₄)", en="Silicon nitride (Si₃N₄)"),
-           process=dict(tr="Taşlanır, leplenir; G10 sınıfı", en="Ground and lapped, grade G10"),
-           fit=dict(tr=f"{n} bilya, {b['pcd']:g} mm bölüm çapında", en=f"{n} balls on a {b['pcd']:g} mm pitch circle"),
-           note=dict(tr="Çelik bilyalar yükü taşır; bu uçtaki rulman eksenel olarak sabittir." if de else "Çelikten yüzde 60 hafif ve yalıtkandır: yüksek hızda dış bileziğe daha az yüklenir, yatak akımını keser.",
-                     en="Steel balls carry the load; the bearing at this end is the fixed one along the axis." if de else "Sixty per cent lighter than steel and an insulator: it presses less on the outer ring at speed and stops the bearing current."),
-           data=[num("Çap", "Diameter", f"{b['ball_d']} mm", STD, "ISO 3290-1 (7/16 inç)" if de else "ISO 3290-2 (3/8 inç)", "ISO 3290-1 (7/16 in)" if de else "ISO 3290-2 (3/8 in)"),
-                 num("Bilya takımının hızı", "Speed of the ball set", f"{round(fc, -1):.0f} rpm", CALC, "n/2 × (1 − Dw/dm)"),
-                 num("Bir bilyanın merkezkaç kuvveti", "Centrifugal force of one ball", f"{Fc:.0f} N", CALC, f"{m_ball:.2f} g".replace(".", ","), f"{m_ball:.2f} g")])
+           material=dict(tr="Silisyum nitrür (Si₃N₄)", en="Silicon nitride (Si₃N₄)"),
+           process=dict(tr="Sıcak izostatik preslenip sinterlenir, taşlanır, leplenir; G10 sınıfı (varsayım)", en="Sintered under hot isostatic pressure, ground and lapped; grade G10 (assumption)"),
+           fit=dict(tr=comma(f"{n} bilye, {b['pcd']:g} mm bölüm çapında"), en=f"{n} balls on a {b['pcd']:g} mm pitch circle"),
+           note=dict(tr="Yükü taşır ve elektriği yalıtır: eviricinin milde oluşturduğu gerilim rulmandan boşalıp yuvarlanma yolunu kıvılcımla aşındıramaz. Gerilimin kendisini yok etmez; motorda topraklama halkası olmadığı için gerilim, mile bağlı dişli kutusunun rulmanlarından boşalabilir. İki rulmanın da bilyeleri seramiktir.",
+                     en="Carries the load and insulates: the voltage the inverter causes on the shaft cannot discharge through the bearing and pit the raceway with sparks. It does not remove that voltage; the motor has no grounding ring, so it can discharge through the bearings of the gearbox on the shaft instead. Both bearings have ceramic balls."),
+           data=[num("Çap", "Diameter", f"{b['ball_d']} mm", STD, f"ISO 3290-2 ({inch} inç)", f"ISO 3290-2 ({inch} in)"),
+                 num("Çeliğe göre ağırlığı", "Weight against steel", f"{100 * rho / 7.81:.0f} %", CALC, comma(f"{rho} / 7.81 g/cm³"), f"{rho} / 7.81 g/cm³"),
+                 num("Bilye takımının hızı", "Speed of the ball set", f"{round(fc, -1):.0f} rpm", CALC, "n/2 × (1 − Dw/dm)"),
+                 num("Bir bilyenin merkezkaç kuvveti", "Centrifugal force of one ball", f"{Fc:.0f} N", CALC, comma(f"{m_ball:.2f} g; çelik olsaydı {Fc * 7.81 / rho:.0f} N"), f"{m_ball:.2f} g; {Fc * 7.81 / rho:.0f} N if it were steel")])
     out["ball"] = (p, body)
     p, body = cage(side)
     emit(p, body)
     p.save(group=kg, density=1.32, mass_g=round(p.volume() * 1.32e-3, 2), material=dict(tr="PA66-GF25", en="PA66-GF25"),
-           process=dict(tr="Enjeksiyonla kalıplanır, bilyaların üstüne yandan bastırılıp oturtulur", en="Injection moulded, pressed over the balls from one side"),
-           fit=dict(tr="Bilyalar üzerinde yüzer; cepte çapta 0,28 mm oyun (varsayım)", en="Rides on the balls; 0.28 mm of play on the diameter in a pocket (assumption)"),
-           note=dict(tr=f"Bilyaları eşit aralıkta tutar. Perçinli çelik kafes bu hızda ({comma(f'{ndm:.2f}')} milyon mm/dk) çok ısınır, bu yüzden hafif ve kendinden kaygan bir plastik taç kullanılır.",
-                     en=f"Keeps the balls evenly apart. A riveted steel cage would run too hot at this speed ({ndm:.2f} million mm/min), hence a light, slippery plastic crown."),
-           data=[speed, num("Cep oyunu", "Play in a pocket", "0.28 mm", OURS)])
+           process=dict(tr="Enjeksiyonla kalıplanır, bilyelerin üstüne yandan bastırılıp oturtulur", en="Injection moulded, pressed over the balls from one side"),
+           fit=dict(tr="Bilyeler üzerinde yüzer; cepte çapta 0,28 mm oyun (varsayım)", en="Rides on the balls; 0.28 mm of play on the diameter in a pocket (assumption)"),
+           note=dict(tr="Bilyeleri eşit aralıkta tutar. Perçinli sac kafes bu hızda sürtünüp fazla ısınır; yerine hafif, az sürtünen plastik bir kafes kullanılır.",
+                     en="Keeps the balls evenly apart. A riveted sheet-steel cage would rub and run too hot at this speed; a light plastic one with little friction takes its place."),
+           data=[kind, speed, num("Cep oyunu", "Play in a pocket", "0.28 mm", OURS)])
     out["cage"] = (p, body)
     p, body = shield(side)
     emit(p, body)
     p.save(group=kg, density=7.85, mass_g=round(p.volume() * 7.85e-3, 2), material=dict(tr="Çelik sac, 0,4 mm", en="Sheet steel, 0.4 mm"),
            process=dict(tr="Sacdan çekilir, kenarı dış bileziğin kanalına kıvrılır", en="Drawn from sheet, its rim crimped into the outer ring's groove"),
            fit=dict(tr="Dış bilezikte sabit; iç bileziğe değmez, arada 0,18 mm açıklık (varsayım)", en="Fixed in the outer ring; does not touch the inner one, 0.18 mm gap (assumption)"),
-           note=dict(tr="Gresi içeride, tozu dışarıda tutar. Değmediği için bu hızda ısınmaz.", en="Keeps the grease in and dust out. It touches nothing, so it does not heat up at this speed."),
+           note=dict(tr="Gresi içeride, tozu dışarıda tutar; dönen bileziğe değmediği için sürtünmez. Dış yüzdeki eşi, bilyeler görünsün diye takılmadı; gerçek rulmanda iki yüz de kapalıdır.",
+                     en="Keeps the grease in and dust out; it does not touch the turning ring, so there is no friction. Its twin on the outer side is left off so that the balls can be seen; the real bearing is closed on both sides."),
            data=[num("İç bilezikle açıklık", "Gap to the inner ring", "0.18 mm", OURS)], open_side=openside)
     out["seal"] = (p, body)
     return out, q
@@ -499,7 +508,7 @@ def shield_bolts(side):
     else:
         pts = [[D.SHIELD_BOLT_PCD / 2 * cos(radians(D.SHIELD_BOLT_ANGLE0 + 36 * k)), D.SHIELD_BOLT_PCD / 2 * sin(radians(D.SHIELD_BOLT_ANGLE0 + 36 * k)), 0] for k in range(10)]
         seat, grip = sg * (D.HOUSING_Z[1] + D.SHIELD_T), D.SHIELD_T
-    which = dict(de=("DE kapağının cıvatası", "Bolt of the DE shield"), nde=("NDE kapağının cıvatası", "Bolt of the NDE shield"))[side]
+    which = dict(de=("Tahrik tarafı kapağının cıvatası", "Bolt of the drive-end shield"), nde=("Tahrik karşısı kapağının cıvatası", "Bolt of the non-drive-end shield"))[side]
     p, body, q = flange_bolt(f"bolt_{side}", 8, 25.0, *which, thread_from=2.0)
     ang = turned_by_hand(len(pts), 5 if side == "de" else 6)
     inst = [stand((x, y, seat), (0, 0, sg), a) for (x, y, _), a in zip(pts, ang)]
@@ -511,10 +520,10 @@ def shield_bolts(side):
     p.save(instances=inst, group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 10.9, çinko lamel kaplama", en="Steel 10.9, zinc flake"),
            process=dict(tr="Soğuk şişirilir, dişi haddelenir, ıslah edilip kaplanır", en="Cold headed, thread rolled, quenched and tempered, coated"),
-           fit=dict(tr="M8×25, 24 Nm ile sıkılır; sarı çizgi momentin verildiğini gösterir, cıvata dönerse çizgi kırılır", en="M8×25, tightened to 24 Nm; the yellow stripe shows it was done and breaks if the bolt turns"),
-           note=dict(tr="Kapağı gövdeye on cıvata bastırır; merkezleme cıvataların değil, kapağın bileziğinin işidir. Alüminyumda diş, çapının iki katına yakın derine girmelidir.",
-                     en="Ten of them press the shield to the housing; centring is the spigot's work, not theirs. In aluminium the thread needs nearly twice its diameter to hold."),
-           data=[num("Cıvata", "Bolt", "M8×25 – 10.9", STD, "EN 1662, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "24 Nm", OURS),
+           fit=dict(tr="M8×25, 24 Nm ile sıkılır (varsayım); sarı çizgi sıkıldığını gösterir, cıvata dönerse çizgi kırılır", en="M8×25, tightened to 24 Nm (assumption); the yellow stripe shows it was done and breaks if the bolt turns"),
+           note=dict(tr="Kapağı gövdeye on cıvata bastırır. Kapağı merkezleyen onlar değil, Ø240 H8/h7 merkezleme çapıdır. Alüminyum çelikten yumuşak olduğu için diş, çapının iki katına yakın derine girer.",
+                     en="Ten of them press the shield to the housing. What centres it is not the bolts but the 240 H8/h7 spigot. Aluminium is softer than steel, so the thread goes in nearly twice its diameter."),
+           data=[num("Cıvata", "Bolt", "M8×25 – 10.9", STD, "EN 1662, ISO 898-1"), num("Sıkma torku", "Tightening torque", "24 Nm", OURS),
                  num("Ön yükleme", "Preload", f"{F / 1000:.0f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)"),
                  num("Gövdeye giren diş boyu", "Thread in the housing", f"{Le:.0f} mm", CALC, comma(f"25 − {grip:g} mm; {Le / 8:.1f} × çap"), f"25 − {grip:g} mm; {Le / 8:.1f} × diameter"),
                  num("Alüminyum dişte kesme gerilmesi", "Shear stress in the aluminium thread", f"{strip:.0f} MPa", CALC, "ön yükten, dişin %75'i taşıyor", "from the preload, 75 % of the thread carrying"),
@@ -538,7 +547,7 @@ def lock_screw():
     """ISO 4028 M10 x 16 with a long dog: modelled pointing down -z, its dog's end at z = 0 .. placed radially."""
     I = interfaces().get("housing", {}).get("stator_lock", {})
     lk = D.STATOR_LOCK
-    p = Part("lock_screw", tr="Stator kilit vidası", en="Stator lock screw")
+    p = Part("lock_screw", tr="Stator tespit vidası", en="Stator set screw")
     B = Finish(BLACK_OXIDE, COATED, 0.03)
     f, th = B.on(p), p.face(BLACK_OXIDE, ROLLED_THREAD, params=(1.0,))
     L, dog, rd, P = 16.0, 5.0, lk["dog_d"] / 2 - 0.07, 1.5
@@ -554,7 +563,7 @@ def lock_screw():
     for a in lk["angles"]:
         o = np.array([cos(radians(a)), sin(radians(a)), 0.0])
         inst.append(stand(o * bottom + [0, 0, lk["z"]], o, 20 + a))
-    T = 330.0
+    T = peak_torque()["T"]
     Ft = T * 1000 / (D.SLEEVE_OD / 2) / len(inst)
     area = pi / 4 * (2 * rd) ** 2
     tau = Ft / area
@@ -562,13 +571,13 @@ def lock_screw():
     p.save(instances=inst, group="fasteners", density=RHO_STEEL, mass_g=round(p.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 45H, brünir", en="Steel 45H, black oxide"),
            process=dict(tr="Diş haddelenir, ucu tornalanır, sertleştirilir", en="Thread rolled, dog turned, hardened"),
-           fit=dict(tr="M10×16; ucu gövdeden geçip kılıftaki kör deliğe girer, diş yapıştırıcısıyla kilitlenir (varsayım)", en="M10×16; its dog reaches through the housing into the sleeve's blind hole, secured with threadlocker (assumption)"),
-           note=dict(tr="Motor 330 Nm üretince statoru da aynı moment ters yöne çevirmek ister. Onu tutan iki vidanın Ø7'lik ucudur; o-ringler bu işi yapamaz.",
-                     en="When the motor makes 330 Nm the stator wants to turn the other way with the same torque. The 7 mm dogs of these two screws hold it; the o-rings could not."),
+           fit=dict(tr="M10×16; ucu gövdeden geçip gömlekteki kör deliğe girer, diş yapıştırıcısıyla kilitlenir (varsayım)", en="M10×16; its dog reaches through the housing into the sleeve's blind hole, secured with threadlocker (assumption)"),
+           note=dict(tr=f"Motor rotoru {T:.0f} Nm ile çevirirken aynı tork statoru ters yöne çevirmek ister. Onu iki vidanın Ø7 uçları tutar; o-ringler bunu yapamaz.",
+                     en=f"While the motor turns the rotor with {T:.0f} Nm, the same torque tries to turn the stator the other way. The 7 mm dogs of the two screws hold it; the o-rings could not."),
            data=[num("Vida", "Screw", "M10×16, dog 7 mm", STD, "ISO 4028"),
-                 num("Bir vidaya düşen kuvvet, 330 Nm", "Force on one screw at 330 Nm", f"{Ft:.0f} N", CALC, "330 Nm / 120 mm / 2 vida", "330 Nm / 120 mm / 2 screws"),
+                 num(f"Bir vidaya düşen kuvvet, {T:.0f} Nm", f"Force on one screw at {T:.0f} Nm", f"{Ft:.0f} N", CALC, f"{T:.0f} Nm / 120 mm / 2 vida", f"{T:.0f} Nm / 120 mm / 2 screws"),
                  num("Uçtaki kayma gerilmesi", "Shear stress in the dog", f"{tau:.0f} MPa", CALC, comma(f"{Ft:.0f} N / {area:.1f} mm²"), f"{Ft:.0f} N / {area:.1f} mm²"),
-                 num("Kılıfta delik ezilmesi", "Bearing pressure in the sleeve", f"{bear:.0f} MPa", CALC, comma(f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"), f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)")])
+                 num("Gömlekteki deliğin yüzey basıncı", "Bearing pressure in the sleeve", f"{bear:.0f} MPa", CALC, comma(f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"), f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)")])
     return p, body
 
 
@@ -592,7 +601,7 @@ def resolver_rotor():
     from cores import sheet_solid
     from shapely.geometry import Point, Polygon, box
     r = D.RESOLVER
-    p = Part("resolver_rotor", tr="Rezolver rotoru", en="Resolver rotor")
+    p = Part("resolver_rotor", tr="Resolver rotoru", en="Resolver rotor")
     t, rr = resolver_profile()
     zc = 0.5 * (r["z0"] + r["z1"])
     h = RES["sheet"] * RES["rotor_sheets"] / 2
@@ -621,8 +630,8 @@ def resolver_rotor():
            material=dict(tr="M270-50A elektrik sacı, çelik ara halkalar", en="M270-50A electrical steel, steel spacers"),
            process=dict(tr="0,5 mm sacdan kesilir, 16 sac paketlenir", en="Punched from 0.5 mm sheet, 16 sheets stacked"),
            fit=dict(tr="Mile kayar (Ø26), içteki dili milin kanalına girer; somunla omza sıkılır", en="Slides on the shaft (26 mm), its inner key sits in the shaft's slot; the nut clamps it to the shoulder"),
-           note=dict(tr="Sargısı, mıknatısı, elektroniği yoktur: yalnız biçimiyle konuşur. Dört lobu dört kutup çiftine karşılıktır; mil bir tur atınca sinyal dört kez döner.",
-                     en="It has no winding, magnet or electronics: its shape alone does the talking. Four lobes for four pole pairs: the signal goes round four times in one turn of the shaft."),
+           note=dict(tr="Milin açısını ölçen sensörün dönen yarısıdır. Üstünde sargı, mıknatıs ya da elektronik yoktur; lobları geçtikçe statorla arasındaki hava aralığı değişir. Dört lob dört kutup çiftine karşılık gelir: mil bir tur atınca sinyal dört kez yinelenir.",
+                     en="The turning half of the sensor that measures the shaft's angle. It carries no winding, magnet or electronics; as its lobes pass, the air gap to the stator changes. Four lobes for four pole pairs: the signal repeats four times in one turn of the shaft."),
            data=[num("Lob sayısı", "Lobes", r["pole_pairs"], CALC, "kutup çifti sayısı", "number of pole pairs"), num("En dar hava aralığı", "Smallest air gap", f"{near:g} mm", OURS),
                  num("En geniş hava aralığı", "Largest air gap", f"{RES['gap_far']} mm", OURS), num("Sac", "Sheet", "0.5 mm", STD, "EN 10106, M270-50A")])
     return p, rings
@@ -682,7 +691,7 @@ def resolver_stator():
     from shapely.geometry import Point, box
     from shapely.ops import unary_union
     r = D.RESOLVER
-    p = Part("resolver_stator", tr="Rezolver statoru", en="Resolver stator")
+    p = Part("resolver_stator", tr="Resolver statoru", en="Resolver stator")
     n = r["teeth"]
     Ri, Ro = r["stator_id"] / 2, r["stator_od"] / 2 - 0.02
     zc = 0.5 * (r["z0"] + r["z1"])
@@ -743,8 +752,8 @@ def resolver_stator():
     p.save(group="sensor", density=7.0, mass_g=round(mass, 1),
            material=dict(tr="M270-50A elektrik sacı, emaye bakır tel, PBT makara", en="M270-50A electrical steel, enamelled copper wire, PBT former"),
            process=dict(tr="0,5 mm sacdan 10 sac; makara üstüne kalıplanır, 14 dişe tel sarılır", en="Ten 0.5 mm sheets; the former is moulded on, wire is wound on the 14 teeth"),
-           fit=dict(tr="NDE kapağının Ø80 H7 yuvasına oturur, üç M4 vidanın pullarıyla kenarından bastırılır; çevrilerek ayarlanabilir", en="Sits in the NDE shield's 80 H7 seat, held at its rim by the washers of three M4 screws; can be turned for adjustment"),
-           note=dict(tr="Bir sargı 10 kHz ile uyarılır; rotorun lobları geçtikçe sinüs ve kosinüs sargılarına düşen gerilim değişir. Sürücü bu ikisinin oranından mıknatısların açısını okur.",
+           fit=dict(tr="Tahrik karşısı kapağının Ø80 H7 yuvasına oturur, üç M4 vidanın pulları kenarına basar; çevrilerek ayarlanır", en="Sits in the NDE shield's 80 H7 seat, held at its rim by the washers of three M4 screws; can be turned for adjustment"),
+           note=dict(tr="Bir sargısı 10 kHz ile uyarılır; rotorun lobları geçtikçe sinüs ve kosinüs sargılarındaki gerilim değişir. Evirici bu ikisinin oranından mıknatısların açısını okur.",
                      en="One winding is fed with 10 kHz; as the rotor's lobes pass, the voltage in the sine and cosine windings changes. From the ratio of the two the inverter reads the magnets' angle."),
            data=[num("Diş sayısı", "Teeth", n, OURS), num("Uyarma", "Excitation", "7 V, 10 kHz", OURS), num("Bir turda sinyal", "Signal periods in a turn", r["pole_pairs"], CALC, "rotorun lob sayısı", "the rotor's lobes"),
                  num("Tel", "Wire", f"Ø{RES['wire']} mm", OURS)])
@@ -767,7 +776,7 @@ def cap_screw(p, d, P, L, dk, k, s, t, Z, th, thread_from=0.8, grip_r=0.35):
 def resolver_screw():
     I = interfaces().get("shield_nde", {}).get("resolver_stator_seat", {}).get("clamps")
     pts = I["points"] if I else [[44 * cos(radians(a)), 44 * sin(radians(a)), D.RESOLVER["z0"]] for a in (90, 210, 330)]
-    p = Part("resolver_screw", tr="Rezolver vidası ve pulu", en="Resolver screw with washer")
+    p = Part("resolver_screw", tr="Resolver vidası ve pulu", en="Resolver screw with washer")
     Z = Finish(ZINC_FLAKE, COATED, 0.05)
     th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
     tw = 1.0
@@ -778,8 +787,8 @@ def resolver_screw():
     p.save(instances=[stand(q, (0, 0, -1), a) for q, a in zip(pts, ang)], group="fasteners", density=RHO_STEEL, mass_g=round(p.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
            fit=dict(tr="M4×10, 2,5 Nm (varsayım); pulu statorun kenarına 2 mm biner", en="M4×10, 2.5 Nm (assumption); its washer reaches 2 mm over the stator's rim"),
-           note=dict(tr="Gevşetilince stator yuvasında döner: açı ayarı sürücüyle ölçülerek yapılır, sonra sıkılır.", en="Loosened, the stator turns in its seat: its angle is set while the inverter measures, then it is tightened."),
-           data=[num("Vida", "Screw", "M4×10 – 8.8", STD, "ISO 4762"), num("Pul", "Washer", "4.3 × 12 × 1 mm", STD, "ISO 7093-1"), num("Sıkma momenti", "Tightening torque", "2.5 Nm", OURS)])
+           note=dict(tr="Resolver statorunu yerinde tutar. Gevşetilince stator yuvasında döner: açısı eviriciyle ölçülerek ayarlanır, sonra vida sıkılır.", en="Holds the resolver's stator. Loosened, the stator turns in its seat: its angle is set while the inverter measures, then the screw is tightened."),
+           data=[num("Vida", "Screw", "M4×10 – 8.8", STD, "ISO 4762"), num("Pul", "Washer", "4.3 × 12 × 1 mm", STD, "ISO 7093-1"), num("Sıkma torku", "Tightening torque", "2.5 Nm", OURS)])
     return p, b
 
 
@@ -834,9 +843,9 @@ def wave_spring():
     L = spring_load()
     p.save(group="bearings", density=7.85, mass_g=round(p.volume() * 7.85e-3, 2), material=dict(tr="Yay çeliği C75S, brünir", en="Spring steel C75S, black oxide"),
            process=dict(tr="Yassı tel kenarı üstüne sarılır, dalga verilir, ısıl işlem görür", en="Flat wire coiled on edge, waves formed, heat treated"),
-           fit=dict(tr="NDE kapağının omzuyla rulmanın dış bileziği arasında, 2,2 mm'ye sıkışık durur", en="Between the NDE shield's shoulder and the bearing's outer ring, compressed to 2.2 mm"),
-           note=dict(tr="İki rulmanı da hep aynı yöne iter. Bilyalar böylece her hızda yuvarlanır, kaymaz; mil ısınıp uzadığında da yolu o açar.",
-                     en="Pushes both bearings the same way all the time, so the balls roll at any speed and never skid; when the shaft warms and grows, it gives way."),
+           fit=dict(tr="Tahrik karşısı kapağının omzuyla rulmanın dış bileziği arasında, 2,2 mm'ye sıkışık durur", en="Between the non-drive-end shield's shoulder and the bearing's outer ring, compressed to 2.2 mm"),
+           note=dict(tr="İki rulmana sürekli hafif bir eksenel ön yük verir: bilyeler hızlanırken de kaymadan yuvarlanır, rulman sessiz çalışır. Mil ısınıp uzadığında yay esneyerek yer açar.",
+                     en="Keeps a light axial preload on both bearings: the balls roll without skidding even while speeding up, and the bearings run quietly. When the shaft warms and grows, the spring gives way."),
            data=[num("Ön yük", "Preload", f"{round(L['P'], -1):.0f} N", CALC, "tek sarımlı dalga yay formülü, 5 dalga, K = 2,90", "single-turn wave spring formula, 5 waves, K = 2.90"),
                  num("Serbest ve çalışma yüksekliği", "Free and working height", f"{q['free']} / {L['h']:.1f} mm", OURS), num("Gerilme", "Stress", f"{round(L['S'], -1):.0f} MPa", CALC, "aynı formülden", "from the same formula"),
                  num("Tel", "Wire", f"{(w['D'] - w['d']) / 2:g} × {t:g} mm", OURS)])
@@ -907,10 +916,11 @@ def seal_de():
     p.save(group="bearings", density=1.9, mass_g=round(v_r * 1.9e-3 + v_c * 7.85e-3 + v_s * 7.9e-3, 1),
            material=dict(tr="FKM kauçuk, çelik gövde, paslanmaz yay", en="FKM rubber, steel case, stainless spring"),
            process=dict(tr="Kauçuk çelik gövdenin üstüne vulkanize edilir, dudağı kesilir, yayı takılır", en="Rubber vulcanised onto the steel case, its lip trimmed, the spring put in"),
-           fit=dict(tr="Kapağın Ø50 H8 yuvasına preslenir; dudağı mile gergin oturur", en="Pressed into the shield's 50 H8 seat; its lip rides on the shaft under tension"),
-           note=dict(tr="Dişli kutusunun yağını motorun dışında tutar. Dudağı bir halka yay sıkar; milin yüzeyi izsiz taşlanır, çünkü vida gibi bir iz yağı içeri pompalardı.",
-                     en="Keeps the gearbox's oil out of the motor. A ring-shaped spring tightens its lip; the shaft under it is ground without lead, because a spiral mark would pump the oil in."),
-           data=[num("Ölçü", "Size", "35 × 50 × 8 mm", STD, "DIN 3760 / ISO 6194-1"), num("Dudaktaki hız, 18 000 dev/dk", "Speed at the lip, 18 000 rpm", f"{speed:.0f} m/s", CALC, comma(f"π × {2 * rs:g} mm × 300 dev/s; bu hızda NBR değil FKM gerekir"), f"π × {2 * rs:g} mm × 300 rev/s; this speed needs FKM, not NBR"),
+           fit=dict(tr="Kapağın Ø50 H8 yuvasına preslenir; dudağı milin sertleştirilmiş, taşlanmış yüzeyine gergin oturur", en="Pressed into the shield's 50 H8 seat; its lip rides under tension on the shaft's hardened, ground track"),
+           note=dict(tr="Dişli kutusunun yağını motorun dışında tutar. Dudağını halka biçimli bir yay mile bastırır. Milin yüzeyi sarmal iz bırakmadan taşlanır, çünkü sarmal bir iz yağı içeri pompalardı.",
+                     en="Keeps the gearbox's oil out of the motor. A ring-shaped spring presses its lip to the shaft. The shaft is ground without lead there, because a spiral mark would pump the oil in."),
+           data=[num("Ölçü", "Size", "35 × 50 × 8 mm", STD, "DIN 3760 / ISO 6194-1"), num("Dudaktaki hız, 18 000 d/dk", "Speed at the lip, 18 000 rpm", f"{speed:.0f} m/s", CALC, comma(f"π × {2 * rs:g} mm × 300 d/s; NBR için çok yüksek, FKM için de sınıra yakındır"), f"π × {2 * rs:g} mm × 300 rev/s; far too fast for NBR and near the limit of FKM too"),
+                 num("Altındaki mil yüzeyi", "Shaft surface under it", ("yaklaşık 55 HRC, Ra 0,25 µm", "about 55 HRC, Ra 0.25 µm"), OURS, "indüksiyonla sertleştirilmiş, dalma taşlanmış", "induction hardened, plunge ground"),
                  num("Yayın sarım sayısı", "Turns of the garter spring", turns, OURS)])
     return p
 
@@ -954,7 +964,7 @@ def orings():
     # on the sleeve: squeezed between the groove's floor and the housing's bore
     from machined import SLEEVE
     for relaxed in (False, True):
-        p = Part("_oring_sleeve_free" if relaxed else "oring_sleeve", tr="Kılıf o-ringi" + (" (serbest)" if relaxed else ""), en="Sleeve o-ring" + (" (relaxed)" if relaxed else ""))
+        p = Part("_oring_sleeve_free" if relaxed else "oring_sleeve", tr="Gömlek o-ringi" + (" (serbest)" if relaxed else ""), en="Sleeve o-ring" + (" (relaxed)" if relaxed else ""))
         f = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
         r0, r1 = SLEEVE["groove_d"] / 2, D.HOUSING_ID / 2
         h = r1 - r0
@@ -962,15 +972,15 @@ def orings():
         w = oring_mesh(p, f, r0 + (cord if relaxed else h) / 2, D.ORING_Z[1], cord, cord - 1e-6 if relaxed else h, True, 440)
         p.save(instances=[rot_z(0), rot_z(0, D.ORING_Z[0] - D.ORING_Z[1])], group="housing", density=1.25, mass_g=round(p.volume() * 1.25e-3, 1), **ORING_META,
                fit=dict(tr=comma(f"Kanalda {h:.2f} mm'ye ezilir; kanal genişliği {SLEEVE['groove_w']:g} mm"), en=f"Squeezed to {h:.2f} mm in its groove; the groove is {SLEEVE['groove_w']:g} mm wide"),
-               note=dict(tr="Suyu kanalın iki ucunda tutar. Gövdeye takarken önce giren o-ring su deliğinin ağzından geçer; o ağzın kenarı bu yüzden yuvarlatılmıştır." if not relaxed else "Takılmadan önceki yuvarlak kesit.",
-                         en="Keeps the coolant in at both ends of the channel. While the sleeve goes in, the first o-ring passes the mouth of a coolant port, which is why that mouth's edge is rounded." if not relaxed else "Its round section before it is fitted."),
+               note=dict(tr="Soğutma suyunu kanalın iki ucunda tutar. Gömlek gövdeye takılırken önce giren o-ring su deliğinin ağzından geçer; o ağzın kenarı, halkayı kesmesin diye yuvarlatılmıştır." if not relaxed else "Takılmadan önceki yuvarlak kesit.",
+                         en="Keeps the coolant in at both ends of the channel. While the sleeve goes in, the first o-ring passes the mouth of a coolant port, and that mouth's edge is rounded so that it does not cut the ring." if not relaxed else "Its round section before it is fitted."),
                data=[num("Kordon", "Cord", f"{cord:g} mm", OURS), num("Ezilme", "Squeeze", f"{100 * (1 - h / cord):.0f} %", CALC, comma(f"1 − {h:.2f} / {cord:g}"), f"1 − {h:.2f} / {cord:g}"),
                      num("Kanalın doluluğu", "Fill of the groove", f"{100 * pi / 4 * cord ** 2 / (h * SLEEVE['groove_w']):.0f} %", CALC, "kordon kesiti / kanal kesiti", "section of the cord / section of the groove")])
         out.append(p)
     g = interfaces().get("shield_nde", {}).get("cover_face", {})
     if g:
         q, z = g["oring_groove"], g["z"]
-        p = Part("oring_resolver", tr="Rezolver kapağı o-ringi", en="Resolver cover o-ring")
+        p = Part("oring_resolver", tr="Resolver kapağı o-ringi", en="Resolver cover o-ring")
         f = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
         h, cord = q["depth"], q["cord"]
         P, N, w = oring_section(cord, h)
@@ -979,7 +989,7 @@ def orings():
         p.save(group="sensor", density=1.25, mass_g=round(p.volume() * 1.25e-3, 2), **ORING_META,
                fit=dict(tr=comma(f"Yüz kanalında {h:g} mm'ye ezilir, {q['inner_d'] - 1:g} × {cord:g}"),
                         en=f"Squeezed to {h:g} mm in a face groove, {q['inner_d'] - 1:g} × {cord:g}"),
-               note=dict(tr="Rezolveri sudan ve tozdan ayırır.", en="Keeps water and dust away from the resolver."),
+               note=dict(tr="Resolveri sudan ve tozdan korur.", en="Keeps water and dust away from the resolver."),
                data=[num("Kordon", "Cord", f"{cord:g} mm", OURS), num("Ezilme", "Squeeze", f"{100 * (1 - h / cord):.0f} %", CALC, comma(f"1 − {h:g} / {cord:g}"), f"1 − {h:g} / {cord:g}")])
         out.append(p)
     g = dict(interfaces().get("terminal_cover", {}).get("gasket", {}))
@@ -1007,7 +1017,7 @@ def gasket_path(step=0.25):
 
 def terminal_gasket(g, y0):
     """The lid's moulded cord: the squeezed section swept round the groove's centre line, in the lid's plane."""
-    p = Part("oring_terminal", tr="Terminal kapağı contası", en="Terminal lid gasket")
+    p = Part("oring_terminal", tr="Klemens kapağı contası", en="Terminal lid gasket")
     f = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
     q = np.asarray(g["path_xz"], float)
     if np.linalg.norm(q[0] - q[-1]) < 1e-6:
@@ -1051,17 +1061,17 @@ def cover_bolts():
     out = []
     g = I.get("shield_nde", {}).get("cover_face", {}).get("screws")
     if g:
-        p, body, q = flange_bolt("bolt_resolver", 5, 12.0, "Rezolver kapağının cıvatası", "Bolt of the resolver cover", mark="8.8", thread_from=1.2)
+        p, body, q = flange_bolt("bolt_resolver", 5, 12.0, "Resolver kapağının cıvatası", "Bolt of the resolver cover", mark="8.8", thread_from=1.2)
         pts = [(x, y, g["head_seat_z"]) for x, y, _ in g["points"]]
         F = bolt_numbers(5, 0.8, 5.0, 0.12, 8.0)
         p.save(instances=[stand(c, g["outward"], a) for c, a in zip(pts, turned_by_hand(len(pts), 12))], group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
                material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
-               fit=dict(tr="M5×12, 5 Nm", en="M5×12, 5 Nm"), note=dict(tr="Kapağı o-ringin üstüne kapatır; altısı da aynı momentle, karşılıklı sıkılır.", en="Closes the cover onto its o-ring; all six are tightened alike, crosswise."),
-               data=[num("Cıvata", "Bolt", "M5×12 – 8.8", STD, "EN 1662, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "5 Nm", OURS), num("Ön yükleme", "Preload", f"{F / 1000:.1f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)")])
+               fit=dict(tr="M5×12, 5 Nm (varsayım)", en="M5×12, 5 Nm (assumption)"), note=dict(tr="Kapağı o-ringin üstüne kapatır; altısı da aynı torkla, karşılıklı sıkılır.", en="Closes the cover onto its o-ring; all six are tightened alike, crosswise."),
+               data=[num("Cıvata", "Bolt", "M5×12 – 8.8", STD, "EN 1662, ISO 898-1"), num("Sıkma torku", "Tightening torque", "5 Nm", OURS), num("Ön yükleme", "Preload", f"{F / 1000:.1f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)")])
         out.append(p)
     g = I.get("housing", {}).get("terminal_box", {}).get("lid_screws")
     if g:
-        p = Part("bolt_terminal", tr="Terminal kapağının vidası", en="Screw of the terminal lid")
+        p = Part("bolt_terminal", tr="Klemens kapağının vidası", en="Screw of the terminal lid")
         Z = Finish(ZINC_FLAKE, COATED, 0.05)
         th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
         body = cap_screw(p, 5, 0.8, 16.0, 8.5, 5.0, 4.0, 2.5, Z, th, thread_from=1.0)
@@ -1070,22 +1080,53 @@ def cover_bolts():
         F = bolt_numbers(5, 0.8, 5.5, 0.12, 6.9)
         p.save(instances=[stand((c[0], y, c[2]), g["outward"], a) for c, a in zip(g["points"], turned_by_hand(len(g["points"]), 13, spread=30))], group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
                material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
-               fit=dict(tr="M5×16, 5,5 Nm", en="M5×16, 5.5 Nm"), note=dict(tr="Yüksek gerilim kutusunu kapatır. Kapak açılınca sürücü bunu bir güvenlik hattından görür ve gerilimi keser.", en="Closes the high-voltage box. When the lid is opened the inverter sees it through an interlock line and cuts the voltage."),
-               data=[num("Vida", "Screw", "M5×16 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "5.5 Nm", OURS), num("Ön yükleme", "Preload", f"{F / 1000:.1f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)")])
+               fit=dict(tr="M5×16, 5,5 Nm (varsayım)", en="M5×16, 5.5 Nm (assumption)"), note=dict(tr="Yüksek gerilim kutusunu kapatır; ancak gerilim kesildikten sonra sökülür. Araçlarda kapağın açıldığını bildiren bir güvenlik hattı (HVIL) da bulunur; bu modelde yoktur.", en="Closes the high-voltage box; it is undone only after the voltage has been cut. Cars also have an interlock line (HVIL) that reports an opened lid; this model has none."),
+               data=[num("Vida", "Screw", "M5×16 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma torku", "Tightening torque", "5.5 Nm", OURS), num("Ön yükleme", "Preload", f"{F / 1000:.1f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)")])
         out.append(p)
     g = I.get("shield_de", {}).get("gearbox_face", {}).get("dowels")
     if g:
-        p = Part("dowel_de", tr="Merkezleme pimi", en="Dowel pin")
-        G = Finish(STEEL, GROUND, 0.0, 0.4, 4.0)
-        E = Finish(STEEL, TURNED, 0.05, 0.4, 0.8)
-        r, L = g["d"] / 2, 20.0
+        out += dowels(I["shield_de"]["gearbox_face"])
+    return out
+
+
+def dowels(face):
+    """The gearbox's two locating pins on the DE shield: one round, which fixes the place, and one flattened towards the
+    other, which fixes the angle only, so that the distance between the holes cannot force the joint. The torque goes
+    through the friction of the bolted faces; the pins locate."""
+    g, scr = face["dowels"], face["screws"]["points"]
+    r, L = g["d"] / 2, 20.0
+    z = g["points"][0][2] - g["depth"] + 0.3                 # where the pins stand; they show L + 0.3 - depth above the face
+    # what the six M8 hold by friction alone
+    mu, T = 0.15, peak_torque()["T"]
+    hold = len(scr) * bolt_numbers(8, 1.25, 24, 0.12, 13.0) * mu * hypot(*scr[0][:2]) / 1000
+    carry = [num("Yüzlerin sürtünmeyle taşıdığı tork (katsayı 0,15, varsayım)", "Torque the faces hold by friction (0.15, assumed)", f"{round(hold, -2):.0f} Nm", CALC,
+                 f"altı M8, 24 Nm; yüzler arası sürtünme 0,15 (varsayım); yarıçap {hypot(*scr[0][:2]):.0f} mm", f"six M8 at 24 Nm; friction between the faces 0.15 (assumed); radius {hypot(*scr[0][:2]):.0f} mm"),
+             num("Motorun en büyük torku", "The motor's peak torque", f"{T:.0f} Nm", CALC, "500 A'de, iki boyutlu alan çözümü", "at 500 A, two-dimensional field solution")]
+    out = []
+    for flat, c in zip((False, True), g["points"]):
+        p = Part("dowel_de_flat" if flat else "dowel_de", tr="Merkezleme pimi, yassı" if flat else "Merkezleme pimi, yuvarlak", en="Locating pin, flattened" if flat else "Locating pin, round")
+        G, E = Finish(STEEL, GROUND, 0.0, 0.4, 4.0), Finish(STEEL, TURNED, 0.05, 0.4, 0.8)
         body = turn(p, outline([(r - 0.55, L, R(0.5), E), (r, L - 1.6, R(1.0), G), (r, 1.4, R(0.6), E), (r - 0.45, 0.0, R(0.3), E), (0.0, 0.0, None, None), (0.0, L, None, E)]), 96)
+        turn_ = 0.0
+        if flat:
+            # above the shield's face only two lands stay round, across the line to the other pin: 2.6 wide of 8
+            f = p.face(STEEL, GROUND, axis=(0, 0, 1), params=(0.0, 0.4, 25.0))
+            keep = sink(Shape.rounded([(1.3, -3.78), (3.05, -1.0), (3.05, 1.0), (1.3, 3.78), (1.3, 6.0), (-1.3, 6.0), (-1.3, 3.78), (-3.05, 1.0), (-3.05, -1.0), (-1.3, -3.78), (-1.3, -6.0), (1.3, -6.0)],
+                                      [0.05, 0.6, 0.6, 0.05, 0.05, 0.05, 0.05, 0.6, 0.6, 0.05, 0.05, 0.05]), [(0.0, L + 1.0, f), (0.0, g["depth"] + 0.3, f)], f)
+            body = body - (bar(p, r + 1.0, g["depth"] + 0.3, L + 1.0, f, 96) - keep)
+            turn_ = degrees(atan2(c[1], c[0]))                # its local x along the line to the other pin
         emit(p, body)
-        z = g["points"][0][2] - g["depth"] + 0.3
-        p.save(instances=[stand((c[0], c[1], z), (0, 0, 1)) for c in g["points"]], group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
-               material=dict(tr="Çelik, sertleştirilmiş", en="Steel, hardened"), process=dict(tr="Taşlanır", en="Ground"), fit=dict(tr="Kapağa preslenir, Ø8 m6/H7", en="Pressed into the shield, 8 m6/H7"),
-               note=dict(tr="Dişli kutusunu motora göre döndürmeden, hep aynı yere oturtur; momenti cıvatalar değil bu iki pim karşılar.", en="Two of them seat the gearbox in the same place every time and take the torque instead of its bolts."),
-               data=[num("Pim", "Pin", "8 m6 × 20", STD, "ISO 8734")])
+        m = np.array(rot_z(turn_, z), float).reshape(3, 4)
+        m[0, 3], m[1, 3] = c[0], c[1]
+        p.save(instances=[m.reshape(-1).tolist()], group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+               material=dict(tr="Çelik, sertleştirilmiş", en="Steel, hardened"),
+               process=dict(tr="Taşlanır; dışarıda kalan yarısının iki yanı düz taşlanır" if flat else "Taşlanır", en="Ground; the half that stands out is ground flat on two sides" if flat else "Ground"),
+               fit=dict(tr="Kapağa preslenir, Ø8 m6/H7", en="Pressed into the shield, 8 m6/H7"),
+               note=dict(tr="Yalnız açıyı tutar: öbür pime bakan iki yanı boşaltılmıştır. İkisi de yuvarlak olsaydı deliklerin arasındaki küçücük bir ölçü farkı montajı sıkıştırırdı." if flat else
+                            "Dişli kutusunu her seferinde aynı yere oturtur: bu pim yeri, karşısındaki yassı pim açıyı belirler. Torku pimler değil, altı M8 cıvatanın birbirine bastırdığı yüzlerin sürtünmesi taşır.",
+                         en="Holds the angle only: the two sides that face the other pin are relieved. Were both round, the smallest difference in the distance of the holes would jam the joint." if flat else
+                            "Seats the gearbox in the same place every time: this pin fixes the place, the flattened one opposite the angle. The torque is not carried by the pins but by the friction of the faces that six M8 bolts press together."),
+               data=[num("Pim", "Pin", "8 m6 × 20", OURS if flat else STD, "ISO 8734 pimin yassıltılmışı" if flat else "ISO 8734", "an ISO 8734 pin, flattened" if flat else "ISO 8734")] + carry)
         out.append(p)
     return out
 
@@ -1138,20 +1179,22 @@ def coolant_port():
     p.save(instances=[stand(w["point"], w["outward"], a) for w, a in zip(I, (0.0, 0.0))], group="housing", density=7.9, mass_g=round(v * 7.9e-3, 1),
            material=dict(tr="Paslanmaz çelik boru 1.4301", en="Stainless steel tube 1.4301"), process=dict(tr="Bükülür, boncukları haddelenir, gövdeye preslenir", en="Bent, its beads rolled, pressed into the housing"),
            fit=dict(tr="Gövdenin deliğine sızdırmazlık yapıştırıcısıyla preslenir, yakası işlenmiş yüze dayanır", en="Pressed into the housing's bore with sealant, its collar against the machined face"),
-           note=dict(tr="Hortum uçtaki boncuğun üstünden geçirilir, ikinci boncuğa dayanır, kelepçe ikisinin arasında sıkılır. İki boru aynıdır: biri giriş, öbürü çıkış.",
-                     en="The hose goes over the bead at the end up to the second one, and its clamp sits between them. Both pipes are alike: one is the inlet, the other the outlet."),
+           note=dict(tr="Soğutma suyunun girdiği ve çıktığı borulardan biri; ikisi aynıdır. Hortum uçtaki boncuğun üstünden geçirilip ikinci boncuğa dayanır, kelepçe ikisinin arasında sıkılır.",
+                     en="One of the two pipes the coolant enters and leaves by; they are alike. The hose goes over the bead at the end up to the second one, and its clamp sits between them."),
            data=[num("Debi", "Flow", f"{k['flow']:.0f} l/min", OURS), num("Borudaki su hızı", "Speed in the pipe", f"{k['flow'] / 60000 / (pi * (ri / 1000) ** 2):.1f} m/s", CALC, "debi / boru kesiti", "flow / bore section"),
-                 num("Su 1 kW ısıyı alınca ısınır", "The coolant warms per kW", f"{k['dT_per_kW']:.1f} K", CALC, "8 l/dk, 50/50 su-glikol", "8 l/min, 50/50 water-glycol"),
+                 num("Suyun taşıdığı her kW için ısınması", "Coolant warming per kW it carries", f"{k['dT_per_kW']:.1f} K", CALC, "8 l/dk, 50/50 su-glikol", "8 l/min, 50/50 water-glycol"),
                  num("Boru", "Tube", f"Ø{2 * ro:.1f} × {ro - ri:.1f} mm", OURS), num("Hortum", "Hose", "19 mm", OURS)])
     return p, body
 
 
 # ================================================================================================ the terminal box
 # From the winding's lug a turned copper post rises through the housing's window inside a plastic sleeve; the bar on its
-# top runs to the terminal's stud. One long M6 clamps bar, post and lug. Every bare part at the window stands in a well
+# top runs to the terminal's threaded insert, where an M8 bolt from above clamps bar and cable lug. No stud: the cables
+# leave along -z, and with the bolts out nothing stands in their way. One long M6 clamps bar, post and lug. Every bare part at the window stands in a well
 # of the terminal block, so that no bare metal has less than 8 mm to the housing over the plastic's surface.
 LINK = dict(t=3.0, y=136.0, post_d=12.0, post_bore=6.6, end_r=6.2, pad_r=9.0, bend=80.0, r=3.5, flat=6.3, coat=0.5)
-TB = dict(seat=147.2, body_z=(-80.5, -59.0), x=50.0, wall=1.1, well_r=6.5, rim=146.3, stud_top=164.5, barrier=160.0)
+TB = dict(seat=147.2, body_z=(-80.5, -59.0), x=50.0, wall=1.1, well_r=6.5, rim=146.3, barrier=160.0)
+INSERT = dict(collar=8.5, s=12.0, bore=10.0, thread=9.0)      # steel M8 insert: collar radius, hexagon in the plastic, depths
 LUG_T = 3.5                   # the cable lug's palm
 PH = (("U", -1), ("V", 0), ("W", 1))
 
@@ -1306,7 +1349,7 @@ def phase_link():
     p.save(group="terminals", density=8.96, mass_g=round(v_cu * 8.96e-3, 1),
            material=dict(tr="Cu-ETP bakır, kalaylı; ortası turuncu epoksi kaplı", en="Cu-ETP copper, tinned; orange epoxy between the ends"),
            process=dict(tr="Bara sacdan kesilip bükülür, tornalanmış bakır burca kaynatılır, kalaylanır, ortası kaplanır", en="The bar is cut and bent from sheet, joined to a turned copper post, tinned, and coated between its ends"),
-           fit=dict(tr="Altta M6×35 cıvata barayı, burcu ve sargının pabucunu birlikte sıkar (9 Nm, varsayım); üstte M8 saplama", en="Below, one M6×35 clamps bar, post and the winding's lug together (9 Nm, assumption); above, an M8 stud"),
+           fit=dict(tr="Altta M6×35 cıvata barayı, burcu ve sargının pabucunu birlikte sıkar (9 Nm, varsayım); üstte M8 cıvata barayı kablo pabucuna sıkar (20 Nm, varsayım)", en="Below, one M6×35 clamps bar, post and the winding's lug together (9 Nm, assumption); above, an M8 bolt clamps the bar to the cable lug (20 Nm, assumption)"),
            note=dict(tr="Üç fazın akımını sargıdan kablolara taşır. Ayrı parçadır, çünkü sargının ucu gövdeden dışarı çıksaydı stator gövdeden sökülemezdi.",
                      en="Carry the three phase currents from the winding to the cables. They are separate parts because a lead that stuck out of the housing would keep the stator from ever coming out."),
            data=[num("Bara kesiti", "Section of the bar", f"{c['A']:.0f} mm²", CALC, comma(f"{2 * q['end_r']:g} × {q['t']:g} mm"), f"{2 * q['end_r']:g} × {q['t']:g} mm"),
@@ -1326,22 +1369,22 @@ def link_bolt():
     y = LINK["y"] + LINK["t"]
     p.save(instances=[stand((x, y, D.LEAD_Z), (0, 1, 0), a) for x, a in zip(D.LEAD_X, (11, 47, 28))], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
-           fit=dict(tr="M6×35, 9 Nm (varsayım); pabucun altındaki perçin somuna girer", en="M6×35, 9 Nm (assumption); into the clinch nut under the lug"),
-           note=dict(tr="Yukarıdan, gövdenin penceresinden sıkılır. Başı plastik bir kuyunun içinde, kapağın altında durur.",
-                     en="Tightened from above through the housing's window. Its head stands in a plastic well under a cap."),
-           data=[num("Cıvata", "Bolt", "M6×35 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "9 Nm", OURS)])
+           fit=dict(tr="M6×35, 9 Nm (varsayım); pabucun altındaki pres somuna girer", en="M6×35, 9 Nm (assumption); into the clinch nut under the lug"),
+           note=dict(tr="Sargının ucunu bakır bağlantıya sıkar. Yukarıdan, gövdenin penceresinden sıkılır; başı plastik bir kuyunun içinde, kapağın altında durur.",
+                     en="Clamps the winding's end to the copper link. Tightened from above through the housing's window; its head stands in a plastic well under a cap."),
+           data=[num("Cıvata", "Bolt", "M6×35 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma torku", "Tightening torque", "9 Nm", OURS)])
     return p, body
 
 
 def terminal_block():
-    """PPS block with three M8 studs, barriers between the phases and, in front, three wells whose sleeves reach through
+    """PPS block with three M8 threaded inserts, barriers between the phases and, in front, three wells whose sleeves reach through
     the housing's window round the links' posts."""
     from shapely.geometry import Point, box
     from shapely.ops import unary_union
     I = interfaces().get("housing", {}).get("terminal_box", {}).get("terminal_block_pad", {})
     y0 = I.get("face_y", 134.0)
     scr = [(q[0], q[2]) for q in I.get("screws", {}).get("points", [[-18, 134, -72], [18, 134, -72]])]
-    p = Part("terminal_block", tr="Terminal bloğu", en="Terminal block")
+    p = Part("terminal_block", tr="Klemens bloğu", en="Terminal block")
     M = Finish(PPS, MOULDED, 0.25, 3.0)
     f = M.on(p)
     q, t = LINK, TB
@@ -1386,35 +1429,47 @@ def terminal_block():
         add.append(tall(soft(rnd(unary_union([tower, wall]), 0.5), 1.0), y0 + 1.0, t["barrier"], 0.4))
         cut.append(tall(Point(*P(x, z)).buffer(4.6, 40), y0 + 5.0, t["barrier"] + 5, 0.0))
         cut.append(tall(Point(*P(x, z)).buffer(2.75, 32), y0 - 5, y0 + 6.0, 0.0))
-    # hollowed from below between the lands, round the studs' inserts
+    # hollowed from below between the lands, round the inserts
     for x in D.TERMINAL_X:
-        h = rnd(rect(x - 7.5 if abs(x) > 1 else -9.0, x + 5.0 if x > 1 else (x + 7.5 if x < -1 else 9.0), -78.0, -61.5), 1.0).difference(Point(*P(x, D.TERMINAL_Z)).buffer(5.6, 40))
+        h = rnd(rect(x - 7.5 if abs(x) > 1 else -9.0, x + 5.0 if x > 1 else (x + 7.5 if x < -1 else 9.0), -78.0, -61.5), 1.0).difference(Point(*P(x, D.TERMINAL_Z)).buffer(INSERT["s"] / 2 / cos(pi / 6) + 0.8, 40))
         h = rnd(h, 0.6)
         for g in getattr(h, "geoms", [h]):
             if g.area > 3:
                 cut.append(tall(g, y0 - 1, y0 + 8.0, 0.4))
     body = mf.Manifold.batch_boolean(add, mf.OpType.Add) - mf.Manifold.batch_boolean(cut, mf.OpType.Add)
-    # studs with a collar the links are clamped on
+    # threaded inserts: the collar the bar is clamped on, a hexagon that cannot turn in the plastic, a blind M8 thread
     S = Finish(TIN, TURNED, 0.10, 0.4, 1.6)
-    th = p.face(TIN, ROLLED_THREAD)
-    ys, top = t["seat"], t["stud_top"]
-    st = turn(p, outline([(4.0, top, C(0.95), S), (4.0, ys, None, S), (8.5, ys, C(0.25), S), (8.5, ys - 1.7, None, S), (5.0, ys - 1.7, None, S), (5.0, y0 + 1.0, C(0.4), S), (0.0, y0 + 1.0, None, None), (0.0, top, None, S)]), 96)
-    st = st - (bar(p, 8.0, ys + 1.0, top + 1, th, 96, r_in=2.9) - helicoid(8.0, 1.25, ys - 5, top + 5, 96, th))
-    studs = mf.Manifold.batch_boolean([st.translate((x, -D.TERMINAL_Z, 0)) for x in D.TERMINAL_X], mf.OpType.Add)
-    body, studs = up(body - studs), up(studs)
+    fs, th = S.on(p), p.face(TIN, ROLLED_THREAD)
+    ys, n = t["seat"], INSERT
+    hr = n["s"] / 2 / cos(pi / 6)
+    hexa = Shape.rounded([(hr * cos(a), hr * sin(a)) for a in np.radians(np.arange(6) * 60 + 30)], 0.4)
+    blank = turn(p, outline([(n["collar"], ys, C(0.25), S), (n["collar"], ys - 1.7, None, S), (0.0, ys - 1.7, None, None), (0.0, ys, None, S)]), 96)
+    blank = blank + sink(hexa, [(0.0, ys - 1.0, fs), (0.0, y0 + 1.0, fs)], fs)
+    r1 = 4.0 - 0.5413 * 1.25
+    core = turn(p, outline([(4.2 + 1.0, ys + 1.0, None, S), (r1, ys - (4.2 - r1), None, S), (r1, ys - n["bore"], None, S), (0.0, ys - n["bore"], None, None), (0.0, ys + 1.0, None, S)]), 96)
+    # the same helix as the bolt's (terminal_nut): stand() turns the bolt a quarter turn against the block's frame
+    z0 = ys + LINK["t"] + LUG_T + TERMINAL_BOLT["z0"] + 1.25 / 4
+    rod = helicoid(8.08, 1.25, z0 - 4 * 1.25, ys + 2.0, 96, th, crest_over=0.0) ^ bar(p, 6.0, ys - n["thread"], ys + 1.5, th, 96)
+    # each thread starts where the bolt's head happened to stop: turned together, so that they still match
+    studs = mf.Manifold.batch_boolean([(blank - (core + rod).rotate((0, 0, a))).translate((x, -D.TERMINAL_Z, 0)) for x, a in zip(D.TERMINAL_X, TERMINAL_BOLT["turn"])], mf.OpType.Add)
+    whole = mf.Manifold.batch_boolean([blank.translate((x, -D.TERMINAL_Z, 0)) for x in D.TERMINAL_X], mf.OpType.Add)     # with their bores filled: no plastic in the thread
+    body, studs = up(body - whole), up(studs)
     emit(p, body)
     v = p.volume()
     emit(p, studs)
     w = p.volume() - v
     # letters of the phases on the front of the seats
     F = bolt_numbers(8, 1.25, 20.0, 0.12, 13.0)
-    p.save(group="terminals", density=1.65, mass_g=round(v * 1.65e-3 + w * 8.5e-3, 1),
-           material=dict(tr="PPS-GF40, pirinç saplamalar (kalaylı)", en="PPS-GF40, brass studs (tinned)"), process=dict(tr="Saplamaların üstüne enjeksiyonla kalıplanır", en="Injection moulded over the studs"),
+    p.save(group="terminals", density=1.65, mass_g=round(v * 1.65e-3 + w * 7.85e-3, 1),
+           material=dict(tr="PPS-GF40; dişli burçlar çelik, kalaylı", en="PPS-GF40; threaded inserts of steel, tinned"),
+           process=dict(tr="Dişli burçların üstüne enjeksiyonla kalıplanır; altıgen gövdeleri plastiğin içinde dönemez", en="Injection moulded over the threaded inserts; their hexagonal bodies cannot turn in the plastic"),
            fit=dict(tr="Gövdedeki dört işlenmiş yüzeye oturur, iki M5 vidayla bağlanır", en="Stands on four milled lands in the housing, held by two M5 screws"),
-           note=dict(tr="Üç fazı birbirinden ve gövdeden ayırır. Öndeki kuyuların kovanları pencere çerçevesinin deliklerine girer; aralardaki duvarlar kaçak akımın yüzeyde alacağı yolu uzatır.",
-                     en="Keeps the three phases apart from each other and from the housing. The sleeves of the wells in front dip into the bores of the window frame; the walls between lengthen the way a leakage current would have to take over the surface."),
-           data=[num("Çıplak metalden gövdeye yüzey yolu", "Creepage from bare metal to the housing", "≥ 8 mm", OURS, "800 V için istenen; kuyuların kenarı üstünden, kapakları takılıyken", "asked for at 800 V; over the wells' rims with their caps on"),
-                 num("Saplama", "Stud", "M8", STD, "ISO 68-1"), num("Somun momenti", "Torque on the nut", "20 Nm", OURS), num("Temas kuvveti", "Contact force", f"{F / 1000:.0f} kN", CALC, "20 Nm, sürtünme 0,12 (varsayım)", "20 Nm, friction 0.12 (assumed)")])
+           note=dict(tr="Üç fazı birbirinden ve gövdeden yalıtır; aralardaki duvarlar kaçak akımın yüzeyde alacağı yolu uzatır. Kablolar yatay çıktığı için bağlantı saplamalı değil cıvatalıdır: cıvatalar sökülünce pabuçların önünde engel kalmaz.",
+                     en="Insulates the three phases from each other and from the housing; the walls between lengthen the way a leakage current would have to take over the surface. The cables leave sideways, so the joints have bolts and not studs: once the bolts are out nothing stands in the lugs' way."),
+           data=[num("Çıplak metalden gövdeye yüzey yolu", "Creepage from bare metal to the housing", "≥ 8 mm", OURS, "800 V için hedefimiz: IEC 60664-1, kirlilik derecesi 2, malzeme grubu III; kuyuların kenarı üstünden, kapakları takılıyken", "our aim for 800 V: IEC 60664-1, pollution degree 2, material group III; over the wells' rims with their caps on"),
+                 num("Dişli burcun dişi", "Thread of the insert", ("M8, kör delik", "M8, blind"), STD, "ISO 68-1"),
+                 num("Cıvatanın giren diş boyu", "Thread the bolt goes in", f"{TERMINAL_BOLT['L'] - TERMINAL_BOLT['t'] - LINK['t'] - LUG_T:.1f} mm", CALC, "16 − 1,6 pul − 3,5 pabuç − 3 bara mm; burç çelik olduğu için çapı kadarı yeter", "16 − 1.6 washer − 3.5 lug − 3 bar mm; one diameter is enough because the insert is steel"),
+                 num("Temas kuvveti", "Contact force", f"{F / 1000:.0f} kN", CALC, "20 Nm, sürtünme 0,12 (varsayım)", "20 Nm, friction 0.12 (assumed)")])
     return p, body, studs
 
 
@@ -1424,34 +1479,46 @@ def up_tube(p, M, x, z, ro, ri, y0, y1):
     return m.translate((x, -z, 0))
 
 
+# M8 x 16, ISO 4017, with its washer (ISO 7089): t the washer, k and s the head; z0 the phase of its thread below the
+# washer's seat; turn: where each head stopped, which is also how far each insert's thread is turned
+TERMINAL_BOLT = dict(L=16.0, t=1.6, k=5.3, s=13.0, washer=(4.2, 8.0), lift=0.02, turn=(17.0, 41.0, 8.0))
+TERMINAL_BOLT["z0"] = TERMINAL_BOLT["lift"] * 2 + TERMINAL_BOLT["t"] - TERMINAL_BOLT["L"] - 3 * 1.25
+
+
 def terminal_nut():
-    p = Part("terminal_nut", tr="Terminal somunu", en="Terminal nut")
+    """The M8 bolt with its washer that clamps cable lug and bar on the insert's collar (the part's name is older than
+    the bolt: a stud and a nut stood here first)."""
+    p = Part("terminal_nut", tr="Klemens cıvatası ve pulu", en="Terminal bolt with washer")
     Z = Finish(ZINC_FLAKE, COATED, 0.05)
-    f, th = Z.on(p), p.face(ZINC_FLAKE, ROLLED_THREAD)
-    s, dc, h, cf = 13.0, 17.6, 8.0, 1.1
-    m = 96
-    r1 = 4.0 - 0.5413 * 1.25
-    slope = tan(radians(24))
-    top = cf + (dc / 2 - 5.5) * slope
-    fl = turn(p, outline([(5.5, top, None, Z), (dc / 2, cf, R(0.45), Z), (dc / 2, 0.2, R(0.2), Z), (dc / 2 - 1.2, 0.0, None, Z), (4.3, 0.0, None, Z), (r1, 0.45, None, Z), (r1, top, None, Z)]), m)
-    ang = np.radians(np.arange(6) * 60 + 30)
-    hr = s / 2 / cos(pi / 6)
-    hexa = sink(Shape.rounded(np.stack([hr * np.cos(ang), hr * np.sin(ang)], 1), 0.35), [(0.0, h, f), (0.0, 0.4, f)], f)
-    rc = s / 2 - 0.05
-    dome = turn(p, outline([(rc, h, R(0.2), Z), (rc + 3, h - 3 * tan(radians(28)), None, Z), (rc + 3, 0.4, None, Z), (r1 - 0.3, 0.4, None, Z), (r1 - 0.3, h, None, Z)]), m)
-    bore = turn(p, outline([(4.5, h + 0.2, None, f), (r1, h - (4.3 - r1), None, f), (r1, 4.3 - r1, None, f), (4.5, -0.2, None, f), (0.0, -0.2, None, None), (0.0, h + 0.2, None, f)]), m)
+    f, th = Z.on(p), p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
+    q, m, P = TERMINAL_BOLT, 96, 1.25
+    ri, ro = q["washer"]
+    w = turn(p, outline([(ro, q["t"], C(0.2), Z), (ro, 0.0, C(0.2), Z), (ri, 0.0, C(0.15), Z), (ri, q["t"], C(0.15), Z)]), 128).translate((0, 0, q["lift"]))
+    # the bolt with its seat at z = 0: hexagon with a turned chamfer, washer face, fillet, a thread that ends in a runout
+    k, hr, rs = q["k"], q["s"] / 2 / cos(pi / 6), 4.0 - 0.06
+    prism = sink(Shape.rounded([(hr * cos(a), hr * sin(a)) for a in np.radians(np.arange(6) * 60 + 30)], 0.3), [(0.0, k + 1, f), (0.0, 0.4, f)], f)
+    rc = q["s"] / 2 - 0.1
+    dome = turn(p, outline([(rc, k, R(0.2), Z), (rc + 3.0, k - 3.0 * tan(radians(30)), None, Z), (rc + 3.0, 0.2, None, Z), (0.0, 0.2, None, None), (0.0, k, None, Z)]), m)
+    face_ = turn(p, outline([(5.9, 0.6, None, Z), (5.9, 0.0, C(0.1), Z), (0.0, 0.0, None, None), (0.0, 0.6, None, Z)]), m)
+    shank = turn(p, outline([(rs, 0.3, None, Z), (rs, -q["L"], C(0.75 * P), Z), (0.0, -q["L"], None, None), (0.0, 0.3, None, Z)]), m)
+    neck = turn(p, outline([(rs + 0.40, 0.3, None, Z), (rs + 0.40, 0.0, None, Z), (rs, -0.40, None, Z), (rs - 1.0, -0.40, None, Z), (rs - 1.0, 0.3, None, Z)]), m)
+    body = (prism ^ dome) + face_ + shank + neck - runout_cutter(p, 8.0, P, -q["L"], -2.2, m, th)
+    g = letters("8.8", 2.0)
+    for poly in getattr(g, "geoms", [g]):
+        body = body + slab(p, poly, k - 0.3, k + 0.2, f, f, f)
+    body = body.translate((0, 0, q["t"] + 2 * q["lift"]))
+    emit(p, w), emit(p, body)
+    F, As = bolt_numbers(8, P, 20.0, 0.12, 13.0), pi / 4 * (8 - 0.9382 * P) ** 2
     seat = TB["seat"] + LINK["t"] + LUG_T
-    # the same helix as the stud's
-    ph = (TB["seat"] - 5) - seat - 1.25 / 4              # stand() turns the nut a quarter turn against the stud's frame
-    k = int(ceil((ph + 3) / 1.25))
-    body = (fl + (hexa ^ dome)) - bore - helicoid(8.08, 1.25, ph - k * 1.25, h + 2, m, th, crest_over=0.0)
-    emit(p, body)
-    p.save(instances=[stand((x, seat, D.TERMINAL_Z), (0, 1, 0), 0.0) for x in D.TERMINAL_X], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
-           material=dict(tr="Çelik sınıf 8, çinko lamel kaplama", en="Steel class 8, zinc flake"), process=dict(tr="Soğuk şekillendirilir, diş çekilir", en="Cold formed, tapped"),
-           fit=dict(tr="M8, 20 Nm (varsayım); kablo pabucunu ve barayı saplamanın yakasına sıkar", en="M8, 20 Nm (assumption); clamps the cable lug and the bar on the stud's collar"),
-           note=dict(tr="Üç faz bağlantısının sökülen ucu. Gevşek kalırsa birkaç yüz amper bu temasta ısı üretir; bu yüzden momenti tutanağa geçer.", en="The end of each phase that is undone. Left loose, a few hundred amperes would heat this contact, which is why its torque is put on record."),
-           data=[num("Somun", "Nut", "M8, 8", STD, "EN 1661, ISO 898-2"), num("Sıkma momenti", "Tightening torque", "20 Nm", OURS)])
-    return p, body
+    p.save(instances=[stand((x, seat, D.TERMINAL_Z), (0, 1, 0), a) for x, a in zip(D.TERMINAL_X, q["turn"])], group="terminals", density=RHO_STEEL, mass_g=round(p.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
+           fit=dict(tr="M8×16, 20 Nm (varsayım); kablo pabucunu ve barayı dişli burcun yakasına sıkar", en="M8×16, 20 Nm (assumption); clamps the cable lug and the bar on the insert's collar"),
+           note=dict(tr="Kabloyu motora bağlar; motor araçtan sökülürken açılan bağlantı budur. Akım cıvatadan değil, birbirine bastırdığı pabuç ile baradan geçer. Gevşek kalırsa yüzlerce amper temas yerini ısıtır; bu yüzden sıkma torku kayda geçirilir.",
+                     en="Joins the cable to the motor; this is the joint that is undone when the motor leaves the car. The current does not pass through the bolt but through the lug and the bar it presses together. Left loose, hundreds of amperes would heat the contact, which is why its torque is put on record."),
+           data=[num("Cıvata", "Bolt", "M8×16 – 8.8", STD, "ISO 4017, ISO 898-1"), num("Pul", "Washer", "8.4 × 16 × 1.6 mm", STD, "ISO 7089"), num("Sıkma torku", "Tightening torque", "20 Nm", OURS),
+                 num("Ön yükleme", "Preload", f"{F / 1000:.0f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)"),
+                 num("Cıvatada gerilme", "Stress in the bolt", f"{F / As:.0f} MPa", CALC, "ön yük / 36,6 mm² (ISO 898-1); 8.8 akma sınırı 640", "preload / 36.6 mm² (ISO 898-1); 8.8 yields at 640")])
+    return p, w + body
 
 
 FRAME = dict(bore=14.2, r_in=118.6, r_out=119.9, flange_x=37.3, flange_z=(-107.7, -84.4), top=129.6, play=0.15)
@@ -1506,7 +1573,7 @@ def window_frame():
     post = LINK["post_d"] / 2
     creep = (y_top - 119.0) + (q["bore"] / 2 - post) + 1.0
     p.save(group="terminals", density=1.65, mass_g=round(p.volume() * 1.65e-3, 1), material=dict(tr="PPS-GF40", en="PPS-GF40"), process=dict(tr="Enjeksiyonla kalıplanır", en="Injection moulded"),
-           fit=dict(tr="Gövdenin penceresine içeriden bastırılır; iki tırnağı dış kenara tutunur, üstünden terminal bloğu bastırır", en="Pushed into the housing's window from inside; two clips catch its outer rim and the terminal block holds it down"),
+           fit=dict(tr="Gövdenin penceresine içeriden bastırılır; iki tırnağı dış kenara tutunur, üstünden klemens bloğu bastırır", en="Pushed into the housing's window from inside; two clips catch its outer rim and the terminal block holds it down"),
            note=dict(tr="Sargının çıplak pabuçlarıyla gövdenin arasına plastik koyar. Stator çekilirken yerinde kalır, çünkü 118,6 mm yarıçapın altına hiç inmez.",
                      en="Puts plastic between the winding's bare lugs and the housing. It stays in place when the stator is drawn out, because nothing of it lies below a radius of 118.6 mm."),
            data=[num("Pabuçtan gövdeye havadan yol", "Clearance from lug to housing", f"{clear:.1f} mm", CALC, comma(f"pabucun köşesinden flanşın kenarına; çerçeve olmasa {before:.1f} mm"), f"from the lug's corner to the flange's edge; {before:.1f} mm without the frame"),
@@ -1531,13 +1598,13 @@ def link_cap():
     p.save(instances=[stand((x, TB["rim"] + 0.02, D.LEAD_Z), (0, 1, 0), 0.0) for x in D.LEAD_X], group="terminals", density=1.14, mass_g=round(body.volume() * 1.14e-3, 2),
            material=dict(tr="PA66, turuncu", en="PA66, orange"), process=dict(tr="Enjeksiyonla kalıplanır", en="Injection moulded"),
            fit=dict(tr="Kuyunun ağzına bastırılır, elle çıkar", en="Pressed into the well's mouth, comes off by hand"),
-           note=dict(tr="Cıvatanın başını kapatır: kutunun duvarı yakın olduğu için havadan atlamayı yol değil bu kapak önler.", en="Covers the bolt's head: the box's wall is near, so it is this cap and not distance that stops a flashover through the air."),
+           note=dict(tr="Cıvatanın başını örter. Kutunun duvarı yakındır; gerilimin havadan duvara atlamasını uzaklık değil, bu kapak önler.", en="Covers the bolt's head. The box's wall is near: it is this cap and not distance that stops a flashover through the air."),
            data=[num("Renk", "Colour", "orange", STD, "ISO 6469-3")])
     return p, body
 
 
 def terminal_screw():
-    p = Part("terminal_screw", tr="Terminal bloğunun vidası", en="Screw of the terminal block")
+    p = Part("terminal_screw", tr="Klemens bloğunun vidası", en="Screw of the terminal block")
     Z = Finish(ZINC_FLAKE, COATED, 0.05)
     th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
     body = cap_screw(p, 5, 0.8, 12.0, 8.5, 5.0, 4.0, 2.5, Z, th, thread_from=1.0)
@@ -1546,8 +1613,8 @@ def terminal_screw():
     pts = I.get("screws", {}).get("points", [[-18, 134, -72], [18, 134, -72]])
     p.save(instances=[stand((c[0], c[1] + 5.0, c[2]), (0, 1, 0), a) for c, a in zip(pts, (14, 40))], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
-           fit=dict(tr="M5×12, 3 Nm (varsayım)", en="M5×12, 3 Nm (assumption)"), note=dict(tr="Başı bölme duvarının kulesinin dibindedir; faz uçlarına yüzey boyunca uzak kalır.", en="Its head lies at the bottom of the barrier's tower, far from the phases along the surface."),
-           data=[num("Vida", "Screw", "M5×12 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "3 Nm", OURS)])
+           fit=dict(tr="M5×12, 3 Nm (varsayım)", en="M5×12, 3 Nm (assumption)"), note=dict(tr="Klemens bloğunu gövdeye bağlar. Başı, bölme duvarındaki kulenin dibinde durur; böylece faz uçlarıyla arasındaki yüzey yolu uzun kalır.", en="Holds the terminal block to the housing. Its head lies at the bottom of the tower in the barrier, which keeps the way over the surface to the phases long."),
+           data=[num("Vida", "Screw", "M5×12 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma torku", "Tightening torque", "3 Nm", OURS)])
     return p, body
 
 
@@ -1684,8 +1751,8 @@ def hv_cable():
            mass_g=round((q["area"] * (q["wire"][1] - q["wire"][0]) * 8.96 + pi * (q["ri"] ** 2 - q["rc"] ** 2) * 98 * 1.3 + pi * (q["rj"] ** 2 - q["rb"] ** 2) * 83 * 1.3 + v_lug * 8.96 + 6.0 * 86 * 8.9) / 1000, 1),
            material=dict(tr="50 mm² ince telli bakır, silikon yalıtım, kalaylı bakır örgü, turuncu silikon kılıf", en="50 mm² fine-strand copper, silicone insulation, tinned copper braid, orange silicone jacket"),
            process=dict(tr="Kablo pabucu iki yerinden altıgen kalıpla sıkılır; burada kısa kesildi, katmanları görünsün diye kademeli soyuldu", en="The lug is crimped in two places with a hexagon die; cut short here and stripped in steps so that its layers show"),
-           fit=dict(tr="Pabucu M8 saplamada, barayla somunun arasında; örgüsü rakorda çepeçevre gövdeye basar", en="Its lug on the M8 stud between bar and nut; its braid is pressed to the housing all round in the gland"),
-           note=dict(tr="Bir fazın akımını taşır. Turuncu renk yüksek gerilim demektir; örgü, invertörün hızlı anahtarlamasının dışarı yaydığı paraziti içeride tutar.", en="Carries one phase. Orange means high voltage; the braid keeps in the interference that the inverter's fast switching would radiate."),
+           fit=dict(tr="Pabucunu bir M8 cıvata baraya sıkar; örgüsü rakorda çepeçevre gövdeye basar", en="An M8 bolt clamps its lug to the bar; its braid is pressed to the housing all round in the gland"),
+           note=dict(tr="Bir fazın akımını taşır. Turuncu renk yüksek gerilim demektir; örgü, eviricinin hızlı anahtarlamasının yaydığı elektromanyetik paraziti içeride tutar.", en="Carries one phase. Orange means high voltage; the braid keeps in the interference that the inverter's fast switching would radiate."),
            data=[num("İletken kesiti", "Conductor", "50 mm²", OURS), num("Renk", "Colour", "orange", STD, "ISO 6469-3"), num("Akım yoğunluğu, 500 A tepe", "Current density at the 500 A peak", f"{J_:.0f} A/mm²", CALC, "500 A / 50 mm²; birkaç saniye için", "500 A / 50 mm²; for seconds"),
                  num("Tel sayısı ve çapı", "Strands", f"{len(pts)} × {q['strand']:g} mm", OURS), num("Dış çap", "Outside diameter", f"{2 * q['rj']:.1f} mm", OURS)])
     return p
@@ -1807,7 +1874,7 @@ def gland_screw():
     p.save(instances=[stand((c[0], c[1], zf - PLATE["t"]), (0, 0, -1), a) for c, a in zip(scr, (9, 33))], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
            fit=dict(tr="M6×14, 8 Nm (varsayım)", en="M6×14, 8 Nm (assumption)"), note=dict(tr="Üç kabloyu birlikte tutan plakayı gövdeye bağlar.", en="Hold the plate that keeps all three cables."),
-           data=[num("Vida", "Screw", "M6×14 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "8 Nm", OURS)])
+           data=[num("Vida", "Screw", "M6×14 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma torku", "Tightening torque", "8 Nm", OURS)])
     return p, body
 
 
@@ -1819,7 +1886,7 @@ def lv_connector():
     c = I.get("centre", [0.0, -27.0, -140.0])
     w, h = I.get("width_x", 26.0), I.get("height_y", 14.0)
     scr = I.get("screws", {}).get("points", [[-19, -27, -140], [19, -27, -140]])
-    p = Part("lv_connector", tr="Rezolver konnektörü", en="Resolver connector")
+    p = Part("lv_connector", tr="Resolver konnektörü", en="Resolver connector")
     M = Finish(PA66_GF, MOULDED, 0.2, 2.5)
     f = M.on(p)
     zf = c[2]
@@ -1870,20 +1937,20 @@ def lv_connector():
     p.save(group="sensor", density=1.4, mass_g=round(v * 1.36e-3 + 12 * 0.41 * 9.5 * 8.5e-3 + 2 * 1.2, 1), material=dict(tr="PA66-GF30, kalaylı pimler, HNBR conta", en="PA66-GF30, tinned pins, HNBR seal"),
            process=dict(tr="Pimlerin üstüne enjeksiyonla kalıplanır", en="Injection moulded over the pins"),
            fit=dict(tr="Kapağın ağzına oturur, iki M4×8 vidayla (1,5 Nm, varsayım); kapak kapanırken soketi statorun altı pimine geçer", en="Sits in the cover's opening, two M4×8 screws (1.5 Nm, assumption); as the cover goes on, its socket slips over the stator's six pins"),
-           note=dict(tr="Rezolverin altı ucunu sürücüye taşır. Arada kablo yoktur: kapakla birlikte takılır, birlikte çıkar.",
-                     en="Takes the resolver's six ends to the inverter. There is no cable in between: it plugs in and comes off with the cover."),
+           note=dict(tr="Resolverin altı ucunu eviriciye giden fişe bağlar. Arada kablo yoktur: kapakla birlikte takılır, birlikte çıkar.",
+                     en="Joins the resolver's six ends to the plug that goes to the inverter. There is no cable in between: it plugs in and comes off with the cover."),
            data=[num("Pim sayısı", "Pins", "12", OURS), num("Kullanılan uçlar", "Ends in use", "6", OURS, "uyarma, sinüs, kosinüs", "excitation, sine, cosine"), num("Pim aralığı", "Pin pitch", "2.54 mm", OURS)])
     return p
 
 
 def sensor_connector():
-    """The winding's temperature sensors leave the housing here: a round plug with an o-ring in the port's bore, a flange
+    """The winding's temperature sensor leaves the housing here: a round plug with an o-ring in the port's bore, a flange
     with two M5 screws, a four-pin shroud. Built with z up = outwards."""
     I = interfaces().get("housing", {}).get("lv_port")
     if not I:
         return None
     c, scr, rb = I["point"], I["screws"]["points"], I["bore"] / 2
-    p = Part("sensor_connector", tr="Sıcaklık algılayıcı konnektörü", en="Temperature sensor connector")
+    p = Part("sensor_connector", tr="Sıcaklık sensörü konnektörü", en="Temperature sensor connector")
     M = Finish(PA66_GF, MOULDED, 0.2, 2.5)
     f = M.on(p)
     from shapely.geometry import Point, box
@@ -1920,8 +1987,9 @@ def sensor_connector():
     p.add(V.astype(float) @ M4[:, :3].T + M4[:, 3], N.astype(float) @ M4[:, :3].T, T, fo)
     p.save(group="sensor", density=1.4, mass_g=round(v * 1.36e-3 + 2 * 3.0 + 0.6, 1), material=dict(tr="PA66-GF30, kalaylı pimler, HNBR o-ring", en="PA66-GF30, tinned pins, HNBR o-ring"), process=dict(tr="Pimlerin üstüne enjeksiyonla kalıplanır", en="Injection moulded over the pins"),
            fit=dict(tr="Gövdenin Ø14 deliğine girer, iki M5×10 vidayla (3 Nm, varsayım)", en="Enters the housing's 14 mm bore, two M5×10 screws (3 Nm, assumption)"),
-           note=dict(tr="Sargının içindeki iki sıcaklık algılayıcısının uçları buradan çıkar. Sürücü bakır 180 °C'ye yaklaşınca akımı kısar.", en="The two temperature sensors in the winding come out here. When the copper nears 180 °C the inverter cuts the current back."),
-           data=[num("Pim sayısı", "Pins", "4", OURS), num("Yalıtım sınıfı", "Insulation class", "180 (H)", STD, "IEC 60085")])
+           note=dict(tr="Sargıdaki sıcaklık sensörünün iki ucu buradan eviriciye çıkar. Bakır 180 °C'ye yaklaşınca evirici akımı kısar.", en="The two ends of the temperature sensor in the winding leave for the inverter here. When the copper nears 180 °C the inverter cuts the current back."),
+           data=[num("Pim sayısı", "Pins", "4", OURS, "motorda tek sensör var: ikisi kullanılır, ikisi boştur", "the motor has one sensor: two are used, two are spare"),
+                 num("Sargının ısıl sınıfı", "Thermal class of the winding", "180 (H)", OURS, "IEC 60085'e göre; seçim bizim", "after IEC 60085; our choice")])
     return p
 
 
@@ -1944,7 +2012,7 @@ def plugs():
         fr = p.face(RUBBER_BLACK, MOULDED, params=(0.08, 1.5))
         oring_mesh(p, fr, 6.55, 0.62, 1.5, 1.28, False, 96)
         p.save(instances=[stand(v["point"], v["outward"], 12)], group="housing", density=1.36, mass_g=round(p.volume() * 1.36e-3, 2), material=dict(tr="PA66-GF30, ePTFE zar", en="PA66-GF30, ePTFE membrane"), process=dict(tr="Enjeksiyonla kalıplanır", en="Injection moulded"),
-               fit=dict(tr="M12×1,5, 1,5 Nm (varsayım)", en="M12×1.5, 1.5 Nm (assumption)"), note=dict(tr="İçindeki zar havayı geçirir, suyu geçirmez. Olmasaydı ısınan motor havayı keçenin dudağından dışarı iter, soğurken de içeri su emerdi.", en="Its membrane lets air through but no water. Without it the warm motor would push air out past the shaft seal and draw water in as it cooled."),
+               fit=dict(tr="M12×1,5, 1,5 Nm (varsayım)", en="M12×1.5, 1.5 Nm (assumption)"), note=dict(tr="Motorun iç basıncını dışarıyla eşitler: zarı havayı geçirir, suyu geçirmez. Olmasaydı ısınan motor havayı keçenin dudağından dışarı iter, soğurken içeri su emerdi.", en="Evens out the pressure inside with that outside: its membrane lets air through but no water. Without it the warm motor would push air out past the shaft seal and draw water in as it cooled."),
                data=[num("Diş", "Thread", "M12×1.5", STD, "ISO 68-1")])
         out.append(p)
     v = I.get("drain")

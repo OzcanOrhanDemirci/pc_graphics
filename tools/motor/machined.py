@@ -20,7 +20,7 @@ import numpy as np
 
 import dims as D
 import lamination as LAM
-from cores import comma, coolant_path, core_in_sleeve, num, packs_on_shaft
+from cores import A_ALU, A_STEEL, E_ALU, PACK_FIT, comma, coolant_path, core_in_sleeve, num, peak_torque, thousands
 from pmesh import (AL_WROUGHT, BLACK_OXIDE, BORED, COATED, CUT_EDGE, DRILLED, FACE_MILLED, GROUND, PLAIN, ROLLED_THREAD,
                    STEEL, TURNED, Part, load, rot_z)
 
@@ -722,11 +722,11 @@ def shaft():
 
 def shaft_checks():
     q = spline_numbers()
-    T = 330.0
+    T = peak_torque()["T"]
     f = 2 * T * 1000 / (q["d"] * q["z"] * (q["da"] - 27.5) / 2 * 26.0 * 0.75)
     d, b = 26.6, D.SHAFT_BORE
     tau = T * 1000 / (pi / 16 * (d ** 4 - b ** 4) / d)
-    return dict(flank_MPa=f, neck_MPa=tau)
+    return dict(flank_MPa=f, neck_MPa=tau, T=T)
 
 
 # ================================================================================================ the cooling sleeve
@@ -856,7 +856,7 @@ def coolant(flow=8.0):
 
 
 def sleeve():
-    p = Part("sleeve", tr="Soğutma kılıfı", en="Cooling sleeve")
+    p = Part("sleeve", tr="Soğutma gömleği", en="Cooling sleeve")
     T = Finish(AL_WROUGHT, TURNED, 0.16, 0.8, 1.6)
     Tf = Finish(AL_WROUGHT, TURNED, 0.12, 0.4, 1.6)
     Tg = Finish(AL_WROUGHT, TURNED, 0.06, 0.4, 0.8)               # o-ring grooves
@@ -916,8 +916,8 @@ PLATE = dict(hub_r=31.0, rim_r=57.0, web=7.0, corner=5.0, pocket=4.5, foot=1.5, 
 def end_plate(side):
     """Modelled with its outer face up (+z) and turned over for the non-drive end."""
     de = side == "de"
-    p = Part(f"end_plate_{side}", tr="Balans diski, " + ("DE (tahrik tarafı)" if de else "NDE (karşı taraf)"),
-             en="Balancing disc, " + ("DE" if de else "NDE"))
+    p = Part(f"end_plate_{side}", tr="Balans diski (" + ("tahrik tarafı)" if de else "tahrik karşısı)"),
+             en="Balancing disc (" + ("drive end)" if de else "non-drive end)"))
     t = D.END_PLATE_T
     zi = D.STACK_L / 2                                          # its inner face, on the stack
     T = Finish(AL_WROUGHT, TURNED, 0.12, 0.8, 1.6)
@@ -987,7 +987,7 @@ NUTS = dict(
 
 def slotted_nut(which):
     n = NUTS[which]
-    names = dict(stack=("stack_nut", "Mil somunu, M45×1,5", "Shaft nut, M45×1.5"), resolver=("resolver_nut", "Rezolver somunu, M24×1,5", "Resolver nut, M24×1.5"))[which]
+    names = dict(stack=("stack_nut", "Mil somunu, M45×1,5", "Shaft nut, M45×1.5"), resolver=("resolver_nut", "Resolver somunu, M24×1,5", "Resolver nut, M24×1.5"))[which]
     p = Part(names[0], tr=names[1], en=names[2])
     T = Finish(BLACK_OXIDE, TURNED, 0.12, 0.4, 1.6)
     ro, rf, rb = n["od"] / 2, n["face"] / 2, n["d"] / 2 - 0.5413 * n["P"]
@@ -1058,7 +1058,7 @@ def bent_strip(path, t, w0, w1, f_flat, f_cut):
 
 def tab_washer(which):
     n = NUTS[which]
-    names = dict(stack=("stack_washer", "Somunun emniyet sacı", "Tab washer of the shaft nut"), resolver=("resolver_washer", "Rezolver somununun emniyet sacı", "Tab washer of the resolver nut"))[which]
+    names = dict(stack=("stack_washer", "Somunun emniyet sacı", "Tab washer of the shaft nut"), resolver=("resolver_washer", "Resolver somununun emniyet sacı", "Tab washer of the resolver nut"))[which]
     p = Part(names[0], tr=names[1], en=names[2])
     t, z1 = n["t"], n["z"]
     flat = p.face(BLACK_OXIDE, COATED, params=(0.05,))
@@ -1101,7 +1101,7 @@ def tab_washer(which):
 
 # ================================================================================================ what is said of them
 STD, CALC, OURS = "standard", "computed", "assumption"
-M_SHAFT = dict(tr="42CrMo4 +QT, ıslah çeliği", en="42CrMo4 +QT, quenched and tempered")
+M_SHAFT = dict(tr="42CrMo4 +QT, ıslah çeliği; keçe yüzeyi indüksiyonla yaklaşık 55 HRC'ye sertleştirilmiş (varsayım)", en="42CrMo4 +QT, quenched and tempered; seal track induction hardened to about 55 HRC (assumption)")
 M_ALU = dict(tr="EN AW-6082 T6", en="EN AW-6082 T6")
 PACKS_KG = LAM.rotor_sheet().area * D.STACK_L * D.STACK_FACTOR * 7.60e-6
 MAGNETS_KG = sum(m["polygon"].area for m in LAM.magnets()) * D.STACK_L * 7.55e-6
@@ -1134,10 +1134,19 @@ def critical_speed(k_bearing=1.0e8):
     return w * 60 / (2 * pi)
 
 
-def nut_load(T, d=45.0, P=1.5, mu=0.12, dk=50.3):
+def nut_load(T, d, P, dk, mu=0.12):
     """Axial load in N of a nut tightened to T Nm (thread and washer at the same friction)."""
     d2 = d - 0.6495 * P
     return 2000 * T / (d2 * tan(atan(P / (pi * d2)) + atan(mu / cos(radians(30)))) + mu * dk)
+
+
+STACK_NM = 180.0                                       # Nm on the shaft nut (ours)
+
+
+def stack_load():
+    """What the shaft nut clamps packs and discs with, N: one number for every card that names it."""
+    n = NUTS["stack"]
+    return nut_load(STACK_NM, n["d"], n["P"], dk=(n["d"] + n["face"]) / 2)
 
 
 def save_shaft(p):
@@ -1145,21 +1154,23 @@ def save_shaft(p):
     q, ch, cs = spline_numbers(), shaft_checks(), critical_speed()
     return p.save(
         group="rotor", density=RHO_STEEL, mass_g=round(i["volume_mm3"] * RHO_STEEL / 1000, 1), material=M_SHAFT,
-        process=dict(tr="Merkezler arasında tornalanır; kama dişleri soğuk haddelenir; rulman yerleri, sac paketi yeri ve keçe yüzeyi taşlanır; emniyet sacı kanalları frezelenir",
-                     en="Turned between centres; the spline is cold rolled; bearing seats, lamination seat and seal surface are ground; the slots for the tab washers are milled"),
-        fit=dict(tr="Rulman yerleri 35 k5 ve 30 k5, sac paketi yeri 48 u6 (ISO 286-2); kama dişi DIN 5480 W30×1,25×30×22×8f",
-                 en="Bearing seats 35 k5 and 30 k5, lamination seat 48 u6 (ISO 286-2); spline DIN 5480 W30×1.25×30×22×8f"),
-        note=dict(tr="Rotorun momentini kama dişleriyle dişli kutusuna verir. Taşlanan her yerin dibinde küçük bir oyuk (DIN 509) vardır: taş omza kadar gider ve rulmanın yuvarlak köşesi omza tam oturur.",
+        process=dict(tr="Merkezler arasında tornalanır; kama dişleri soğuk haddelenir; keçe yüzeyi indüksiyonla sertleştirilir; rulman yerleri, sac paketi yeri ve keçe yüzeyi taşlanır; emniyet sacı kanalları frezelenir",
+                     en="Turned between centres; the spline is cold rolled; the seal track is induction hardened; bearing seats, lamination seat and seal track are ground; the slots for the tab washers are milled"),
+        fit=dict(tr=f"Rulman yerleri 35 k5 ve 30 k5, sac paketi yeri 48 {PACK_FIT['shaft']} (ISO 286-2); kama dişi DIN 5480 W30×1,25×30×22×8f",
+                 en=f"Bearing seats 35 k5 and 30 k5, lamination seat 48 {PACK_FIT['shaft']} (ISO 286-2); spline DIN 5480 W30×1.25×30×22×8f"),
+        note=dict(tr="Rotorun torkunu kama dişleriyle dişli kutusuna verir. Taşlanan her yerin dibinde küçük bir oyuk (DIN 509) vardır: taş omza kadar gider ve rulmanın yuvarlak köşesi omza tam oturur.",
                   en="Takes the rotor's torque to the gearbox through its spline. At the foot of every ground seat there is a small undercut (DIN 509): the wheel can run up to the shoulder, and the bearing's rounded corner sits flat against it."),
-        data=[num("İlk eğilme kritik hızı", "First bending critical speed", f"{round(cs[0], -3):.0f} rpm", CALC, "kiriş modeli, yatak rijitliği 100 N/µm (varsayım)", "beam model, bearing stiffness 100 N/µm (assumed)"),
-              num("En ince kesitte kayma gerilmesi, 330 Nm", "Shear stress in the thinnest section, 330 Nm", f"{ch['neck_MPa']:.0f} MPa", CALC, "Ø26,6 dış, Ø14 delik", "26.6 outside, 14 bore"),
-              num("Kama dişinde yüzey basıncı, 330 Nm", "Pressure on the spline's flanks, 330 Nm", f"{ch['flank_MPa']:.0f} MPa", CALC, "26 mm boy, dişlerin %75'i taşıyor", "26 mm long, 75 % of the teeth carrying"),
+        data=[num("İlk eğilme kritik hızı", "First bending critical speed", f"{thousands(cs[0], -3)} rpm", CALC, "kiriş modeli, rulman rijitliği 100 N/µm (varsayım)", "beam model, bearing stiffness 100 N/µm (assumed)"),
+              num("Motorun en büyük torku", "The motor's peak torque", f"{ch['T']:.0f} Nm", CALC, "500 A'de, dönük dört paketle; iki boyutlu alan çözümü", "at 500 A, with the four skewed packs; two-dimensional field solution"),
+              num(f"En ince kesitte kayma gerilmesi, {ch['T']:.0f} Nm", f"Shear stress in the thinnest section, {ch['T']:.0f} Nm", f"{ch['neck_MPa']:.0f} MPa", CALC, "Ø26,6 dış, Ø14 delik; çentik etkisi hariç", "26.6 outside, 14 bore; without the notch effect"),
+              num(f"Kama dişinde yüzey basıncı, {ch['T']:.0f} Nm", f"Pressure on the spline's flanks, {ch['T']:.0f} Nm", f"{ch['flank_MPa']:.0f} MPa", CALC, "26 mm boy, dişlerin %75'i taşıyor", "26 mm long, 75 % of the teeth carrying"),
               num("Rulman yerleri", "Bearing seats", "35 k5 (+0.002/+0.013), 30 k5 (+0.002/+0.011 mm)", STD, "ISO 286-2"),
-              num("Sac paketi yeri", "Lamination seat", "48 u6 (+0.070/+0.086 mm)", STD, "ISO 286-2"),
+              num("Sac paketi yeri", "Lamination seat", f"48 {PACK_FIT['shaft']} (+{PACK_FIT['ei']:.3f}/+{PACK_FIT['es']:.3f} mm)", STD, "ISO 286-2"),
               num("Kama dişi baş çapı", "Spline tip diameter", f"{q['da']:.2f} mm", STD, "DIN 5480-1 (30 mm anma çapıdır)", "DIN 5480-1 (30 is the reference diameter)"),
               num("Taşlama oyukları", "Undercuts", "F0.8×0.3, F0.6×0.3", STD, "DIN 509"),
               num("Diş altı oyukları", "Thread undercuts", "Ø21.7, Ø42.7", STD, "DIN 76-1, adım 1,5", "DIN 76-1, pitch 1.5"),
-              num("Keçe altındaki yüzey hızı, 18 000 dev/dk", "Surface speed under the seal at 18 000 rpm", f"{pi * station('seal')[2] / 1000 * 300:.0f} m/s", CALC, comma(f"π × {station('seal')[2]:g} mm × 300 dev/s"), f"π × {station('seal')[2]:g} mm × 300 rev/s")])
+              num("Keçe yüzeyinin sertliği", "Hardness of the seal track", ("yaklaşık 55 HRC", "about 55 HRC"), OURS, "indüksiyonla; dudak ıslah edilmiş çeliği bu hızda oyar, keçe üreticileri en az 45 HRC ister", "by induction; at this speed the lip would wear a groove into quenched and tempered steel, and seal makers ask for 45 HRC or more"),
+              num("Keçe altındaki yüzey hızı, 18 000 d/dk", "Surface speed under the seal at 18 000 rpm", f"{pi * station('seal')[2] / 1000 * 300:.0f} m/s", CALC, comma(f"π × {station('seal')[2]:g} mm × 300 d/s"), f"π × {station('seal')[2]:g} mm × 300 rev/s")])
 
 
 def save_sleeve(p, info):
@@ -1168,19 +1179,19 @@ def save_sleeve(p, info):
         group="stator", density=RHO_ALU, mass_g=round(i["volume_mm3"] * RHO_ALU / 1000, 1), material=dict(tr="EN AW-6082 T6 boru", en="EN AW-6082 T6 tube"),
         process=dict(tr="Borudan tornalanır, soğutma kanalı dört eksenli tezgâhta Ø13 parmak frezeyle (R1,5 köşeli) açılır",
                      en="Turned from tube; the channel is milled on a four-axis machine with a 13 mm end mill (1.5 corner radius)"),
-        fit=dict(tr=comma(f"İçine stator paketi sıkı geçer (Ø220 H7/u6, girişim {f['lo']:.3f}–{f['hi']:.3f} mm); kendisi gövdeye boşlukla girer (Ø240 H8/f7) ve iki o-ringle sızdırmaz"),
+        fit=dict(tr=comma(f"İçine stator paketi sıkı geçer (Ø220 H7/u6, girişim {f['lo']:.3f}–{f['hi']:.3f} mm); kendisi gövdeye boşlukla girer (Ø240 H8/f7), sızdırmazlığı iki o-ring sağlar"),
                  en=f"The stator core is shrunk into it (220 H7/u6, {f['lo']:.3f}–{f['hi']:.3f} mm); the sleeve itself slides into the housing (240 H8/f7) and seals on two o-rings"),
-        note=dict(tr="Su, gövdenin alt solundan girer, statorun çevresinde altı turdan fazla dolanır ve sağ alttan çıkar. Tek bir yol olduğu için suyun atlayabileceği durgun bir köşe yoktur.",
-                  en="The coolant enters at the lower left, goes round the stator more than six times and leaves at the lower right. There is only one path, so it cannot leave a corner standing still."),
+        note=dict(tr="Statorun ısısını soğutma suyuna verir. Su gövdenin sol altından girer, statorun çevresinde altı turdan fazla dolanır ve sağ alttan çıkar; tek bir yolu olduğu için hiçbir bölgeyi atlayamaz.",
+                  en="Hands the stator's heat to the coolant, which enters at the lower left, goes round the stator more than six times and leaves at the lower right; there is only one path, so it cannot bypass any region."),
         data=[num("Basınç kaybı", "Pressure loss", f"{w['dp_bar']:.2f} bar", CALC, "Haaland sürtünmesi, bobin eki ve iki dönüş", "Haaland friction, coil surcharge and two turns"),
-              num("Isı geçiş katsayısı", "Heat transfer coefficient", f"{round(w['alpha'], -2):.0f} W/m²K", CALC, "Dittus-Boelter, helis ekiyle", "Dittus-Boelter with the coil's factor"),
-              num("Debi", "Flow", f"{w['flow']:.0f} l/min", OURS),
+              num("Isı geçiş katsayısı", "Heat transfer coefficient", f"{thousands(w['alpha'], -2)} W/m²K", CALC, "Dittus-Boelter, helis ekiyle", "Dittus-Boelter with the coil's factor"),
+              num("Debi", "Flow", f"{w['flow']:.0f} l/min", OURS, "50/50 su-glikol", "50/50 water-glycol"),
               num("Suyun hızı", "Speed of the coolant", f"{w['v']:.1f} m/s", CALC, "debi / kesit", "flow / section"),
               num("O-ringlerin ezilmesi", "Squeeze of the o-rings", "14–22 %", CALC, "3,0 ± 0,09 mm kordon, Ø235,1 kanal, Ø240 H8", "3.0 ± 0.09 mm cord, 235.1 groove, 240 H8"),
               num("Kanal kesiti", "Channel section", f"{D.CHANNEL_W:g} × {D.CHANNEL_DEPTH:g} mm", OURS),
               num("Kanalın boyu", "Length of the channel", f"{w['L']:.2f} m", CALC, f"{info['turn'] / 360:.2f} tur".replace(".", ","), f"{info['turn'] / 360:.2f} turns"),
               num("Helis adımı", "Pitch of the helix", f"{info['pitch']:.2f} mm", CALC, "iki bağlantının yerinden", "from where the two ports are"),
-              num("Reynolds sayısı", "Reynolds number", f"{round(w['Re'], -2):.0f}", CALC, "50/50 su-glikol, 65 °C", "50/50 water-glycol, 65 °C"),
+              num("Reynolds sayısı", "Reynolds number", thousands(w["Re"], -2), CALC, "50/50 su-glikol, 65 °C", "50/50 water-glycol, 65 °C"),
               num("Çektirme dişleri", "Pulling threads", "3 × M6", OURS)],
         channel=dict(angle0=info["angle0"], z0=info["z0"], turn=info["turn"], dz=info["dz"], pitch=info["pitch"], rib=info["rib"], width=D.CHANNEL_W, depth=D.CHANNEL_DEPTH))
 
@@ -1189,32 +1200,41 @@ def save_plate(p, info, side):
     i = p.check()
     per = 9549 * 2.5 * ROTOR_KG / D.MAX_RPM / 2
     s1 = 2700 * (D.MAX_RPM * 2 * pi / 60) ** 2 / 4 * (3.33 * (D.END_PLATE_OD / 2000) ** 2 + 0.67 * (D.ROTOR_ID / 2000) ** 2) / 1e6
-    F = nut_load(180)
+    F = stack_load()
     de = side == "de"
+    # the aluminium disc on the steel shaft: joined warm, and what speed and warmth take from its fit
+    T_join, T_run = 150.0, 100.0
+    room = A_ALU * (T_join - 20) * D.ROTOR_ID - PACK_FIT["es"]
+    spin, warm = s1 / E_ALU * D.ROTOR_ID, (A_ALU - A_STEEL) * (T_run - 20) * D.ROTOR_ID
+    fit = f"{PACK_FIT['hole']}/{PACK_FIT['shaft']}"
     return p.save(
         group="rotor", density=RHO_ALU, mass_g=round(i["volume_mm3"] * RHO_ALU / 1000, 1), material=M_ALU,
         process=dict(tr="Tornalanır, sekiz cebi frezelenir; rotor tamamlandıktan sonra balans makinesinde kenarından delinir", en="Turned, its eight pockets milled; drilled at the rim on the balancing machine once the rotor is complete"),
-        fit=dict(tr=("Somunun altında sac paketini milin omzuna karşı sıkar" if not de else "Milin Ø56 omzuna dayanır, sac paketini somuna karşı sıkar") + "; mile 200 °C'ye ısıtılıp geçirilir, Ø48 H7/u6 (varsayım)",
-                 en=("Under the nut, clamps the packs against the shaft's shoulder" if not de else "Bears on the shaft's 56 mm shoulder and clamps the packs against the nut") + "; shrunk on at 200 °C, 48 H7/u6 (assumption)"),
-        note=dict(tr="Mıknatısları yuvalarında eksenel tutar ve balans için malzeme verir. Alüminyumdur, çünkü çelik olsaydı mıknatısların akısı uçlardan kısa devre olurdu.",
-                  en="Keeps the magnets in their pockets along the axis and gives the balancing machine metal to take. It is aluminium because steel would short the magnets' flux at the ends."),
+        fit=dict(tr=("Somunun altında sac paketini milin omzuna karşı sıkar" if not de else "Milin Ø56 omzuna dayanır, sac paketini somuna karşı sıkar") + f"; mile {T_join:.0f} °C'ye ısıtılıp geçirilir, Ø48 {fit} (varsayım)",
+                 en=("Under the nut, clamps the packs against the shaft's shoulder" if not de else "Bears on the shaft's 56 mm shoulder and clamps the packs against the nut") + f"; shrunk on at {T_join:.0f} °C, 48 {fit} (assumption)"),
+        note=dict(tr="Mıknatısları yuvalarında eksenel tutar ve balans için malzeme verir. Alüminyumdur, çünkü çelik olsaydı mıknatısların akısı uçlardan kısa devre olurdu. Yüksek hızda ve sıcakta mildeki geçmesi gevşer; onu yerinde somunun sıkma kuvveti tutar.",
+                  en="Keeps the magnets in their pockets along the axis and gives the balancing machine metal to take. It is aluminium because steel would short the magnets' flux at the ends. At high speed and warm its fit on the shaft goes slack; the nut's clamping force holds it in place."),
         data=[num("Alınan balanssızlık", "Unbalance taken out", f"{info['unbalance']:.0f} g·mm", CALC, f"{len(PLATE[side])} deliğin hacmi × yarıçap", f"volume of the {len(PLATE[side])} drillings × radius"),
-              num("Bu düzlemde kalabilecek balanssızlık", "Unbalance allowed to remain in this plane", f"{per:.0f} g·mm", CALC, f"ISO 21940-11, G2,5; {ROTOR_KG:.0f} kg rotor, 18 000 dev/dk", f"ISO 21940-11, G2.5; {ROTOR_KG:.0f} kg rotor, 18 000 rpm"),
-              num("Merkezkaç gerilmesi, 18 000 dev/dk", "Centrifugal stress at 18 000 rpm", f"{s1:.0f} MPa", CALC, "delikli disk formülü, cepler hariç; 6082-T6 akma sınırı 250 MPa (EN 755-2)", "disc with a bore, pockets left out; 6082-T6 yields at 250 MPa (EN 755-2)"),
-              num("Sıkma kuvveti", "Clamping force", f"{F / 1000:.0f} kN", CALC, "180 Nm somun momenti, sürtünme 0,12 (varsayım)", "180 Nm on the nut, friction 0.12 (assumed)")])
+              num("Bu düzlemde kalabilecek balanssızlık", "Unbalance allowed to remain in this plane", f"{per:.0f} g·mm", CALC, f"ISO 21940-11, G2,5; {ROTOR_KG:.0f} kg rotor, 18 000 d/dk", f"ISO 21940-11, G2.5; {ROTOR_KG:.0f} kg rotor, 18 000 rpm"),
+              num("Merkezkaç gerilmesi, 18 000 d/dk", "Centrifugal stress at 18 000 rpm", f"{s1:.0f} MPa", CALC, "delikli disk formülü, cepler hariç; 6082-T6 akma sınırı 250 MPa (EN 755-2)", "disc with a bore, pockets left out; 6082-T6 yields at 250 MPa (EN 755-2)"),
+              num("Geçirirken en az boşluk", "Least clearance while joining", f"{room:.2f} mm", CALC, comma(f"çapta: 23.4·10⁻⁶/K × 130 K × 48 mm − {PACK_FIT['es']:.3f} mm"), f"on diameter: 23.4e-6/K × 130 K × 48 mm − {PACK_FIT['es']:.3f} mm"),
+              num("Geçmenin gevşemesi, 18 000 d/dk ve 100 °C", "What the fit loses at 18 000 rpm and 100 °C", f"{spin + warm:.3f} mm", CALC,
+                  comma(f"çapta: merkezkaç {spin:.3f} + çelikten fazla genleşme {warm:.3f} mm; soğukta ve dururken girişim {PACK_FIT['ei'] - PACK_FIT['ES']:.3f}–{PACK_FIT['es']:.3f} mm"),
+                  f"on diameter: rotation {spin:.3f} + more expansion than steel {warm:.3f} mm; the interference is {PACK_FIT['ei'] - PACK_FIT['ES']:.3f}–{PACK_FIT['es']:.3f} mm cold and at rest"),
+              num("Sıkma kuvveti", "Clamping force", f"{F / 1000:.0f} kN", CALC, f"somunda {STACK_NM:.0f} Nm, sürtünme 0,12 (varsayım)", f"{STACK_NM:.0f} Nm on the nut, friction 0.12 (assumed)")])
 
 
 def save_nut(p, which):
     i, n = p.check(), NUTS[which]
     st = which == "stack"
-    T = 180 if st else 60
-    F = nut_load(T, n["d"], n["P"], dk=(n["d"] + n["face"]) / 2)
+    T = int(STACK_NM) if st else 60
+    F = stack_load() if st else nut_load(T, n["d"], n["P"], dk=(n["d"] + n["face"]) / 2)
     return p.save(
         group="rotor" if st else "sensor", density=RHO_STEEL, mass_g=round(i["volume_mm3"] * RHO_STEEL / 1000, 2),
         material=dict(tr="C45, brünir kaplama", en="C45, black oxide"),
         process=dict(tr="Çubuktan tornalanır, dört anahtar yuvası frezelenir", en="Turned from bar, four spanner slots milled"),
-        fit=dict(tr=comma(f"M{n['d']:g}x{n['P']:g} – 6H/6g, {T} Nm (varsayım); emniyet sacının bir dişi yuvasına bükülür"), en=f"M{n['d']:g}×{n['P']:g} – 6H/6g, {T} Nm (assumption); one tooth of the tab washer is bent into its slot"),
-        note=dict(tr="Dört sac paketini ve iki balans diskini milin omzuna karşı tek parça gibi sıkar." if st else "Rezolverin rotorunu milin omzuna sıkar: rotorun açısı oynarsa sürücü mıknatısların yerini yanlış bilir.",
+        fit=dict(tr=comma(f"M{n['d']:g}×{n['P']:g} – 6H/6g, {T} Nm (varsayım); emniyet sacının bir dişi yuvasına bükülür"), en=f"M{n['d']:g}×{n['P']:g} – 6H/6g, {T} Nm (assumption); one tooth of the tab washer is bent into its slot"),
+        note=dict(tr="Dört sac paketini ve iki balans diskini milin omzuna karşı tek parça gibi sıkar." if st else "Resolver rotorunu milin omzuna sıkar. Rotorun açısı kayarsa evirici mıknatısların yerini yanlış bilir.",
                   en="Clamps the four packs and the two discs against the shaft's shoulder as one piece." if st else "Clamps the resolver's rotor to the shaft's shoulder: if its angle moved, the inverter would be wrong about where the magnets are."),
         data=[num("Diş", "Thread", f"M{n['d']:g}×{n['P']:g}", STD, "ISO 68-1 / ISO 965-1"),
               num("Sıkma kuvveti", "Clamping force", f"{F / 1000:.0f} kN", CALC, f"{T} Nm, sürtünme 0,12 (varsayım)", f"{T} Nm, friction 0.12 (assumed)"),

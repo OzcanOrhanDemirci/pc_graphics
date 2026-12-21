@@ -1574,13 +1574,15 @@ class Marks:
 
     def printed(self, shape, frame3, tag, H=0.012):
         """A laser marking: a shapely shape laid on a flat piece of skin, a hair proud of it, in its own surface."""
-        from manifold3d import CrossSection, FillRule
+        from manifold3d import CrossSection
+        from shapely.geometry.polygon import orient
         O, A, C, N = (np.asarray(q, float) for q in frame3)
         rings = []
         for g in getattr(shape, "geoms", [shape]):
+            g = orient(g, 1.0)                                  # outlines counter-clockwise, holes clockwise
             rings.append(np.asarray(g.exterior.coords)[:-1])
             rings += [np.asarray(h.coords)[:-1] for h in g.interiors]
-        m = CrossSection([np.asarray(r, float) for r in rings], FillRule.EvenOdd).extrude(0.2 + H).to_mesh64()
+        m = CrossSection([np.asarray(r, float) for r in rings]).extrude(0.2 + H).to_mesh64()
         V, T = np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts).astype(np.int64)
         W = O + V[:, :1] * A + V[:, 1:2] * C + (V[:, 2:] - 0.2) * N
         if np.dot(np.cross(A, C), N) < 0:

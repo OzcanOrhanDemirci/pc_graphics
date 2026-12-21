@@ -61,8 +61,6 @@ class Layer:
         r = r0 + (np.arange(N) + 0.5) / N * (r1 - r0)
         deg = (np.arange(N) + 0.5) / N * pole
         turn = np.floor((deg - start_deg) / pole)                          # which copy of the mesh a texel lies in
-        order = np.argsort(deg - turn * pole)
-        th = np.radians(deg - turn * pole)[order]
         tri = np.full((N, N), -1, np.int64)
         l1, l2 = np.zeros((N, N)), np.zeros((N, N))
         # the angle axis must be evenly spaced for the search: do each copy by itself
@@ -215,8 +213,7 @@ def raw_index(pictures):
         c = split6(conn[m])
         g = np.tile(p.groups[m], 4)
         ids, inv = np.unique(c, return_inverse=True)
-        reg = np.array([RAW[i] if i in RAW else 10 + i % 100 for i in range(700)] if False else
-                       [RAW.get(int(i), 10 + int(i) % 100) for i in g], np.uint8)
+        reg = np.array([RAW.get(int(i), 10 + int(i) % 100) for i in g], np.uint8)
         key = np.array([RAW.get(int(i), 10 + int(i) % 100) for i in grp[ids]], np.uint32)
         out.append((ids, inv.reshape(-1, 3).astype(np.uint32), reg, key, (p.M.P[node[ids]] * 1e3).astype(np.float32)))
     return out

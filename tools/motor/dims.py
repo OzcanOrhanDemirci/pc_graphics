@@ -20,7 +20,7 @@ PITCH = 6                     # slots a standard hairpin spans (a full pole pitc
 # ---------------------------------------------------------------- the laminations (both cut from one strip)
 SHEET_T = 0.27                # NO27 electrical steel
 STACK_L = 140.0               # z -70 .. +70, stator and rotor
-STACK_FACTOR = 0.965          # steel in the stack's length (the rest is the C5 insulating varnish)
+STACK_FACTOR = 0.965          # steel in the stack's length (the rest: C5 varnish of 1 to 2 um a side, burr and waviness)
 SHEETS = round(STACK_L * STACK_FACTOR / SHEET_T)      # 500
 
 STATOR_OD = 220.0
@@ -90,7 +90,7 @@ SHAFT_BORE = 14.0             # lightening bore from the DE, z 10 .. 158 (open a
 # ---------------------------------------------------------------- the bearings (ISO 15 boundary dimensions)
 BEARING_DE = dict(name="6207", d=35.0, D=72.0, B=17.0, z0=91.0, z1=108.0, balls=9, ball_d=11.112, pcd=53.5, r=1.1)
 BEARING_NDE = dict(name="6206", d=30.0, D=62.0, B=16.0, z0=-108.0, z1=-92.0, balls=9, ball_d=9.525, pcd=46.0, r=1.0)
-# the NDE one is a hybrid: silicon nitride balls, no path for the inverter's bearing currents
+# both are hybrids (silicon nitride balls: no path for the inverter's bearing currents) and special high-speed types
 
 SEAL = dict(d=35.0, D=50.0, B=8.0, z0=111.0, z1=119.0)               # radial lip seal, DE shield
 WAVE_SPRING = dict(d=52.5, D=61.5, z0=-110.2, z1=-108.0)             # preloads both bearings, NDE shield
@@ -121,7 +121,7 @@ LEAD_Z = -97.0                # 72 and 108 degrees, and spread to the terminals 
 LEAD_Y = 112.0                # they END here, on a flat tinned lug facing up with an M6 clinch nut under it: everything
 LEAD_REACH = 118.0            # of the winding stays inside this radius, or the stator could not slide out of the
                               # housing along the axis
-TERMINAL_X = (-36.0, 0.0, 36.0)   # the terminal block's M8 studs in the box; three copper links, bolted from above
+TERMINAL_X = (-36.0, 0.0, 36.0)   # the terminal block's M8 threaded inserts; three copper links, bolted from above
 TERMINAL_Y = 150.0                # through the window, join the lugs to them (they come out first)
 TERMINAL_Z = -72.0
 # what takes the torque's reaction and holds the sleeve along the axis (two o-rings do neither): dog-point set screws

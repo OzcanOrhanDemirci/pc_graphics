@@ -1816,7 +1816,7 @@ def num(tr, en, value, source, ref_tr="", ref_en=None):
     """One labelled number of the metadata: "standard" (the ref names it), "computed" (from what) or "assumption" (ours).
     Values and refs are written with a decimal point; the Turkish ones get their comma here."""
     import re
-    comma = lambda x: re.sub(r"(?<=\d)\.(?=\d)", ",", x)
+    comma = lambda x: re.sub(r"(\d[\d,–]*) %", r"%\1", re.sub(r"(?<=\d)\.(?=\d)", ",", x))
     vt, ve = value if isinstance(value, tuple) else (comma(str(value)), str(value))
     return dict(name=dict(tr=tr, en=en), value=dict(tr=vt, en=ve), source=source,
                 ref=dict(tr=comma(ref_tr), en=ref_tr if ref_en is None else ref_en))
@@ -1838,17 +1838,44 @@ def machine_numbers():
     path = {5: each + L["jumper_5"], 7: each + L["jumper_7"]}
     rho = 1 / 58.0                                                                      # ohm mm2 / m, IEC 60028
     bar = 0.095 / (2.5 * 10.0) + 0.07 / (2.5 * 9.0)                                     # the bars' share, m / mm2
-    R20 = 1e3 * rho * (1 / sum(1 / (path[k] / 1000 / A_CU) for k in (5, 7)) + bar)
+    R20 = 1e3 * rho / sum(1 / (path[k] / 1000 / A_CU) for k in (5, 7))                   # the wires alone, as field_tables.json has it
+    R_bar = 1e3 * rho * bar
     mass = sum(_info(p)["copper_g"] * len(_info(p)["instances"]) for p in pins + jumps)
     mass += sum(_info(p)["mass_g"] * len(_info(p)["instances"]) for p in (f"weld_{b + 1}" for b in range(BEADS)))
     mass += sum(_info(p)["copper_g"] for p in ("lead_u", "lead_v", "lead_w", "star_bar"))
     mean = sum(L[n] for n in PIN_NAMES) / 6
-    return dict(fill=W.LAYERS * A_CU / inside, slot=inside, path=path, R20=R20, R120=R20 * (1 + 0.00393 * 100), copper_kg=mass / 1000,
+    return dict(fill=W.LAYERS * A_CU / inside, slot=inside, path=path, R20=R20, R120=R20 * (1 + 0.00393 * 100), R_bar=R_bar * (1 + 0.00393 * 100), copper_kg=mass / 1000,
                 mean=mean, ends=1 - D.STACK_L / mean, J=D.I_MAX_RMS / D.PARALLEL / A_CU)
 
 
+# What the cards say of the winding's parts: `label` writes these over what the builders saved, so a sentence is changed
+# here and written with `python winding_geom.py label`, without building a mesh.
+_PIN = dict(
+    process=dict(tr="Uçları lazerle soyulmuş yassı emaye telden bükülür, oluğa eksenel sokulur; kaynak uçları üç oluk burulur ve lazerle kaynatılır",
+                 en="Bent from flat enamelled wire whose ends are stripped by laser, pushed into the slot along the axis; the weld ends are twisted three slots and laser-welded"),
+    note=dict(tr="Stator sargısının bir parçası: içinden geçen akım rotoru çeviren alanı kurar. 144 tokanın her biri 6 oluk, yani tam bir kutup adımı atlar ve yolunun 48 seri iletkeninden ikisidir. "
+                 "Gerçek motorda sargı reçineyle doyurulur (emprenye): teller titreşmez, ısıları saca geçer. Burada bakır görünsün diye reçine gösterilmedi.",
+              en="A piece of the stator's winding: the current in it makes the field that turns the rotor. Each of the 144 pins spans 6 slots, a full pole pitch, and is two of the 48 conductors its path has in series. "
+                 "In a real motor the winding is impregnated with resin, against vibration and to carry its heat into the steel. It is left out here to show the copper."))
+_LEAD = dict(
+    note=dict(tr="Fazın iki paralel yolunu burada birleştirir: 500 A'lik akımın yarısı bir parmaktan, yarısı ötekinden girer. Gövdenin deliğinden dışarı taşmaz; böylece stator onunla birlikte kayıp çıkabilir.",
+              en="Joins the phase's two parallel paths: half of the 500 A enters through each finger. It stays inside the housing's bore, so the stator can slide out with it."))
+TEXTS = {**{f"pin_{n}{k}": _PIN for n in "abc" for k in ("", "_o1", "_o2")}, **{f"lead_{q}": _LEAD for q in "uvw"},
+         **{f"weld_{k}": dict(note=dict(
+             tr="İki telin ucunu tek iletken yapar; motorda böyle 156 kaynak var. Bazı üreticiler üstlerini ayrıca epoksiyle kaplar, bazıları yalnız emprenye reçinesiyle bırakır; burada bakır görünsün diye çıplak gösterildi.",
+             en="Makes one conductor of two wire ends; the motor has 156 such joints. Some makers coat them with epoxy as well, others leave them with the impregnating resin alone; they are shown bare here so that the copper can be seen.")) for k in range(1, 7)},
+         "liner": dict(fit=dict(tr="Sac paketinden iki uçta 4 mm taşar; çelikle ve telle arasında 0,03 mm", en="Stands 4 mm out of the core at both ends; 0.03 mm to steel and to wire"),
+                       note=dict(tr="Bakırı sacdan yalıtır: 800 V'luk evirici gerilimini bu 0,22 mm'lik laminat ile telin emayesi birlikte tutar. Kenarları oluk ağzında üst üste biner.",
+                                 en="Insulates the copper from the steel: this 0.22 mm laminate and the wire's enamel together hold the voltage of the 800 V inverter. Its edges overlap at the slot opening.")),
+         "sensor_ntc": dict(fit=dict(tr="6. katmanın tellerine yaslanır; fişi gövdedeki sensör yuvasının altında biter", en="Lies on the wires of layer 6; its plug ends under the housing's sensor port"),
+                            note=dict(tr="Sargının sıcaklığını ölçer; bakır fazla ısınınca evirici akımı kısar. Fişi gövdenin deliği içinde kalır, dışarı taşsaydı stator gövdeden çıkamazdı.",
+                                      en="Measures the winding's temperature; when the copper gets too hot the inverter cuts the current back. Its plug stays inside the housing's bore; if it stuck out the stator could not leave the housing."),
+                            data=[num("Direnç, 25 °C", "Resistance at 25 °C", "10 kΩ", "assumption", "yaygın NTC değeri; seçim bizim", "a common NTC value; our choice"),
+                                  num("En yüksek çalışma sıcaklığı", "Highest working temperature", "200 °C", "assumption", "sargının 180 °C'lik ısıl sınıfının üstünde", "above the winding's thermal class of 180 °C")])}
+
+
 def label():
-    """Writes the `data` list into every part's metadata."""
+    """Writes the `data` list and the TEXTS into every part's metadata."""
     m = machine_numbers()
     chk = json.loads((GEN / "winding_check.json").read_text(encoding="utf-8")) if (GEN / "winding_check.json").exists() else {}
     C, A_, S_ = "computed", "assumption", "standard"
@@ -1860,17 +1887,17 @@ def label():
             num("Oluk doluluk oranı, bakır", "Slot fill, copper", f"{100 * m['fill']:.0f} %", C, f"6 × {A_CU:.2f} mm² / {m['slot']:.1f} mm² oluk", f"6 × {A_CU:.2f} mm² / {m['slot']:.1f} mm² of slot"),
             num("Faz başına seri sarım, paralel yol", "Turns in series a phase, parallel paths", ("24 sarım, 2 yol", "24 turns, 2 paths"), C, "48 iletken seri; her yol bütün katmanlardan ve iki oluktan eşit pay alır", "48 conductors in series; each path takes an equal share of every layer and of both slots"),
             num("Bakır kütlesi, bütün sarım", "Copper mass, whole winding", f"{m['copper_kg']:.2f} kg", C, "144 toka, 6 köprü, 156 kaynak, baralar", "144 pins, 6 jumpers, 156 welds, bars"),
-            num("Faz direnci (DC), 20 / 120 °C", "Phase resistance (DC), 20 / 120 °C", f"{m['R20']:.1f} / {m['R120']:.1f} mΩ", C, f"yol {sum(m['path'].values()) / 2000:.2f} m; 58 MS/m, 0,393 %/K (IEC 60028); kaynak dirençleri hariç",
-                f"path {sum(m['path'].values()) / 2000:.2f} m; 58 MS/m, 0.393 %/K (IEC 60028); without the welds' own resistance")]
+            num("Faz direnci (DC), 20 / 120 °C", "Phase resistance (DC), 20 / 120 °C", f"{m['R20']:.1f} / {m['R120']:.1f} mΩ", C, f"yol {sum(m['path'].values()) / 2000:.2f} m; 58 MS/m, %0,393/K (IEC 60028); baralar ({m['R_bar']:.1f} mΩ) ve kaynaklar hariç",
+                f"path {sum(m['path'].values()) / 2000:.2f} m; 58 MS/m, 0.393 %/K (IEC 60028); without the bars ({m['R_bar']:.1f} mΩ) and the welds")]
     if least is not None:
         side = mm("weld end: neighbouring legs")
         wind.append(num("Teller arasında en dar hava, oluk dışında", "Least air between wires outside the slots", f"{least:.2f} mm", C,
                         f"144 tokanın hepsi birbirine karşı ölçüldü; en dar yer taçta iki katmanın kesiştiği nokta, kaynak ucunda yan yana kollar {side:.2f} mm",
                         f"all 144 pins measured against each other; the narrowest is where two layers cross in the crown, legs side by side at the weld end {side:.2f} mm"))
     wind += [num("Akım yoğunluğu, 500 A", "Current density at 500 A", f"{m['J']:.1f} A/mm²", C, "faz akımı iki yola bölünür; kısa süreli tepe", "the phase current splits into two paths; short-time peak"),
-             num("Ortalama iletken boyu", "Mean length of a conductor", f"{m['mean']:.0f} mm", C, f"sarım başlarında, çekirdeğin dışında kalan pay %{100 * m['ends']:.0f}", f"{100 * m['ends']:.0f} % of it outside the core, in the end windings"),
+             num("Ortalama iletken boyu", "Mean length of a conductor", f"{m['mean']:.0f} mm", C, f"sac paketinin dışında, sargı başlarında kalan pay %{100 * m['ends']:.0f}", f"{100 * m['ends']:.0f} % of it outside the core, in the end windings"),
              num("Büküm iç yarıçapı", "Bend, inside radius", f"{R_EDGE - WI / 2:.2f} mm", A_, "tel eninin bir katı", "one wire width"),
-             num("Taç ve kaynak ucu, çekirdek yüzünden", "Crown and weld end, from the core's face", f"{mm('axial: furthest point of the crown') - HALF if mm('axial: furthest point of the crown') else 0:.1f} / {mm('axial: furthest point of the weld') - HALF if mm('axial: furthest point of the weld') else 0:.1f} mm", C, "")]
+             num("Taç ve kaynak ucu, sac paketinin yüzünden", "Crown and weld end, from the core's face", f"{mm('axial: furthest point of the crown') - HALF if mm('axial: furthest point of the crown') else 0:.1f} / {mm('axial: furthest point of the weld') - HALF if mm('axial: furthest point of the weld') else 0:.1f} mm", C, "")]
     of = {}
     for i, n in enumerate(PIN_NAMES):
         for k in KIND_ID.values():
@@ -1891,23 +1918,27 @@ def label():
                               num("En küçük yarıçapı", "Its smallest radius", f"{mm('bore: smallest') or 0:.2f} mm", C, "delik 74,0 mm", "the bore is 74.0 mm"),
                               num("Yollar arası gerilim farkı", "Voltage difference of the two paths", "0", C, "1..48 bütün alan harmoniklerinde", "for every field harmonic 1..48")]
     of["liner"] = [num("Kalınlık", "Thickness", f"{D.LINER_T:.2f} mm", A_, "aramid / poliimid / aramid lamine", "aramid / polyimide / aramid laminate"),
-                   num("Çekirdekten taşma", "Overhang out of the core", f"{D.LINER_OVERHANG:.1f} mm", A_, "her iki uçta; kaçak yolunu uzatır", "at both ends; lengthens the creepage path"),
+                   num("Sac paketinden taşma", "Overhang out of the core", f"{D.LINER_OVERHANG:.1f} mm", A_, "her iki uçta; kaçak yolunu uzatır", "at both ends; lengthens the creepage path"),
                    num("Kenarların üst üste binmesi", "Overlap of its edges", "2.7 mm", A_, "oluk ağzında, dişlerin eğiminde", "at the slot opening, in the slope of the tooth tips"),
                    num("Oluk kesitindeki payı", "Its share of the slot", f"{100 * 2 * (D.SLOT_W + D.SLOT_BOTTOM_R - D.SLOT_TOP_R) * D.LINER_T / m['slot']:.0f} %", C, "bu yüzden ince tutulur: ısı da buradan geçer", "the reason to keep it thin: the heat has to pass it too")]
     bar = [num("Sac kalınlığı", "Sheet", f"{BAR_T:.1f} mm", A_, "kaplama her yanda 0,3 mm epoksi", "0.3 mm of epoxy coat a side"),
            num("Bant kesiti", "Section of the band", f"{BAR_T * (PLATE_R[1] - PLATE_R[0]):.0f} mm²", C, f"500 A'de {500 / (BAR_T * (PLATE_R[1] - PLATE_R[0])):.0f} A/mm², telden az", f"{500 / (BAR_T * (PLATE_R[1] - PLATE_R[0])):.0f} A/mm² at 500 A, less than in the wire"),
            num("Cıvata", "Bolt", "M6", A_, "pres somuna, üstten sıkılır", "into a clinch nut, tightened from above"),
-           num("En dış noktası", "Furthest point from the axis", f"{mm('bars: largest') or 0:.1f} mm", C, "muhafazanın 120 mm yarıçaplı deliğinden kayar", "slides through the housing's bore, radius 120 mm")]
+           num("En dış noktası", "Furthest point from the axis", f"{mm('bars: largest') or 0:.1f} mm", C, "gövdenin 120 mm yarıçaplı deliğinden kayar", "slides through the housing's bore, radius 120 mm")]
     for q in "uvw":
         of[f"lead_{q}"] = bar
     sec = BAR_T * (STAR_Z[1] - STAR_Z[0])
     of["star_bar"] = [bar[0], num("Kesit", "Section", f"{sec:.1f} mm²", C, f"500 A'de {500 / sec:.0f} A/mm²", f"{500 / sec:.0f} A/mm² at 500 A"),
                       num("Buluşan yol", "Paths that meet here", "6", C, "üç fazın ikişer paralel yolu", "two parallel paths of each phase")]
     n = 0
-    for pid, data in of.items():
+    for pid in sorted({*of, *TEXTS}):
         f = GEN / f"{pid}.json"
+        if not f.exists():
+            continue
         j = _info(pid)
-        j["data"] = data
+        if pid in of:
+            j["data"] = of[pid]
+        j.update(TEXTS.get(pid, {}))
         f.write_text(json.dumps(j, ensure_ascii=False, indent=1), encoding="utf-8")
         n += 1
     print(f"labelled {n} parts: fill {100 * m['fill']:.1f} %, copper {m['copper_kg']:.3f} kg, R {m['R20']:.2f} / {m['R120']:.2f} mOhm, mean conductor "

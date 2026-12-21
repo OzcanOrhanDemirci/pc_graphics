@@ -56,10 +56,9 @@ class Iron:
         c = M.xq[self.st].mean(1)
         th = np.degrees(np.arctan2(c[:, 1], c[:, 0])) + 3.75
         slot = np.floor(th / 7.5 + 1e-9).astype(int)
-        order = np.lexsort((np.round(np.hypot(*c.T) * 1e6), slot))
         # the six slot pitches are copies made in the same order, so element i of pitch s is element i of pitch 0
         self.by = [np.nonzero(slot == s)[0] for s in range(6)]
-        assert len({len(b) for b in self.by}) == 1 and order is not None and n == len(self.by[0])
+        assert {len(b) for b in self.by} == {n}
         a = np.radians(7.5 * np.arange(6))
         ref = c[self.by[0]]
         for s in range(6):
