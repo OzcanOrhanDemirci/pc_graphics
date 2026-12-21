@@ -14,6 +14,7 @@ assets/motor/gen/interfaces.json for the hands that make what bolts on: `python 
 
     python tools/motor/castings.py                 all five parts, final quality
     python tools/motor/castings.py housing --draft one part, coarser, for a look
+    python tools/motor/castings.py --cards         only the numbers on their cards, into the files as they are
 """
 import json
 import os
@@ -811,6 +812,7 @@ def _finish(name, body, book, cutters, f, cast, meta, width=0.25, rule=None, ste
     K.to_part(part, s, book, f, [cast], cutters.mirror)
     # written beside gen/ first and moved over in one step: whoever reads gen/ never meets half a file
     tmp = P.GEN / "_neu"
+    meta.setdefault("data", cards()[name])
     info = part.save(tmp, mass_g=round(part.volume() * RHO / 1000.0, 1), density=RHO, group="housing",
                      material=dict(tr="EN AC-AlSi10Mg(Fe), basınçlı döküm", en="EN AC-AlSi10Mg(Fe), high-pressure die casting"), **meta)
     for ext in ("pmsh", "json"):
@@ -1022,12 +1024,72 @@ def terminal_cover(h=0.25, tol=0.006, ndev=2.0):
                   en="The three joints under it carry 800 V: in a car the high voltage is switched off and left to discharge before this lid is opened.")), width=0.2)
 
 
+def cards():
+    """The numbers on the castings' cards, {part: data}. The first six are shown, so what an engineer asks first stands first."""
+    from bought import bolt_numbers
+    from cores import num
+    STD, CALC, OURS = "standard", "computed", "assumption"
+    A_CAST, A_SHAFT, A_RING = 21.0e-6, 11.5e-6, 11.9e-6                        # 1/K: AlSi10Mg, 42CrMo4, 100Cr6
+    H7_240, H8_240, f7_240, h7_240 = 0.046, 0.072, (0.050, 0.096), 0.046       # mm, ISO 286-2, 180 to 250
+    H7_72 = 0.030                                                              # 50 to 80
+    m8, m5r, m5t = (bolt_numbers(*a) / 1000 for a in ((8, 1.25, 24, 0.12, 13.0), (5, 0.8, 5.0, 0.12, 8.0), (5, 0.8, 5.5, 0.12, 6.9)))     # kN
+    alloy = num("Alaşımın akma sınırı", "The alloy's yield strength", "140 MPa", STD, "EN 1706, EN AC-43400, basınçlı döküm hâlinde", "EN 1706, EN AC-43400 as die cast")
+    press = num("On cıvatanın kapağa baskısı", "Ten bolts press the shield with", f"{D.SHIELD_BOLTS * m8:.0f} kN", CALC, "10 × M8, 24 Nm, VDI 2230, sürtünme 0,12 (varsayım)", "10 × M8, 24 Nm, VDI 2230, friction 0.12 (assumed)")
+    off = (H8_240 + h7_240) / 2                                                # the spigot's play, on radius
+    centre = num("Merkezleme boşluğunun rotoru kaydırabileceği en çok", "The most the spigot's play can shift the rotor", (f"{off:.3f} mm; hava aralığının %{100 * off / D.AIR_GAP:.0f}'si".replace(".", ","), f"{off:.3f} mm; {100 * off / D.AIR_GAP:.0f} % of the air gap"),
+                 CALC, "240 H8/h7 (ISO 286-2), yarıçapta", "240 H8/h7 (ISO 286-2), on radius")
+    web = num("Yüzünün et kalınlığı, kaburgasız", "Wall of its face, between the ribs", f"{SO - SI:.1f} mm", OURS)
+    seat = lambda b: num("Rulman yuvası", "Bearing seat", f"{b['D']:.0f} H7 (0 / +{1000 * H7_72:.0f} µm)", STD, "ISO 286-2")
+    open_ = D.BEARING_DE["D"] * (A_CAST - A_RING) * 60
+    span = (D.BEARING_DE["z0"] + D.BEARING_DE["z1"] - D.BEARING_NDE["z0"] - D.BEARING_NDE["z1"]) / 2
+    slide = span * A_SHAFT * 80
+    hoop = 0.2 * D.HOUSING_ID / 2 / D.HOUSING_WALL
+    skin = sqrt(1 / (pi * 10e3 * 4e-7 * pi * 20e6)) * 1000                     # mm, 10 kHz, 20 MS/m
+    lid = 139.0 - 135.4
+    pitch = max(abs(LID_BOLTS[0][1] - LID_BOLTS[4][1]), 40.4)
+    return dict(
+        housing=[num("Et kalınlığı, kaburgasız", "Wall between the ribs", f"{D.HOUSING_WALL:g} mm", OURS), alloy,
+                 num("Soğutma suyunun duvarda yaptığı gerilme, 2 bar", "Stress the coolant causes in the wall, 2 bar", f"{hoop:.1f} MPa", CALC, "ince cidar: 0,2 MPa × 120 / 5,5; 2 bar varsayım", "thin wall: 0.2 MPa × 120 / 5.5; 2 bar assumed"),
+                 num("Gömlekle arasındaki boşluk, çapta", "Clearance round the sleeve, on diameter", f"{f7_240[0]:.3f}–{f7_240[1] + H8_240:.3f} mm", STD, "ISO 286-2, 240 H8/f7"),
+                 num("On cıvatanın her kapağa baskısı", "Ten bolts press each shield with", f"{D.SHIELD_BOLTS * m8:.0f} kN", CALC, "10 × M8, 24 Nm, VDI 2230, sürtünme 0,12 (varsayım)", "10 × M8, 24 Nm, VDI 2230, friction 0.12 (assumed)"),
+                 num("Kalıptan çıkma eğimi", "Draft", "1.5°", OURS, "dış yüzler; klemens kutusunun içi 1°", "outside; 1° inside the terminal box")],
+        shield_de=[centre, seat(D.BEARING_DE),
+                   num("Yuvanın 80 °C'de çelik bilezikten fazla açılması", "How much more the seat opens than the steel ring, at 80 °C", f"{open_:.3f} mm", CALC, "72 mm × (21,0 − 11,9)·10⁻⁶ × 60 K", "72 mm × (21.0 − 11.9)e-6 × 60 K"),
+                   press, web, alloy],
+        shield_nde=[num("Rulmanın yuvasında kayması gereken yol", "How far the bearing has to slide in its seat", f"{slide:.2f} mm", CALC, "mil 100 °C, gövde daha 20 °C: 199,5 mm × 11,5·10⁻⁶ × 80 K", "shaft at 100 °C, housing still at 20 °C: 199.5 mm × 11.5e-6 × 80 K"),
+                    seat(D.BEARING_NDE), centre, press, web, alloy],
+        resolver_cover=[num("Et kalınlığı", "Wall", f"{lid:.1f} mm", OURS),
+                        num("10 kHz'lik alanın alüminyuma girebildiği derinlik", "Depth a 10 kHz field reaches in the aluminium", f"{skin:.1f} mm", CALC, "deri kalınlığı, 20 MS/m (varsayım)", "skin depth, 20 MS/m (assumed)"),
+                        num("Altı cıvatanın o-ringe baskısı", "Six bolts press the o-ring with", f"{RES['screws'] * m5r:.0f} kN", CALC, "6 × M5, 5 Nm, VDI 2230, sürtünme 0,12 (varsayım)", "6 × M5, 5 Nm, VDI 2230, friction 0.12 (assumed)"), alloy],
+        terminal_cover=[num("Vidaların altındaki et kalınlığı", "Wall under the screws", f"{LID_T:g} mm", OURS),
+                        num("Sekiz vidanın contaya baskısı", "Eight screws press the gasket with", f"{len(LID_BOLTS) * m5t:.0f} kN", CALC, "8 × M5, 5,5 Nm, VDI 2230, sürtünme 0,12 (varsayım)", "8 × M5, 5.5 Nm, VDI 2230, friction 0.12 (assumed)"),
+                        num("Yan yana iki vidanın en büyük aralığı", "Widest pitch of its screws", f"{pitch:.0f} mm", OURS),
+                        num("Altındaki gerilim", "Voltage under it", f"{D.V_DC:.0f} V", OURS), alloy])
+
+
+def patch_cards():
+    """Writes the numbers into the parts' files as they are, no mesh touched."""
+    for name, data in cards().items():
+        p = P.GEN / f"{name}.json"
+        j = json.loads(p.read_text(encoding="utf-8"))
+        info = j.pop("mesh_info", None)
+        j["data"] = data
+        j["mesh_info"] = info
+        t = p.with_suffix(".neu")
+        t.write_text(json.dumps(j, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(t, p)
+        for q in data:
+            print(name, "|", q["name"]["tr"], "|", q["value"]["tr"], "|", q["source"], "|", q["ref"]["tr"])
+
+
 PARTS = dict(housing=housing, shield_de=shield_de, shield_nde=shield_nde, resolver_cover=resolver_cover, terminal_cover=terminal_cover)
 
 if __name__ == "__main__":
     interfaces()
     if "--interfaces" in sys.argv:
         print("interfaces.json written")
+    elif "--cards" in sys.argv:
+        patch_cards()
         sys.exit()
     draft = "--draft" in sys.argv
     for name in [a for a in sys.argv[1:] if not a.startswith("-")] or list(PARTS):

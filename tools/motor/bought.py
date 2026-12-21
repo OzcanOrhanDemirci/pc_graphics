@@ -20,7 +20,7 @@ import manifold3d as mf
 import numpy as np
 
 import dims as D
-from cores import comma, num, peak_torque
+from cores import comma, core_in_sleeve, num, peak_torque
 from machined import (CALC, OURS, RHO_ALU, RHO_STEEL, STD, C, Finish, R, Shape, bar, divisions, edge_break, emit, fillet_levels,
                       helicoid, nut_load, orient, outline, overlap, sink, solid, tapped, turn)
 from pmesh import (AL_WROUGHT, BLACK_OXIDE, CERAMIC, COATED, COPPER, COPPER_WIRE, CUT_EDGE, DRILLED, EPOXY, ESTEEL, FACE_MILLED, GEN, GROUND, HV_ORANGE, MOULDED,
@@ -568,16 +568,20 @@ def lock_screw():
     area = pi / 4 * (2 * rd) ** 2
     tau = Ft / area
     bear = Ft / (2 * rd * (dog - 0.8))
+    RP = 260                                               # MPa, EN AW-6082 T6 tube over 5 mm (EN 755-2)
+    crush = len(inst) * 2 * rd * (dog - 0.8) * RP * D.SLEEVE_OD / 2 / 1000
     p.save(instances=inst, group="fasteners", density=RHO_STEEL, mass_g=round(p.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 45H, brünir", en="Steel 45H, black oxide"),
            process=dict(tr="Diş haddelenir, ucu tornalanır, sertleştirilir", en="Thread rolled, dog turned, hardened"),
            fit=dict(tr="M10×16; ucu gövdeden geçip gömlekteki kör deliğe girer, diş yapıştırıcısıyla kilitlenir (varsayım)", en="M10×16; its dog reaches through the housing into the sleeve's blind hole, secured with threadlocker (assumption)"),
-           note=dict(tr=f"Motor rotoru {T:.0f} Nm ile çevirirken aynı tork statoru ters yöne çevirmek ister. Onu iki vidanın Ø7 uçları tutar; o-ringler bunu yapamaz.",
-                     en=f"While the motor turns the rotor with {T:.0f} Nm, the same torque tries to turn the stator the other way. The 7 mm dogs of the two screws hold it; the o-rings could not."),
+           note=dict(tr=f"Statoru iki vida mı tutuyor? Torku sac paketinden gömleğe sıkı geçme aktarır. Gömlek ise sökülebilsin diye gövdeye boşlukla girer; dönmesini ve eksen boyunca kaymasını bu iki uç önler. Yükleri küçüktür: delik, motorun en büyük torkunun {crush / T:.0f} katında ezilmeye başlar. Zayıf yanı torkun yön değiştirmesidir, uçlar boşlukları kadar vurur; seri üretimde burada sıkı geçme ya da cıvatalı bir flanş beklenir.",
+                     en=f"Do two screws hold the stator? The shrink fit passes the torque from the core to the sleeve. The sleeve itself slides into the housing with clearance, so that it can come out again; these two dogs keep it from turning and from moving along the axis. Their load is small: the hole starts to yield at {crush / T:.0f} times the motor's peak torque. The weak point is the torque's reversal, when the dogs knock across their clearance; a series motor would have a press fit or a bolted flange here."),
            data=[num("Vida", "Screw", "M10×16, dog 7 mm", STD, "ISO 4028"),
+                 num("Sıkı geçmenin gömleğe aktarabildiği tork", "Torque the shrink fit can pass to the sleeve", f"{round(core_in_sleeve()['torque_hot'], -2):.0f} Nm", CALC, "en küçük girişim, sıcakken, sürtünme 0,15 (varsayım)", "least interference, hot, friction 0.15 (assumed)"),
+                 num("Gömlekteki deliğin ezilmeye başladığı tork", "Torque at which the sleeve's hole starts to yield", f"{round(crush, -2):.0f} Nm", CALC, comma(f"2 vida × {2 * rd:.2f} × {dog - 0.8:.1f} mm × {RP} MPa (EN 755-2, 6082-T6) × 120 mm"), f"2 screws × {2 * rd:.2f} × {dog - 0.8:.1f} mm × {RP} MPa (EN 755-2, 6082-T6) × 120 mm"),
                  num(f"Bir vidaya düşen kuvvet, {T:.0f} Nm", f"Force on one screw at {T:.0f} Nm", f"{Ft:.0f} N", CALC, f"{T:.0f} Nm / 120 mm / 2 vida", f"{T:.0f} Nm / 120 mm / 2 screws"),
-                 num("Uçtaki kayma gerilmesi", "Shear stress in the dog", f"{tau:.0f} MPa", CALC, comma(f"{Ft:.0f} N / {area:.1f} mm²"), f"{Ft:.0f} N / {area:.1f} mm²"),
-                 num("Gömlekteki deliğin yüzey basıncı", "Bearing pressure in the sleeve", f"{bear:.0f} MPa", CALC, comma(f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"), f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)")])
+                 num("Gömlekteki deliğin yüzey basıncı", "Bearing pressure in the sleeve", f"{bear:.0f} MPa", CALC, comma(f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"), f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"),
+                 num("Uçtaki kayma gerilmesi", "Shear stress in the dog", f"{tau:.0f} MPa", CALC, comma(f"{Ft:.0f} N / {area:.1f} mm²"), f"{Ft:.0f} N / {area:.1f} mm²")])
     return p, body
 
 
