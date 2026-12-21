@@ -156,14 +156,14 @@ def motor():
     out = []
     T, ark, lam = d["T"], d["arkkio"], d["Tdq"]
     dev = 100 * float(np.abs(ark[:, 1] / T - 1).max())
-    out.append(entry("route_stress", "Moment: enerjiden ve gerilme integralinden", "Torque: from the energy and from the stress integral",
+    out.append(entry("route_stress", "Tork: enerjiden ve gerilme integralinden", "Torque: from the energy and from the stress integral",
                      float(T.mean()), float(ark.mean()), "Nm", 100 * float(T.mean() / ark.mean() - 1), "computed another way",
                      "Arkkio 1987, https://urn.fi/urn:nbn:fi:tkk-001267",
                      f"Aralıktaki enerjinin türevi ile Arkkio'nun hacim integrali; otuz rotor konumunda en büyük fark % {dev:.3f}".replace(".", ","),
                      f"The derivative of the gap's energy against Arkkio's volume integral; largest difference over thirty rotor positions {dev:.3f} %"))
-    out.append(entry("route_linkage", "Moment: alandan ve sargının akısından", "Torque: from the field and from the winding's flux",
+    out.append(entry("route_linkage", "Tork: alandan ve sargının akısından", "Torque: from the field and from the winding's flux",
                      float(T.mean()), float(lam.mean()), "Nm", 100 * float(T.mean() / lam.mean() - 1), "computed another way",
-                     "Enerji korunumu: ortalama moment = (3/2) p (ψd iq - ψq id)",
+                     "Enerji korunumu: ortalama tork = (3/2) p (ψd iq - ψq id)",
                      "Bir çevrim boyunca hava aralığından geçen güç, sargıya giren güce eşit olmalı; iki sayı çözümün başka yerlerinden gelir",
                      "Over a cycle the power through the air gap must equal the power into the winding; the two numbers come from different places of the solution"))
     # the co-energy's slope at frozen currents, at one position
@@ -174,7 +174,7 @@ def motor():
     u0, r0 = m.solve(th, 500, best, u0=d["u"][8].astype(float))
     w = [m.M.coenergy(m.M.solve(th + s * h, f, u0=u0), th + s * h, f) for s in (-1, 1)]
     Tc = float((w[1] - w[0]) / (2 * radians(h)))
-    out.append(entry("route_coenergy", "Moment: koenerjinin eğimi", "Torque: the slope of the co-energy", r0["T"], Tc, "Nm", 100 * (r0["T"] / Tc - 1),
+    out.append(entry("route_coenergy", "Tork: koenerjinin eğimi", "Torque: the slope of the co-energy", r0["T"], Tc, "Nm", 100 * (r0["T"] / Tc - 1),
                      "computed another way", "Sanal iş ilkesi", "Akımlar dondurulup rotor 0,1° döndürüldüğünde depolanan koenerjinin değişimi, tek bir konumda",
                      "Change of the stored co-energy when the rotor turns 0.1 degree at frozen currents, at one position"))
     # other meshes
@@ -182,7 +182,7 @@ def motor():
     if len(fs) > 1:
         v = {f: float(F.load_point(500, best, f)["T"].mean()) for f in fs}
         fine = min(fs)
-        out.append(entry("mesh", "Moment: ağ sıklığı", "Torque: mesh density", v[1.0], v[fine], "Nm", 100 * (v[1.0] / v[fine] - 1), "computed another way",
+        out.append(entry("mesh", "Tork: ağ sıklığı", "Torque: mesh density", v[1.0], v[fine], "Nm", 100 * (v[1.0] / v[fine] - 1), "computed another way",
                          f"ağ boyutu çarpanı {', '.join(map(str, fs))}", "Aynı nokta daha seyrek ve daha sık ağlarda: sayı ağdan bağımsız olmalı",
                          "The same point on coarser and finer meshes: the number must not depend on the mesh", table=[dict(size=f, torque_Nm=v[f]) for f in fs]))
     out += by_hand(d)
@@ -220,7 +220,7 @@ def by_hand(d):
     lq = N * kw * Bg * 2 * Rg * 1e-3 * D.STACK_L * 1e-3 / F.P2
     Th = 1.5 * F.P2 * lq * D.I_MAX_RMS * sqrt(2) * sin(radians(float(d["gamma"])))
     v = float(d["T"].mean())
-    out.append(entry("hand_torque", "Moment, elle", "Torque, by hand", v, Th, "Nm", 100 * (v / Th - 1), "calculated by hand",
+    out.append(entry("hand_torque", "Tork, elle", "Torque, by hand", v, Th, "Nm", 100 * (v / Th - 1), "calculated by hand",
                      "Elektrik yüklemesi x dişlerin taşıyabildiği akı", f"Çevrede {A / 1e3:.0f} kA/m akım ile dişler 1,95 T'dayken aralıktan geçen akının çarpımı; kabaca aynı yerde olmalı",
                      f"{A / 1e3:.0f} kA/m of current round the bore times the flux that passes when the teeth stand at 1.95 T; it should land in the same place", electric_loading_kA_m=A / 1e3))
     return out

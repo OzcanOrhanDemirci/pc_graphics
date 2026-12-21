@@ -1294,7 +1294,7 @@
    "reference_kind": "computed another way",
    "unit": "Nm",
    "error_pct": 0.000209128,
-   "source": "Enerji korunumu: ortalama moment = (3/2) p (ψd iq - ψq id)",
+   "source": "Enerji korunumu: ortalama tork = (3/2) p (ψd iq - ψq id)",
    "text": {
     "tr": "Bir çevrim boyunca hava aralığından geçen güç, sargıya giren güce eşit olmalı; iki sayı çözümün başka yerlerinden gelir",
     "en": "Over a cycle the power through the air gap must equal the power into the winding; the two numbers come from different places of the solution"

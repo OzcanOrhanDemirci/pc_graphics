@@ -210,9 +210,9 @@ def entries(f=1.3):
     size = float(np.sqrt(np.mean([np.array(MEASURED[I]) ** 2 for I in ours])))
     c = lambda o: {str(i): v for i, v in o.items()}
     return [
-        entry("prius_peak", "2004 Prius motoru: ölçülmüş moment", "2004 Prius motor: measured torque", big["ours_peak_Nm"], big["measured_peak_Nm"], "Nm", big["error_pct"],
+        entry("prius_peak", "2004 Prius motoru: ölçülmüş tork", "2004 Prius motor: measured torque", big["ours_peak_Nm"], big["measured_peak_Nm"], "Nm", big["error_pct"],
               "published measurement", src,
-              f"Oak Ridge'in söküp ölçtüğü motor, kilitli rotor, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe momentin ortalama farkı % {tr(mean)}. "
+              f"Oak Ridge'in söküp ölçtüğü motor, kilitli rotor, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe torkun ortalama farkı % {tr(mean)}. "
               f"Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta biz {tr(gap, 2)} T buluyoruz, onlar 0,745 T ölçtü",
               f"The motor Oak Ridge took apart and measured, rotor locked, 250 A; nothing adjusted. Over seven currents the peak torque differs by {mean:.1f} % on average. "
               f"The main cause: in the motor the magnets give less flux than their material data say; we find {gap:.2f} T in the gap, they measured 0.745 T",
@@ -220,8 +220,8 @@ def entries(f=1.3):
               curves=dict(angle_deg=ANGLES, measured_Nm=c(MEASURED), ours_Nm=c(ours))),
         entry("prius_curve", "2004 Prius motoru: mıknatıs gerilime göre ayarlanınca", "2004 Prius motor: magnets set by the voltage", rows2[-1]["ours_peak_Nm"], big["measured_peak_Nm"], "Nm",
               rows2[-1]["error_pct"], "published measurement", src,
-              f"Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (x {tr(k, 3)}), momentten hiçbir şey alınmadı. Yedi akımda tepe momentin ortalama farkı % {tr(mean2)}, "
-              f"161 noktada farkın karekök ortalaması {tr(rms2)} Nm: doyma ve relüktans momenti doğru çözülüyor",
+              f"Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (x {tr(k, 3)}), torktan hiçbir şey alınmadı. Yedi akımda tepe torkun ortalama farkı % {tr(mean2)}, "
+              f"161 noktada farkın karekök ortalaması {tr(rms2)} Nm: doyma ve relüktans torku doğru çözülüyor",
               f"The magnets' strength taken from the voltage measured without current alone (x {k:.3f}), nothing from the torque. Over seven currents the peak differs by {mean2:.1f} % on average, "
               f"over 161 points the root mean square of the difference is {rms2:.1f} Nm: saturation and reluctance torque are solved right",
               table=rows2, mean_abs_error_pct=mean2, rms_difference_Nm=rms2, rms_pct=100 * rms2 / size, magnet_factor=k, curves=dict(angle_deg=ANGLES, measured_Nm=c(MEASURED), ours_Nm=c(ours2))),
