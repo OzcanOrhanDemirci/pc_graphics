@@ -551,12 +551,20 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
             iso *= 1.0f + 0.35f * v.w;
         }
         if (f.p[2] > 0.5f && f.material == M_COPPER) {
-            // oxide grown by the weld's heat, thinner with the distance: interference colours, violet, blue-green, gold
+            // oxide grown by the weld's heat, thinner with the distance: from the cut plane a pale pinkish copper, a thin
+            // gold line, blue and teal to nearly black, then brown-gold fading out (as photographed on such welds)
             const float4 v = noised(q * (1.0f / 0.9f), sd + 21u);
-            const float x = uv.x + 0.35f * v.w;
-            const float3 c0 = make_float3(0.42f, 0.30f, 0.46f), c1 = make_float3(0.40f, 0.56f, 0.55f), c2 = make_float3(0.92f, 0.74f, 0.40f);
-            const float3 one = make_float3(1, 1, 1);
-            const float3 c = x < 1.0f ? c0 : x < 1.9f ? lerp3(c0, c1, x - 1.0f > 0.9f ? 1.0f : (x - 1.0f) / 0.9f) : x < 2.9f ? lerp3(c1, c2, x - 1.9f) : lerp3(c2, one, saturate((x - 2.9f) / 1.3f));
+            const float x = uv.x + 0.30f * v.w;
+            const float3 one = make_float3(1, 1, 1), pale = make_float3(0.97f, 1.06f, 1.12f), gold = make_float3(1.02f, 0.80f, 0.36f), blue = make_float3(0.26f, 0.40f, 0.62f),
+                         teal = make_float3(0.20f, 0.36f, 0.38f), dark = make_float3(0.16f, 0.17f, 0.20f), brown = make_float3(0.72f, 0.60f, 0.42f);
+            float3 c;
+            if (x < 2.7f) c = pale;
+            else if (x < 3.0f) c = lerp3(pale, gold, (x - 2.7f) / 0.3f);
+            else if (x < 3.35f) c = lerp3(gold, blue, (x - 3.0f) / 0.35f);
+            else if (x < 3.9f) c = lerp3(blue, teal, (x - 3.35f) / 0.55f);
+            else if (x < 4.6f) c = lerp3(teal, dark, (x - 3.9f) / 0.7f);
+            else if (x < 5.4f) c = lerp3(dark, brown, (x - 4.6f) / 0.8f);
+            else c = lerp3(brown, one, saturate((x - 5.4f) / 1.6f));
             s.f0 = s.f0 * lerp3(one, c, 0.75f);
         }
         break;

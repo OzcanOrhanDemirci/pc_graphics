@@ -405,7 +405,25 @@ public:
             name = a_.seq.stages[size_t(k)].name[lang];
             note = a_.seq.stages[size_t(k)].note[lang];
         }
-        const float fade = k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
+        // what is shown says itself: the field with the motor running, the stress at speed
+        const int v = a_.R.params.view;
+        if (v == 1 && a_.loadNow >= 0 && a_.loadNow < int(a_.loads.size())) {
+            const Json* f = nullptr;
+            for (const Json& r : a_.fieldInfo["files"].items)
+                if (r["name"].text() == a_.loads[size_t(a_.loadNow)].name) f = &r;
+            const double amps = f ? (*f)["current_rms_A"].number() : 0.0, nm = f ? (*f)["torque_avg_Nm"].number() : 0.0;
+            head.clear();
+            name = L("Motorun içi, çalışırken", "Inside the motor, running");
+            note = amps < 1.0 ? L("Akım yokken yalnız mıknatısların alanı. Çizgiler akının yolu; arasından hep aynı miktar geçer.", "No current: the magnets' field alone. The lines are the flux's way; the same amount passes between any two.")
+                              : L("Bakırdaki akım dönen bir alan kurar, rotorun mıknatısları onu izler: ", "The current in the copper sets up a turning field and the rotor's magnets follow it: ") + theme::num(amps, 0) + L(" A'de ", " A, ") + theme::num(nm, 0) + " Nm" + L(" (hesabımız).", " (computed).");
+        } else if (v == 2) {
+            const double q = a_.R.params.stressScale;
+            head.clear();
+            name = L("Rotor sacındaki gerilme", "Stress in the rotor's sheet");
+            note = L("Dış kenardaki ince köprü: manyetik alan onu istemez, merkezkaç kuvveti ister. En çok ", "The thin bridge at the rim: the field would rather have none, the centrifugal force needs it. At most ") +
+                   theme::num(a_.stressInfo["peak_MPa"]["all"].number() * q, 0) + L(" MPa; çeliğin akma sınırı ", " MPa; the steel yields at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) + ".";
+        }
+        const float fade = v ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
         const ui::TextStyle ts = theme::serif(S, 34.0f, ui::withAlpha(theme::text(), fade)), ns = theme::body(S, ui::withAlpha(theme::text(), 0.74f * fade)),
                             hs = theme::mono(S, 16.0f, ui::withAlpha(ui::hex(info_.accent), fade));
         const float w = std::min(S(980.0f), o.view.w * 0.5f);
@@ -441,7 +459,7 @@ public:
         for (const Json* j : {&a_.fieldInfo, &a_.stressInfo})
             for (const Json& a : (*j)["assumptions"][lk].items) as.push_back(a.text());
         const auto kind = [&](const std::string& k) {
-            return k == "exact solution" ? L("kesin çözüm", "exact solution") : k == "measured" || k.find("measur") != std::string::npos ? L("ölçüm, yayımlanmış", "measured, published") : k == "published" ? L("yayımlanmış", "published") : k == "computed" ? L("bizim ikinci yolumuz", "our second route") : k;
+            return k == "exact solution" ? L("kesin çözüm", "exact solution") : k == "measured" || k.find("measur") != std::string::npos ? L("ölçüm, yayımlanmış", "measured, published") : k == "published" ? L("yayımlanmış", "published") : k == "computed" || k == "computed another way" ? L("bizim ikinci yolumuz", "our second route") : k == "calculated by hand" ? L("elle hesap", "by hand") : k;
         };
         float h = pad + S(76.0f);
         std::vector<float> rh;
@@ -498,7 +516,7 @@ public:
         if (!v) return;
         const float top = v == 1 ? a_.R.params.bTop : a_.R.params.sTop;
         const std::string unit = v == 1 ? "T" : "MPa";
-        const float w = S(20.0f), h = S(420.0f), x = o.view.x + S(52.0f), y = o.view.y + 0.5f * (o.view.h - h) - S(60.0f);
+        const float w = S(20.0f), h = S(360.0f), x = o.view.x + S(52.0f), y = o.view.y + S(232.0f);   // clear of the panel below
         const int n = 84;
         for (int i = 0; i < n; ++i) {
             const float t = 1.0f - (i + 0.5f) / n;

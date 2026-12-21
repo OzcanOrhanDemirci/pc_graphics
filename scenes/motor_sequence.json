@@ -28,7 +28,7 @@
   {"u": 12, "eye": [-350, 1640, 1350], "at": [-230, 1410, 0]},
   {"u": 13, "eye": [-170, 1690, 2150], "at": [-70, 1300, 80]}
  ],
- "keys": {"pin_a*": [10.0, 10.65], "pin_b*": [10.17, 10.82], "pin_c*": [10.35, 11.0], "liner": [11.85, 12.1]},
+ "keys": {"pin_a*": [10.0, 10.65], "pin_b*": [10.17, 10.82], "pin_c*": [10.35, 11.0]},
  "turning": {"shaft": 1, "rotor_pack": 1, "magnet*": 1, "end_plate*": 1, "stack_nut*": 1, "stack_washer*": 1, "lock_washer*": 1, "resolver_rotor": 1, "resolver_nut*": 1, "resolver_washer*": 1, "bearing_de_inner": 1, "bearing_nde_inner": 1, "bearing_de_cage*": 0.396, "bearing_nde_cage*": 0.396, "bearing_de_ball": 0.396, "bearing_nde_ball": 0.396},
  "shown": {"rotor_sheet_s": [98, 99], "oring_sleeve": [-1, 8.0], "oring_sleeve_free": [8.0, 99], "stator_sheet": [12.0, 99]},
  "moves": [

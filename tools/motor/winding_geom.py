@@ -7,13 +7,14 @@ tool's radius), and psi, its climb out of the shell (the crown's step from one l
 side). The flat of the wire always lies on its shell. So nothing is a chord, every bend has the radius of a tool, and
 the wire's length is known: that is what lets the weld ends be untwisted without stretching the copper (vertex keys).
 
-    python tools/motor/winding_geom.py [names...]     builds all parts, or the named groups (pins, welds, jumpers, liner,
-                                                      leads, lacing), then proves the clearances
+    python tools/motor/winding_geom.py [names...]     builds everything and proves the clearances (about 3 minutes), or only
+                                                      the named groups: pins welds liner jumpers leads star sensor prove
+                                                      (label: only the numbers in the metadata, which every run writes last)
 """
 import json
 import sys
 from functools import lru_cache
-from math import acos, asin, atan2, ceil, cos, degrees, hypot, pi, radians, sin, sqrt, tan
+from math import acos, atan2, ceil, cos, degrees, hypot, pi, radians, sin, sqrt, tan
 from pathlib import Path
 
 import numpy as np
@@ -728,7 +729,6 @@ def _bead(seed):
         inside = np.where((dx > 0) & (dy > 0), np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)) < r, (x < ax) & (y < ay))
         lo, hi = np.where(inside, m, lo), np.where(inside, hi, m)
     wire = lo - 0.025
-    ray = np.where(ray > wire + 0.025, ray, ray)
     foot = np.minimum(ray, wire)
     over = np.clip((ray - wire) / 0.08, 0, 1)
     sag = g.uniform(-0.18, 0.18)
@@ -1378,7 +1378,7 @@ def build_leads():
         cu = (bare_shape.area + 2 * FING_W * FING_END + SP(P).area - pi * LUG["hole"] ** 2 / 4) * BAR_T
         info = p.save(**GROUP_W, **BAR_META, mass_g=round(cu * RHO_CU / 1000 + (coated.area * (BAR_T + 2 * COAT) - bare_shape.area * BAR_T) * 1.5 / 1000 + 3.1, 1),
                       copper_g=round(cu * RHO_CU / 1000, 1),
-                      fit=dict(tr="Pabuç M6 kelepçe somunlu; bağlantı bakırı üstten pencereden cıvatalanır (9 Nm, varsayım)",
+                      fit=dict(tr="Pabuç M6 pres somunlu; bağlantı bakırı üstten pencereden cıvatalanır (9 Nm, varsayım)",
                                en="Lug with an M6 clinch nut; the link is bolted on from above through the window (9 Nm, assumption)"),
                       note=dict(tr="Fazın iki paralel yolunu burada birleştirir: 500 A'in yarısı bir parmaktan, yarısı ötekinden girer. Muhafazaya değmeden stator ile birlikte dışarı kayar.",
                                 en="Joins the phase's two parallel paths: half of the 500 A enters through each finger. It stays inside the housing's bore, so the stator can slide out with it."),
@@ -1541,8 +1541,7 @@ def build_sensor():
                   fit=dict(tr="Yıldız barasının kenarına geçer, sensörü 6. katmanın tellerine bastırır", en="Grips the star bar's edge and holds the bead against the wires of layer 6"),
                   note=dict(tr="Sensör tele değmezse gösterdiği sıcaklık geç ve düşük kalır; klips bu teması sağlar.",
                             en="A sensor that does not touch the wire reads late and low; the clip keeps it in contact."),
-                  data=[num("Yeri", "Place", "weld end, layer 6", "assumption", "kaynak ucu, dış katman; sensör yuvasına en yakın yer", "the outer layer, nearest to the housing's sensor port")])
-    info2 = None
+                  data=[num("Yeri", "Place", ("kaynak ucu, 6. katman", "weld end, layer 6"), "assumption", "kaynak ucu, dış katman; sensör yuvasına en yakın yer", "the outer layer, nearest to the housing's sensor port")])
     print(f"  sensor_clip: {info['triangles']} triangles, inverted {info['inverted']}, volume {info['volume_mm3']:.0f} mm3")
 
     q = M.Part("sensor_ntc", tr="Sargı sıcaklık sensörü (NTC)", en="Winding temperature sensor (NTC)")
@@ -1815,11 +1814,12 @@ def prove():
 # ------------------------------------------------------------------------------------------- what an engineer asks first
 def num(tr, en, value, source, ref_tr="", ref_en=None):
     """One labelled number of the metadata: "standard" (the ref names it), "computed" (from what) or "assumption" (ours).
-    The value is written the English way; Turkish gets its decimal comma."""
+    Values and refs are written with a decimal point; the Turkish ones get their comma here."""
     import re
-    value = str(value)
-    return dict(name=dict(tr=tr, en=en), value=dict(tr=re.sub(r"(?<=\d)\.(?=\d)", ",", value), en=value), source=source,
-                ref=dict(tr=ref_tr, en=ref_tr if ref_en is None else ref_en))
+    comma = lambda x: re.sub(r"(?<=\d)\.(?=\d)", ",", x)
+    vt, ve = value if isinstance(value, tuple) else (comma(str(value)), str(value))
+    return dict(name=dict(tr=tr, en=en), value=dict(tr=vt, en=ve), source=source,
+                ref=dict(tr=comma(ref_tr), en=ref_tr if ref_en is None else ref_en))
 
 
 def _info(pid):
@@ -1855,18 +1855,20 @@ def label():
     mm = lambda k: next((v["mm"] for n, v in chk.items() if n.startswith(k)), None)
     least = [mm("crown: between pins of one"), mm("crown: between layer pairs"), mm("weld end: neighbouring legs"), mm("weld end: crossing legs")]
     least = min(v for v in least if v is not None) if any(v is not None for v in least) else None
-    wind = [num("İletken", "Conductor", f"{WB:.2f} × {HB:.2f} mm, R {RB:.1f}", A_, f"kesit {A_CU:.2f} mm²; emaye her yanda {D.WIRE_INS:.2f} mm, 240 sınıfı poliimid (IEC 60317-47)".replace(".", ",", 1),
+    wind = [num("İletken", "Conductor", f"{WB:.2f} × {HB:.2f} mm, R {RB:.1f}", A_, f"kesit {A_CU:.2f} mm²; emaye her yanda {D.WIRE_INS:.2f} mm, 240 sınıfı poliimid (IEC 60317-47)",
                 f"section {A_CU:.2f} mm²; enamel {D.WIRE_INS:.2f} mm a side, class 240 polyimide (IEC 60317-47)"),
-            num("Oluk doluluk oranı, bakır", "Slot fill, copper", f"{100 * m['fill']:.0f} %", C, f"6 × {A_CU:.2f} mm² / {m['slot']:.1f} mm² oluk".replace(".", ","), f"6 × {A_CU:.2f} mm² / {m['slot']:.1f} mm² of slot"),
-            num("Faz başına seri sarım, paralel yol", "Turns in series a phase, parallel paths", "24, 2", C, "48 iletken seri; her yol bütün katmanlardan ve iki oluktan eşit pay alır", "48 conductors in series; each path takes an equal share of every layer and of both slots"),
+            num("Oluk doluluk oranı, bakır", "Slot fill, copper", f"{100 * m['fill']:.0f} %", C, f"6 × {A_CU:.2f} mm² / {m['slot']:.1f} mm² oluk", f"6 × {A_CU:.2f} mm² / {m['slot']:.1f} mm² of slot"),
+            num("Faz başına seri sarım, paralel yol", "Turns in series a phase, parallel paths", ("24 sarım, 2 yol", "24 turns, 2 paths"), C, "48 iletken seri; her yol bütün katmanlardan ve iki oluktan eşit pay alır", "48 conductors in series; each path takes an equal share of every layer and of both slots"),
             num("Bakır kütlesi, bütün sarım", "Copper mass, whole winding", f"{m['copper_kg']:.2f} kg", C, "144 toka, 6 köprü, 156 kaynak, baralar", "144 pins, 6 jumpers, 156 welds, bars"),
-            num("Faz direnci (DC), 20 / 120 °C", "Phase resistance (DC), 20 / 120 °C", f"{m['R20']:.1f} / {m['R120']:.1f} mΩ", C, f"yol {sum(m['path'].values()) / 2000:.2f} m; 58 MS/m, 0,393 %/K (IEC 60028); kaynak dirençleri hariç".replace(".", ",", 1),
+            num("Faz direnci (DC), 20 / 120 °C", "Phase resistance (DC), 20 / 120 °C", f"{m['R20']:.1f} / {m['R120']:.1f} mΩ", C, f"yol {sum(m['path'].values()) / 2000:.2f} m; 58 MS/m, 0,393 %/K (IEC 60028); kaynak dirençleri hariç",
                 f"path {sum(m['path'].values()) / 2000:.2f} m; 58 MS/m, 0.393 %/K (IEC 60028); without the welds' own resistance")]
     if least is not None:
-        wind.append(num("Teller arasında en dar hava, oluk dışında", "Least air between wires outside the slots", f"{least:.2f} mm", C, "144 tokanın hepsi birbirine karşı ölçüldü; yan yana kollar "
-                        f"{min(mm('crown: between pins of one'), mm('weld end: neighbouring legs')):.2f} mm".replace(".", ","), f"all 144 pins measured against each other; side by side legs {min(mm('crown: between pins of one'), mm('weld end: neighbouring legs')):.2f} mm"))
+        side = mm("weld end: neighbouring legs")
+        wind.append(num("Teller arasında en dar hava, oluk dışında", "Least air between wires outside the slots", f"{least:.2f} mm", C,
+                        f"144 tokanın hepsi birbirine karşı ölçüldü; en dar yer taçta iki katmanın kesiştiği nokta, kaynak ucunda yan yana kollar {side:.2f} mm",
+                        f"all 144 pins measured against each other; the narrowest is where two layers cross in the crown, legs side by side at the weld end {side:.2f} mm"))
     wind += [num("Akım yoğunluğu, 500 A", "Current density at 500 A", f"{m['J']:.1f} A/mm²", C, "faz akımı iki yola bölünür; kısa süreli tepe", "the phase current splits into two paths; short-time peak"),
-             num("Ortalama iletken boyu", "Mean length of a conductor", f"{m['mean']:.0f} mm", C, f"%{100 * m['ends']:.0f}'i çekirdeğin dışında, sarım başlarında", f"{100 * m['ends']:.0f} % of it outside the core, in the end windings"),
+             num("Ortalama iletken boyu", "Mean length of a conductor", f"{m['mean']:.0f} mm", C, f"sarım başlarında, çekirdeğin dışında kalan pay %{100 * m['ends']:.0f}", f"{100 * m['ends']:.0f} % of it outside the core, in the end windings"),
              num("Büküm iç yarıçapı", "Bend, inside radius", f"{R_EDGE - WI / 2:.2f} mm", A_, "tel eninin bir katı", "one wire width"),
              num("Taç ve kaynak ucu, çekirdek yüzünden", "Crown and weld end, from the core's face", f"{mm('axial: furthest point of the crown') - HALF if mm('axial: furthest point of the crown') else 0:.1f} / {mm('axial: furthest point of the weld') - HALF if mm('axial: furthest point of the weld') else 0:.1f} mm", C, "")]
     of = {}
@@ -1894,7 +1896,7 @@ def label():
                    num("Oluk kesitindeki payı", "Its share of the slot", f"{100 * 2 * (D.SLOT_W + D.SLOT_BOTTOM_R - D.SLOT_TOP_R) * D.LINER_T / m['slot']:.0f} %", C, "bu yüzden ince tutulur: ısı da buradan geçer", "the reason to keep it thin: the heat has to pass it too")]
     bar = [num("Sac kalınlığı", "Sheet", f"{BAR_T:.1f} mm", A_, "kaplama her yanda 0,3 mm epoksi", "0.3 mm of epoxy coat a side"),
            num("Bant kesiti", "Section of the band", f"{BAR_T * (PLATE_R[1] - PLATE_R[0]):.0f} mm²", C, f"500 A'de {500 / (BAR_T * (PLATE_R[1] - PLATE_R[0])):.0f} A/mm², telden az", f"{500 / (BAR_T * (PLATE_R[1] - PLATE_R[0])):.0f} A/mm² at 500 A, less than in the wire"),
-           num("Cıvata", "Bolt", "M6", A_, "kelepçe somunlu, üstten sıkılır", "into a clinch nut, tightened from above"),
+           num("Cıvata", "Bolt", "M6", A_, "pres somuna, üstten sıkılır", "into a clinch nut, tightened from above"),
            num("En dış noktası", "Furthest point from the axis", f"{mm('bars: largest') or 0:.1f} mm", C, "muhafazanın 120 mm yarıçaplı deliğinden kayar", "slides through the housing's bore, radius 120 mm")]
     for q in "uvw":
         of[f"lead_{q}"] = bar

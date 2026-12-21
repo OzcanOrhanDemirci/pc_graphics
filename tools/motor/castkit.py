@@ -1507,9 +1507,7 @@ def to_part(part, s, book, f, cast_tags, mirror=False):
     lut = np.zeros(max(ids) + 1, np.int64)
     for g, i in ids.items():
         lut[g] = i
-    # drop triangles without area
-    area = np.linalg.norm(np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]), axis=1) / 2
-    keep = area > 1e-10
+    keep = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])      # slivers stay: they keep it closed
     T, G = T[keep], G[keep]
     if mirror:
         V, N, T = V * (1, 1, -1), N * (1, 1, -1), T[:, ::-1]

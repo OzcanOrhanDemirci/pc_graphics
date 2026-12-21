@@ -401,8 +401,8 @@ def runout_cutter(part, d, P, z_end, z_run, m, face, right_hand=True):
     return turn(part, outline(c), m) - rod
 
 
-# hexagon flange bolts, small series (EN 1662): s, flange diameter, head height, flange rim, seat diameter
-FLANGE_BOLT = {5: dict(s=8.0, dc=11.4, k=5.8, c=1.0, P=0.8, dw=9.4), 6: dict(s=8.0, dc=13.6, k=6.6, c=1.1, P=1.0, dw=11.6), 8: dict(s=10.0, dc=17.0, k=8.1, c=1.2, P=1.25, dw=14.9)}
+# hexagon flange bolts, small series (EN 1662: s, flange diameter, greatest head height, flange rim, pitch; dw is ours)
+FLANGE_BOLT = {5: dict(s=7.0, dc=11.4, k=5.5, c=1.0, P=0.8, dw=9.4), 6: dict(s=8.0, dc=13.6, k=6.8, c=1.1, P=1.0, dw=11.6), 8: dict(s=10.0, dc=17.0, k=8.4, c=1.2, P=1.25, dw=14.9)}
 
 
 def bolt_head(part, q, Z, m, grow=0.0):
@@ -442,7 +442,7 @@ def flange_bolt(pid, d, L, tr, en, mark="10.9", thread_from=None, stripe=True, b
     solid_ = bolt_head(p, q, Z, m) + shank + neck
     solid_ = solid_ - runout_cutter(p, float(d), P, -L, zr, m, th)
     if mark:
-        g = letters(mark, 1.9 if d >= 8 else 1.45)
+        g = letters(mark, 1.9 if d >= 8 else 1.25)
         for poly in getattr(g, "geoms", [g]):
             solid_ = solid_ + slab(p, poly, k - 0.6, k - 0.27, fz, fz, fz)
     if stripe:

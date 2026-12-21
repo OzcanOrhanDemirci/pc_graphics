@@ -47,7 +47,7 @@ SEAT_D = 17.6                                  # the machined seat under an M8 f
 # the terminal box (its outside is dims.TERMINAL_BOX at the lid face)
 BX, BZ0, BZ1, Y_LID = D.TERMINAL_BOX["x"][1], D.TERMINAL_BOX["z"][0], D.TERMINAL_BOX["z"][1], D.TERMINAL_BOX["y_face"]
 BOX_WALL, BOX_R = 6.5, 13.0                    # wall at the lid face, outer corner radius
-IN_X, IN_Z0, IN_Z1, IN_R = 55.5, -105.4, -40.5, 7.0          # the cavity at the lid face: room for a socket on the lugs
+IN_X, IN_Z0, IN_Z1, IN_R = 55.5, -105.9, -40.5, 7.0          # the cavity at the lid face: room for a socket on the lugs
 R_COL = 6.5                                    # the columns round the lid's screws
 LID_BOLTS = [(sx * 55.9, BZ0 + 6.1) for sx in (-1, 1)] + [(sx * 15.5, -109.7) for sx in (-1, 1)] + \
             [(sx * 55.9, BZ1 - 6.1) for sx in (-1, 1)] + [(sx * 15.5, BZ1 - 6.1) for sx in (-1, 1)]       # (x, z)
@@ -66,7 +66,7 @@ BLOCK_SCREWS = [(-18.0, -72.0), (18.0, -72.0)]                                  
 # coolant ports: at dims' angle on the barrel, but the boss, its face and the thread lie along the slide's pull (x)
 X_PORT = 133.0
 PORT_BOSS_D, PORT_SEAT_D, PORT_BORE = 37.0, 31.0, 15.0
-G12 = dict(thread="G1/2", pitch=1.814, minor=18.631, core=19.0, drill=17.5, depth=14.0, csk=21.4)
+PORT_PRESS_D, PORT_PRESS_L = 19.0, 13.0        # H7: the tube is pressed in with sealant
 
 Y_FEET = -150.0
 FEET_X, FEET_Z = 75.0, 62.0
@@ -91,6 +91,27 @@ LV_OPEN = dict(y=-27.0, w=26.0, h=14.0, r=3.0, z=-140.0, screw_dx=19.0)       # 
 
 def polar(r, a, z):
     return [round(r * cos(radians(a)), 4), round(r * sin(radians(a)), 4), round(z, 4)]
+
+
+def gasket_path(step=0.2):
+    """The centre line of the lid's gasket groove: the cavity's edge, GASKET_OFF further out. [x, z] points, closed."""
+    from skimage.measure import find_contours
+
+    @K.njit
+    def grid(x, z):
+        out = np.empty((len(x), len(z)))
+        for i in range(len(x)):
+            for j in range(len(z)):
+                out[i, j] = box_cavity(x[i], z[j], 0.0)
+        return out
+    x, z = np.arange(-BX - 4, BX + 4, step), np.arange(BZ0 - 4, BZ1 + 4, step)
+    q = max(find_contours(grid(x, z), GASKET_OFF), key=len)
+    q = np.stack([x[0] + q[:, 0] * step, z[0] + q[:, 1] * step], 1)
+    keep = [0]
+    for i in range(1, len(q)):
+        if np.linalg.norm(q[i] - q[keep[-1]]) > 0.35:
+            keep.append(i)
+    return np.round(np.vstack([q[keep], q[:1]]), 3).tolist()
 
 
 def interfaces():
@@ -137,7 +158,7 @@ def interfaces():
                                    "held by the two M6 at its ends, keeps the glands in; keep it above y 139.5 (the "
                                    "NDE shield passes below) and below y 171.5 (the lid)"),
             "coolant_ports": [dict(name=n, point=[s * X_PORT, round(R_OUT * sin(radians(p["angle"])), 4), p["z"]],
-                                   outward=[s, 0, 0], thread="G1/2 (ISO 228), 14 deep", core=19.0, spot_face_d=PORT_SEAT_D,
+                                   outward=[s, 0, 0], press_d=PORT_PRESS_D, press_depth=PORT_PRESS_L, fit="H7", spot_face_d=PORT_SEAT_D,
                                    through_d=PORT_BORE, jacket_r=R_BORE,
                                    note="axis along x, the slide's pull (not radial)")
                               for n, s, p in (("in", -1, D.COOLANT_PORTS[0]), ("out", 1, D.COOLANT_PORTS[1]))],
@@ -178,7 +199,8 @@ def interfaces():
             "bolt_seat_z": Z_DE_SEAT,
         },
         "shield_nde": {
-            "spigot": dict(d=D.SPIGOT_D, z=[-Z_END, -Z_END + D.SPIGOT_L], fit="h7"),
+            "spigot": dict(d=D.SPIGOT_D, z=[-Z_END, -Z_END + D.SPIGOT_L], fit="h7", left_out_deg=[71.5, 108.5],
+                           note="left out at the top: 8 mm of air round the leads' lugs"),
             "bearing_seat": dict(d=D.BEARING_NDE["D"], z=[D.WAVE_SPRING["z0"], D.BEARING_NDE["z1"] + 1.0], fit="H7",
                                  spring_shoulder_z=D.WAVE_SPRING["z0"], shoulder_d=[46.0, 62.0]),
             "resolver_stator_seat": dict(d=D.RESOLVER["stator_od"], z=[D.RESOLVER["z0"], D.RESOLVER["z1"]], fit="H7",
@@ -206,7 +228,7 @@ def interfaces():
             "underside_y": Y_LID, "head_seat_y": Y_LID + LID_T,
             "gasket": dict(kind="moulded cord in a groove of the lid's underside", cord=2.4, groove_w=2.4, groove_depth=1.7,
                            path="runs 1.9 mm outside the cavity's edge, inside the eight screws; its centre line is in "
-                                "`path_xz` (closed)"),
+                                "`path_xz` (closed)", path_xz=gasket_path()),
         },
     }
     out = P.GEN
@@ -320,7 +342,7 @@ R_LOW = R_OUT + 0.5 * (R_RIB - R_OUT)          # the low ribs' tops
 LID = np.array(LID_BOLTS)
 BZM, BHZ = (BZ0 + BZ1) / 2, (BZ1 - BZ0) / 2
 CZM, CHZ = (IN_Z0 + IN_Z1) / 2, (IN_Z1 - IN_Z0) / 2
-WZM, WHZ = -95.9, 8.4                          # the window: its -z side runs on from the cavity's wall
+WZM, WHZ = -96.25, 8.75                        # the window: its -z side runs on from the cavity's wall
 LANDS = np.array(BLOCK_LANDS)
 BLK_M, BLK_H = (BLOCK_Z[0] + BLOCK_Z[1]) / 2, (BLOCK_Z[1] - BLOCK_Z[0]) / 2
 PAD_X, PAD_HZ = 58.5, 14.6
@@ -488,9 +510,13 @@ SI = Z_END - 0.6                               # the inner face of the shields' 
 SO = 118.2                                     # and its outer face
 
 
+GAP_C, GAP_S = cos(radians(18.5)), sin(radians(18.5))      # half the opening in the NDE spigot, at the top
+
+
 @K.helper
-def shield_common(x, y, s, r, r_web):
-    """What the two shields share: web, rim with its raised seats, spigot. r_web: the rim's inner edge."""
+def shield_common(x, y, s, r, r_web, gap):
+    """What the two shields share: web, rim with its raised seats, spigot. r_web: the rim's inner edge. gap: below 0
+    where the spigot is left out."""
     o = outline_shield(x, y)
     top = s - 122.6
     pad = meet(ringdots(x, y, R_PCD, D.SHIELD_BOLT_ANGLE0, D.SHIELD_BOLTS) - 9.6 + (s - 122.6) * TD, s - Z_DE_SEAT - ALLOW, 0.4)
@@ -500,8 +526,8 @@ def shield_common(x, y, s, r, r_web):
     d = union(web, rim, 2.5)
     # the inner face; the spigot stands out of it
     inner = SI - s
-    sp = max(r - 121.3, 113.0 + (s - Z_END) * TD - r, Z_END - D.SPIGOT_L - ALLOW - s)
-    face = max(Z_END - ALLOW - s, 119.0 - r)
+    sp = meet(max(r - 121.3, 113.0 + (s - Z_END) * TD - r, Z_END - D.SPIGOT_L - ALLOW - s), -gap, 1.5)
+    face = max(Z_END - ALLOW - s, (121.2 if gap < 0.0 else 119.0) - r)
     inner = min(inner, face)
     return d, inner, sp
 
@@ -509,7 +535,7 @@ def shield_common(x, y, s, r, r_web):
 @K.field
 def f_shield_de(x, y, s):
     r = math.sqrt(x * x + y * y)
-    d, inner, sp = shield_common(x, y, s, r, 100.0)
+    d, inner, sp = shield_common(x, y, s, r, 100.0, 1000.0)
     # the gearbox land
     q = max(r - 119.6 + (s - 122.6) * TD, 98.7 - r, s - GEAR["z"] - ALLOW)
     d = union(d, q, 1.5)
@@ -543,7 +569,8 @@ def f_shield_de(x, y, s):
 @K.field
 def f_shield_nde(x, y, s):
     r = math.sqrt(x * x + y * y)
-    d, inner, sp = shield_common(x, y, s, r, 113.5)
+    # the leads' lugs lie under the top of this shield: there the spigot is left out, so that 8 mm of air stay round them
+    d, inner, sp = shield_common(x, y, s, r, 113.5, abs(x) * GAP_C - y * GAP_S if y > 0 else 1000.0)
     # the resolver's housing: a thick round boss, milled in front
     zc = -RES_FACE_Z
     hub = max(r - RES["land_d"] / 2 - (zc - s) * TD, s - zc - ALLOW)
@@ -815,7 +842,7 @@ def housing(h=0.3, tol=0.007, ndev=2.0):
     for e, q in ((-1, D.COOLANT_PORTS[0]), (1, D.COOLANT_PORTS[1])):
         o = (e * X_PORT, Y_PORT, q["z"])
         c.spotface(o, (e, 0, 0), 21.0, 4.0, 0.14, 1.6)
-        c.tapped(o, (e, 0, 0), G12, major=20.955, seg=96)
+        c.bore(o, (e, 0, 0), PORT_PRESS_D / 2, PORT_PRESS_L, 0.4, 1.0, feed=0.08, ra=0.8)
         c.bore(o, (e, 0, 0), PORT_BORE / 2, 31.0, 0.0, drilled=True, feed=0.2, ra=3.2, brk=0.7)
     # feet
     c.plane(K.rounded_rect(94, 80, 5), (0, Y_FEET, 0), (0, -1, 0), 5.0, x, 40.0, 1.2, 60.0, 3.2, xdir=z)
@@ -852,7 +879,7 @@ def housing(h=0.3, tol=0.007, ndev=2.0):
     return _finish("housing", body, book, c, f, cast, dict(
         names=("Gövde", "Housing"),
         process=dict(tr="Basınçlı döküm (dört maça sürgüsü), kumlama, tek bağlamada işleme", en="High-pressure die cast (four slides), shot blasted, machined"),
-        fit=dict(tr="Stator kovanı 240 H8/f7 içinde kayar, iki o-ring sızdırmaz; kapaklar 20 adet M8 (24 Nm)", en="The stator's sleeve slides in 240 H8/f7 on two o-rings; the shields sit on twenty M8 (24 Nm)"),
+        fit=dict(tr="Stator kovanı 240 H8/f7 içinde kayar, iki o-ring sızdırmaz; kapaklar 20 adet M8 (24 Nm), birleşme yüzlerinde sıvı conta", en="The stator's sleeve slides in 240 H8/f7 on two o-rings; the shields are held by twenty M8 (24 Nm), sealed by a liquid gasket on the joint faces"),
         note=dict(tr="Su ceketinin dış duvarı ve motorun taşıyıcısı. Kaburgalar cıvata göbeklerinden gömlek boyunca kafes gibi yürür; yan yüzleri ışınsal değil, onları oluşturan kalıp sürgüsünün çekiş yönüne paraleldir.",
                   en="The water jacket's outer wall and the motor's backbone. The ribs run from the bolt bosses round the jacket like a truss; their flanks are not radial but lie along the pull of the die slide that forms them.")))
 
@@ -889,7 +916,7 @@ def shield_de(h=0.3, tol=0.007, ndev=2.0):
     return _finish("shield_de", body, book, c, f, cast, dict(
         names=("Tahrik tarafı kapağı", "Drive-end shield"),
         process=dict(tr="Basınçlı döküm, kumlama, yatak ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing seat and spigot turned in one clamping"),
-        fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm); 6207 dış bileziği 72 H7 içinde", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm); the 6207's outer ring in 72 H7"),
+        fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm), sıvı conta (silikon); 6207 dış bileziği 72 H7 içinde", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm), liquid gasket (silicone); the 6207's outer ring in 72 H7"),
         note=dict(tr="Şanzımanın bağlandığı yüz: 200 H7 merkezleme, altı M8, iki pim. Yatağın dış bileziğini bu kapağın omzu tutar; rotorun eksenel konumu buradan ölçülür. Alttaki yarık, şanzımandan sızan yağa çıkış verir.",
                   en="The face the gearbox bolts to: a 200 H7 pilot, six M8, two dowels. This shield's shoulder holds the bearing's outer ring, so the rotor's axial position is measured from here. The slot at the bottom lets oil that leaks from the gearbox out.")))
 
@@ -922,7 +949,7 @@ def shield_nde(h=0.3, tol=0.007, ndev=2.0):
     return _finish("shield_nde", body, book, c, f, cast, dict(
         names=("Tahrik karşısı kapağı", "Non-drive-end shield"),
         process=dict(tr="Basınçlı döküm, kumlama, yatak, resolver ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing, resolver and spigot diameters turned in one clamping"),
-        fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm); 6206 dış bileziği 62 H7 içinde kayar", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm); the 6206's outer ring slides in 62 H7"),
+        fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm), sıvı conta (silikon); 6206 dış bileziği 62 H7 içinde kayar", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm), liquid gasket (silicone); the 6206's outer ring slides in 62 H7"),
         note=dict(tr="Dalgalı yay bu kapağın omzuna dayanır ve iki yatağa ön yük verir; mil ısınıp uzadıkça bu taraftaki yatak yuvasında kayar. Dıştaki 80 H7 yuva resolver statorunu mile eş merkezli tutar.",
                   en="The wave spring rests on this shield's shoulder and preloads both bearings; as the shaft warms and grows, the bearing slides in its seat at this end. The 80 H7 seat outside holds the resolver's stator concentric with the shaft.")))
 
