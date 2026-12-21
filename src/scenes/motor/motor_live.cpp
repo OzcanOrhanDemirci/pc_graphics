@@ -60,6 +60,7 @@ public:
                    {{L("Tekerlek", "Wheel"), L("Parçalarına ayır, geri topla", "Take apart, put back")},
                     {"←|→", L("Önceki, sonraki adım", "Previous, next step")},
                     {L("Boşluk", "Space"), L("Motoru çalıştır, durdur", "Run the motor, stop it")},
+                    {"1|2|3", L("Metal, manyetik alan, gerilme", "Metal, magnetic field, stress")},
                     {"R", L("Başa dön", "Back to the start")}}},
                   {L("Bakış", "Looking"),
                    {{L("Fare", "Mouse"), L("Etrafa bak", "Look around")},
@@ -107,6 +108,7 @@ public:
             return;
         default:
             a_.applyLook();
+            a_.loadPhysics();
             a_.pose(0.0f, 0.0f, true);
             a_.bakeRoom();
             if (!a_.setDlss(true)) std::fprintf(stderr, "motor: DLSS-RR: %s\n", a_.R.dlssError.c_str());
@@ -117,6 +119,13 @@ public:
             st.fraction = 1.0f;
             st.done = true;
         }
+    }
+
+    bool hasField() const { return !a_.loads.empty(); }
+    bool hasStress() const { return a_.R.params.stressTex != 0; }
+    void setView(int k) {
+        if ((k == 1 && !hasField()) || (k == 2 && !hasStress())) return;
+        a_.R.params.view = k;
     }
 
     void home() {
@@ -143,12 +152,17 @@ public:
                 led_ = led_ || length(vel_) < 1.0f;
             }
             if (e.id == "run") running_ = !running_;
+            if (e.id == "view" && e.item >= 0) setView(e.item);
+            if (e.id == "amps" && e.item >= 0) a_.loadNow = std::min(e.item, int(a_.loads.size()) - 1);
+            if (e.id == "rpm") a_.rpm = std::round(e.value * 21600.0f / 200.0f) * 200.0f;
         }
         if (in.pressed(GLFW_KEY_TAB)) {
             look_ = !look_;
             host.captureMouse(look_);
         }
         if (in.pressed(GLFW_KEY_R)) home();
+        for (int k = 0; k < 3; ++k)
+            if (in.pressed(GLFW_KEY_1 + k)) setView(k);
         if (in.pressed(GLFW_KEY_UP)) a_.exposureEv += 0.25f;
         if (in.pressed(GLFW_KEY_DOWN)) a_.exposureEv -= 0.25f;
         if (in.pressed(GLFW_KEY_SPACE)) running_ = !running_;
@@ -179,6 +193,7 @@ public:
         move(host, in, dt, u_ != before);
         a_.render(dt);
         seen_ = a_.R.pickAt(a_.width / 2, a_.height / 2);
+        value_ = a_.R.params.view ? a_.R.valueAt(a_.width / 2, a_.height / 2) : -1.0f;
         const int part = seen_ < a_.insts.size() ? a_.instPart[seen_] : -1;
         if (part != aimed_) {
             aimed_ = part;
@@ -362,6 +377,56 @@ public:
         const float nw = std::min(w, ui::measure(note, ns));
         ui::textWrapped(cx - 0.5f * nw, y + S(8.0f), w, note, ns, 1.35f);
         card(o, S, lang);
+        scale(o, S);
+    }
+
+    // the colours' meaning, and the number at the middle of the view
+    void scale(const app::Overlay& o, const theme::Scale& S) {
+        const int v = a_.R.params.view;
+        if (!v) return;
+        const float top = v == 1 ? a_.R.params.bTop : a_.R.params.sTop;
+        const std::string unit = v == 1 ? "T" : "MPa";
+        const float w = S(20.0f), h = S(420.0f), x = o.view.x + S(52.0f), y = o.view.y + 0.5f * (o.view.h - h) - S(60.0f);
+        const int n = 84;
+        for (int i = 0; i < n; ++i) {
+            const float t = 1.0f - (i + 0.5f) / n;
+            ui::rect({x, y + h * i / n, w, h / n + 1.0f}, heat(t));
+        }
+        ui::stroke({x, y, w, h}, ui::hex(0xFFFFFF, 0.25f), 0.0f, 1.0f);
+        const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text());
+        const int steps = v == 1 ? int(top / 0.5f) : int(top / 100.0f);
+        for (int i = 0; i <= steps; ++i) {
+            const float q = v == 1 ? 0.5f * i : 100.0f * i, yy = y + h * (1.0f - q / top);
+            ui::rect({x + w, yy - 0.5f, S(7.0f), 1.0f}, ui::hex(0xFFFFFF, 0.5f));
+            ui::text(x + w + S(13.0f), yy - S(10.0f), theme::num(q, v == 1 ? 1 : 0) + (i == steps ? " " + unit : ""), tick);
+        }
+        ui::text(x, y - S(58.0f), v == 1 ? L("Akı yoğunluğu |B|", "Flux density |B|") : L("Von Mises gerilmesi", "Von Mises stress"), title);
+        ui::text(x, y - S(33.0f), v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress"),
+                 theme::small(S, theme::faint()));
+        if (u_ > 4.3f || v == 2) {
+            const std::string t = v == 1 ? L("Alan, motor topluyken hesaplandı", "Computed for the motor together") : theme::thousands((unsigned long long)(a_.rpm)) + L(" d/dk'da", " rpm");
+            ui::text(x, y + h + S(16.0f), t, theme::small(S, theme::faint()));
+        }
+        if (value_ >= 0.0f && look_) {
+            const std::string t = theme::num(value_, v == 1 ? 2 : 0) + " " + unit;
+            const ui::TextStyle ms = theme::mono(S, 21.0f, theme::text());
+            const float mx = o.view.x + 0.5f * o.view.w + S(16.0f), my = o.view.y + 0.5f * o.view.h - S(34.0f), tw = ui::measure(t, ms);
+            ui::rect({mx - S(8.0f), my - S(4.0f), tw + S(16.0f), S(32.0f)}, ui::hex(0x101216, 0.72f), S(8.0f));
+            ui::text(mx, my, t, ms);
+        }
+    }
+    static ui::Color heat(float t) {
+        t = 0.04f + 0.94f * t;
+        const double c[7][3] = {{0.0002189403691192265, 0.001651004631001012, -0.01948089843709184}, {0.1065134194856116, 0.5639564367884091, 3.932712388889277},
+                                {11.60249308247187, -3.972853965665698, -15.9423941062914},         {-41.70399613139459, 17.43639888205313, 44.35414519872813},
+                                {77.162935699427, -33.40235894210092, -81.80730925738993},          {-71.31942824499214, 32.62606426397723, 73.20951985803202},
+                                {25.13112622477341, -12.24266895238567, -23.07032500287172}};
+        double v[3];
+        for (int k = 0; k < 3; ++k) {
+            v[k] = c[6][k];
+            for (int i = 5; i >= 0; --i) v[k] = v[k] * t + c[i][k];
+        }
+        return {float(std::clamp(v[0], 0.0, 1.0)), float(std::clamp(v[1], 0.0, 1.0)), float(std::clamp(v[2], 0.0, 1.0)), 1.0f};
     }
 
     // the piece looked at: what it is, what it is made of and how, how it sits, what it weighs
@@ -415,6 +480,36 @@ public:
         const int k = stage();
         c.text = k < 0 ? L("toplu", "together") : std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
         s.controls.push_back(c);
+        if (hasField() || hasStress()) {
+            app::Control v;
+            v.kind = app::Control::Kind::Choice;
+            v.id = "view";
+            v.title = L("Göster", "Show");
+            v.items = {L("Metal", "Metal"), L("Manyetik alan", "Magnetic field")};
+            if (hasStress()) v.items.push_back(L("Gerilme", "Stress"));
+            v.active = a_.R.params.view;
+            v.section = true;
+            s.controls.push_back(v);
+            if (a_.R.params.view == 1 && a_.loads.size() > 1) {
+                app::Control q;
+                q.kind = app::Control::Kind::Choice;
+                q.id = "amps";
+                q.title = L("Akım", "Current");
+                for (const auto& l : a_.loads) q.items.push_back(num(l.amps, 0) + (l.amps > 0 ? " A" : ""));
+                q.active = a_.loadNow;
+                s.controls.push_back(q);
+            }
+            if (a_.R.params.view == 2) {
+                app::Control q;
+                q.kind = app::Control::Kind::Slider;
+                q.id = "rpm";
+                q.title = L("Devir", "Speed");
+                q.value = a_.rpm / 21600.0f;
+                q.mark = 18000.0f / 21600.0f;
+                q.text = theme::thousands((unsigned long long)(a_.rpm)) + L(" d/dk", " rpm");
+                s.controls.push_back(q);
+            }
+        }
         app::Control b;
         b.kind = app::Control::Kind::Button;
         b.id = "run";
@@ -472,7 +567,7 @@ private:
     std::vector<float> probe_;
     unsigned int seen_ = 0xFFFFFFFFu;
     int aimed_ = -1, card_ = -1;
-    float aimedFor_ = 0.0f, cardAlpha_ = 0.0f;
+    float aimedFor_ = 0.0f, cardAlpha_ = 0.0f, value_ = -1.0f;
 };
 
 }   // namespace

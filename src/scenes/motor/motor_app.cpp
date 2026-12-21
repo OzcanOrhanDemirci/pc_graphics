@@ -112,7 +112,7 @@ bool MotorApp::loadParts(std::string& err) {
         }
         float a, b;
         seq.keyWindow(p.id, a, b);
-        const int k = R.addPart(m, a, b);
+        const int k = R.addPart(m);
         keyA_.push_back(a);
         keyB_.push_back(m.keys > 1 ? b : -1.0f);
         for (size_t c = 0; c < p.places.size(); ++c) {
@@ -122,6 +122,25 @@ bool MotorApp::loadParts(std::string& err) {
             i.stage = p.world;
             i.now = i.last = p.world ? p.places[c] : mulMat(toWorld_, p.places[c]);
             insts.push_back(i);
+            // where its field was computed: the stator's frame, or the rotor's without the pack's own turn
+            const Mat34& at = p.places[c];
+            const float3 mid = (p.lo + p.hi) * 0.5f;
+            const float z = at[8] * mid.x + at[9] * mid.y + at[10] * mid.z + at[11];
+            const int pack = std::clamp(int((z + 70.0f) / 35.0f), 0, 3);
+            i.field = at;
+            if (p.id == "stator_core" || p.id == "stator_sheet") i.role = 1;
+            else if (p.id == "rotor_pack" || p.id == "rotor_sheet_s" || p.id.rfind("magnet", 0) == 0) {
+                i.role = p.id.rfind("magnet", 0) == 0 ? 3 : 2;
+                i.skew = (float(pack) - 1.5f) * 1.875f * 0.0174533f;
+                i.field = mulMat(rotation34(make_float3(0, 0, 1), -i.skew, make_float3(0, 0, 0)), at);
+            }
+            const Json& ph = p.meta["phase"];
+            if (p.group == "winding" && c < ph.items.size()) {
+                const std::string n = ph[c].text();
+                i.role = n.empty() ? 0 : 4;
+                i.phase = n.find('V') != std::string::npos ? 1 : n.find('W') != std::string::npos ? 2 : 0;
+                i.sense = p.meta.has("sense") ? float(p.meta["sense"][c].number(1.0)) : n.find('-') != std::string::npos ? -1.0f : 1.0f;
+            }
             instPart.push_back(int(good.size()));
             instCopy.push_back(int(c));
         }
@@ -137,6 +156,7 @@ void MotorApp::applyLook() {
     MotorParams& p = R.params;
     p.spp = std::clamp(cfg.i("spp", 2), 1, 64);
     p.bounces = std::clamp(cfg.i("bounces", 4), 1, 12);
+    p.sorting = cfg.i("sorting", 1);
     p.footScale = cfg.f("foot", 0.7f);
     p.bloomStrength = cfg.f("bloom", 0.03f);
     p.vignette = cfg.f("vignette", 0.1f);
@@ -166,6 +186,28 @@ void MotorApp::applyLook() {
     R.setLights(ls);
 }
 
+void MotorApp::loadPhysics() {
+    const std::string dir = root + "/assets/motor/gen/";
+    Json::load(dir + "field.json", fieldInfo);
+    Json::load(dir + "stress.json", stressInfo);
+    Json::load(root + "/docs/motor/dogrulama.json", checks);
+    const size_t layer = size_t(30) * 512 * 512;
+    for (const char* n : {"a000", "a100", "a200", "a300", "a400", "a500"}) {
+        Load l;
+        l.name = n;
+        l.amps = float(std::atof(n + 1));
+        const std::string f = dir + "field_" + n + ".bin";
+        if (!std::filesystem::exists(f)) continue;
+        for (int k = 0; k < 3; ++k) l.tex[k] = R.loadRaster(f, layer * size_t(k), 512, 512, 30);
+        if (!l.tex[0]) continue;
+        loads.push_back(l);
+    }
+    loadNow = int(loads.size()) - 1;
+    R.params.stressTex = R.loadRaster(dir + "stress_18000.bin", 0, 512, 512, 0);
+    MotorParams& p = R.params;
+    for (int k = 0; k < 4; ++k) p.packSkew[k] = (float(k) - 1.5f) * 1.875f * 0.0174533f;
+}
+
 void MotorApp::bakeRoom() { R.bakeRoom(cfg.i("room.passes", 5)); }
 
 void MotorApp::pose(float u, float angle, bool jump) {
@@ -187,7 +229,11 @@ void MotorApp::pose(float u, float angle, bool jump) {
             x.keyLast = x.key;
         }
     }
-    R.params.time = t;
+    // the currents follow the rotor: four turns of theirs for one of its (four pole pairs), U, V, W a third apart; how far
+    // ahead of the rotor's d axis they run is the operating point's own angle (field.json)
+    R.params.rotorAngle = angle;
+    const float lead = float(fieldInfo["phase_lead_deg"].number(90.0)) * 0.0174533f;
+    for (int k = 0; k < 3; ++k) R.params.phaseNow[k] = std::cos(4.0f * angle + lead - 2.0943951f * float(k)) * (loadNow >= 0 && loadNow < int(loads.size()) ? loads[size_t(loadNow)].amps / 500.0f : 1.0f);
     R.place(insts);
 }
 
@@ -216,6 +262,11 @@ void MotorApp::render(float dt) {
     p.pixelAngle = 2.0f * th / float(height);
     p.exposure = std::exp2(cfg.f("exposure", 0.0f) + exposureEv);
     p.wheelAngle = wheelAngle;
+    p.bTop = cfg.f("field.top", 2.1f);
+    p.sTop = cfg.f("stress.top", 450.0f);
+    p.lineStep = cfg.f("field.lines", 2.2f);
+    p.stressScale = (rpm / 18000.0f) * (rpm / 18000.0f);
+    for (int k = 0; k < 3; ++k) p.fieldTex[k] = loadNow >= 0 && loadNow < int(loads.size()) ? loads[size_t(loadNow)].tex[k] : 0;
     p.carGlow = cfg.f("car.glow", 0.5f) * carShown;
     const unsigned int ph = frame_ % MT_PHASES;
     auto halton = [](unsigned int i, unsigned int b) {
@@ -311,6 +362,7 @@ int runMotorCli(int argc, char** argv) {
     int frames = 0;
     float angle = 0.0f, ds = 0.0f, da = 0.0f;
     bool guided = false;
+    int view = 0;
     auto vec = [](const char* t) {
         float3 v{0, 0, 0};
         std::sscanf(t, "%f,%f,%f", &v.x, &v.y, &v.z);
@@ -331,6 +383,7 @@ int runMotorCli(int argc, char** argv) {
         else if (k == "--angle") angle = float(std::atof(arg())) * 0.0174533f;
         else if (k == "--ds") ds = float(std::atof(arg()));
         else if (k == "--da") da = float(std::atof(arg())) * 0.0174533f;
+        else if (k == "--view") view = std::atoi(arg());   // 1 the field, 2 the stress
         else if (k == "--guided") guided = true;   // the sequence's own eye at this place in it
         else if (k == "--frames") frames = std::atoi(arg());
         else if (k == "--size") {
@@ -352,6 +405,8 @@ int runMotorCli(int argc, char** argv) {
         return 1;
     }
     a.applyLook();
+    a.loadPhysics();
+    a.R.params.view = view;
     a.pose(s, angle, true);
     a.bakeRoom();
     const double t2 = nowMs();

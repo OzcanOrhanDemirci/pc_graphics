@@ -67,6 +67,11 @@ struct MInst {
     float now[12];            // the part's space to the world, this frame and the last
     float last[12];
     float key, keyLast;       // the twist, 0 .. keys - 1
+    float field[12];          // the part's space to the frame its field was computed in (the stator's, the rotor's)
+    int role;                 // 0 none, 1 stator steel, 2 rotor steel, 3 magnet, 4 a conductor
+    float skew;               // a rotor pack's own angle (radians)
+    int phase;                // a conductor's phase, 0 U, 1 V, 2 W ..
+    float sense;              // .. and which way it carries it at the +z end
     int tag;                  // the copy's number in its part (a slot, a magnet)
     int group;                // the part's number in the parts list (what is under the cursor)
 };
@@ -95,8 +100,7 @@ struct MotorParams {
     float2 jitter;
     float footScale;          // the footprint marks are filtered to, in pixels
     unsigned int frame;       // turns the samples; the capture path counts its passes with it
-    int spp, bounces;
-    float time;               // the rays' time: how far the winding is untwisted (its GAS holds the keys)
+    int spp, bounces, sorting;
     int dlss;                 // write the guides (1), or add to accum (0)
     int accumulated;          // samples a pixel already in accum
     unsigned long long gColor, gAlbedo, gSpecular, gNormal, gRough, gDepth, gMotion, gHitT;
@@ -116,6 +120,19 @@ struct MotorParams {
     // surface textures: slopes and their variances (x: across, y: along), tiling
     unsigned long long texBlast, texCast, texGrain, texFloor;
     float texBlastMm, texCastMm, texGrainMm, texFloorMm;
+
+    // what is computed, shown on the metal: 0 the metal alone, 1 the magnetic field (and the currents), 2 the stress.
+    // The field is 30 rotor steps of half a degree (then it repeats, turned), each a raster of radius x angle over one
+    // pole: tex[0] stator steel, [1] rotor steel, [2] magnets (Bx, By in tesla, A in mWb/m); the stress one raster
+    int view;
+    unsigned long long fieldTex[3], stressTex;
+    float rotorAngle;         // radians from the position the field's step 0 is computed at
+    float packSkew[4];
+    float phaseNow[3];        // the phase currents over their peak, -1 .. 1
+    float stressScale;        // (speed / 18000 rpm) squared
+    float bTop, sTop;         // the colours' upper ends: tesla, MPa
+    float lineStep;           // flux between two lines (mWb/m)
+    float* value;             // one number a pixel: the quantity shown there (< 0: none)
 
     // the outline of the car it drives, drawn on the floor (its rear axle under the motor), and what is near the eye
     float carGlow;            // its brightness, 0: none

@@ -26,8 +26,8 @@
  ],
  "twist": [10.0, 11.0],
  "key_window": {"pin_a*": [0.0, 0.6], "pin_b*": [0.2, 0.8], "pin_c*": [0.4, 1.0]},
- "turning": {"shaft": 1, "rotor_pack": 1, "magnet*": 1, "end_plate*": 1, "stack_nut*": 1, "stack_washer*": 1, "lock_washer*": 1, "resolver_rotor": 1, "resolver_nut*": 1, "bearing_de_inner": 1, "bearing_nde_inner": 1, "bearing_de_cage*": 0.396, "bearing_nde_cage*": 0.396, "bearing_de_ball": 0.396, "bearing_nde_ball": 0.396},
- "shown": {"rotor_sheet_s": [6.2, 99], "stator_sheet": [12.0, 99]},
+ "turning": {"shaft": 1, "rotor_pack": 1, "magnet*": 1, "end_plate*": 1, "stack_nut*": 1, "stack_washer*": 1, "lock_washer*": 1, "resolver_rotor": 1, "resolver_nut*": 1, "resolver_washer*": 1, "bearing_de_inner": 1, "bearing_nde_inner": 1, "bearing_de_cage*": 0.396, "bearing_nde_cage*": 0.396, "bearing_de_ball": 0.396, "bearing_nde_ball": 0.396},
+ "shown": {"rotor_sheet_s": [98, 99], "stator_sheet": [12.0, 99]},
  "moves": [
   {"part": ["bolt_resolver*", "bolt_m5*"], "at": [0.0, 0.7], "by": [0, 0, -190], "spin": -9, "stagger": 0.2},
   {"part": ["resolver_cover", "oring_resolver*"], "at": [0.35, 1.0], "by": [0, 0, -140]},
@@ -36,7 +36,7 @@
 
   {"part": ["resolver_screw*", "bolt_m4*"], "at": [1.0, 1.5], "by": [0, 0, -120], "spin": -8, "stagger": 0.1},
   {"part": ["resolver_stator"], "at": [1.25, 1.85], "by": [0, 0, -90]},
-  {"part": ["resolver_nut*"], "at": [1.35, 1.9], "by": [0, 0, -150], "spin": -5},
+  {"part": ["resolver_nut*", "resolver_washer*"], "at": [1.35, 1.9], "by": [0, 0, -150], "spin": -5},
   {"part": ["resolver_rotor"], "at": [1.55, 2.0], "by": [0, 0, -120]},
   {"part": ["resolver_stator", "resolver_screw*", "bolt_m4*"], "at": [2.0, 5.0], "by": [0, 0, -700]},
 
@@ -52,15 +52,15 @@
   {"part": ["wave_spring"], "at": [4.0, 6.0], "by": [0, 0, -520]},
 
   {"part": ["bolt_de*", "bolt_m8_de*"], "at": [4.0, 4.4], "by": [0, 0, 200], "spin": 10, "stagger": 0.12},
-  {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*", "shaft", "rotor_pack", "magnet*", "end_plate*", "stack_nut*", "stack_washer*", "lock_washer*", "bearing_*", "resolver_rotor", "resolver_nut*"], "at": [4.3, 5.0], "by": [0, 0, 330]},
-  {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*", "shaft", "rotor_pack", "magnet*", "end_plate*", "stack_nut*", "stack_washer*", "lock_washer*", "bearing_*", "resolver_rotor", "resolver_nut*"], "at": [4.95, 5.5], "by": [-340, 30, 0]},
+  {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*", "shaft", "rotor_pack", "magnet*", "end_plate*", "stack_nut*", "stack_washer*", "lock_washer*", "bearing_*", "resolver_rotor", "resolver_nut*", "resolver_washer*"], "at": [4.3, 5.0], "by": [0, 0, 330]},
+  {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*", "shaft", "rotor_pack", "magnet*", "end_plate*", "stack_nut*", "stack_washer*", "lock_washer*", "bearing_*", "resolver_rotor", "resolver_nut*", "resolver_washer*"], "at": [4.95, 5.5], "by": [-340, 30, 0]},
 
   {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*"], "at": [5.3, 5.9], "by": [0, 0, 300]},
   {"part": ["seal_de*"], "at": [5.6, 6.0], "by": [0, 0, -95]},
   {"part": ["bearing_de*"], "at": [5.5, 6.0], "by": [0, 0, 165]},
   {"part": ["bearing_nde*"], "at": [5.5, 6.0], "by": [0, 0, -330]},
   {"part": ["resolver_rotor"], "at": [5.4, 6.0], "by": [0, 0, -270]},
-  {"part": ["resolver_nut*"], "at": [5.4, 6.0], "by": [0, 0, -290]},
+  {"part": ["resolver_nut*", "resolver_washer*"], "at": [5.4, 6.0], "by": [0, 0, -290]},
 
   {"part": ["stack_nut*"], "at": [6.0, 6.4], "by": [0, 0, -270], "spin": -6},
   {"part": ["stack_washer*", "lock_washer*"], "at": [6.05, 6.45], "by": [0, 0, -250]},
@@ -72,12 +72,12 @@
   {"part": ["shaft", "bearing_de*"], "at": [6.3, 6.95], "by": [0, 0, 60]},
 
   {"part": ["lock_screw*"], "at": [7.0, 7.4], "by": [0, 0, 0], "out": 90, "spin": 6},
-  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding"], "at": [7.25, 8.0], "by": [0, 0, -330]},
-  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding"], "at": [7.8, 8.3], "by": [40, 130, 0]},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [7.25, 8.0], "by": [0, 0, -330]},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [7.8, 8.3], "by": [40, 130, 0]},
 
   {"part": ["sleeve", "oring_sleeve*"], "at": [8.2, 9.0], "by": [0, 0, -210]},
-  {"part": ["weld*", "group:welds"], "at": [9.1, 9.9], "by": [0, 0, -34], "stagger": 0.5},
-  {"part": ["weld*", "group:welds"], "at": [9.9, 11.4], "by": [0, 0, -30]},
+  {"part": ["group:welds"], "at": [9.1, 9.9], "by": [0, 0, -34], "stagger": 0.5},
+  {"part": ["group:welds"], "at": [9.9, 11.4], "by": [0, 0, -46]},
 
   {"part": ["pin_c*"], "at": [11.0, 11.8], "by": [0, 0, 250]},
   {"part": ["pin_b*"], "at": [11.1, 11.9], "by": [0, 0, 330]},

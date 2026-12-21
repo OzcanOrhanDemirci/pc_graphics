@@ -27,6 +27,18 @@ public:
     MotorRenderer R;
     std::vector<MotorPartInfo> parts;
     std::vector<MotorInstance> insts;
+    // the computed field: one entry an operating point (assets/motor/gen/field.json)
+    struct Load {
+        std::string name;
+        float amps = 0.0f, torque = 0.0f, ripple = 0.0f;
+        cudaTextureObject_t tex[3] = {0, 0, 0};
+        std::vector<float> phase[3], torqueAt;   // against the rotor's step
+    };
+    std::vector<Load> loads;
+    int loadNow = 0;                       // the operating point shown
+    float rpm = 18000.0f;                  // the stress is shown at this speed
+    Json fieldInfo, stressInfo, checks;
+    void loadPhysics();
     std::vector<int> instPart, instCopy;   // of each instance: its part, its number among the copies
     float exposureEv = 0.0f;
     float wheelAngle = 0.0f;               // the car's wheels, turned with the motor through its gears

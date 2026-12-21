@@ -75,7 +75,7 @@ struct Hit {
     float2 b;
 };
 DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask) {
-    optixTraverse(params.handle, o, d, tmin, tmax, params.time, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
+    optixTraverse(params.handle, o, d, tmin, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
     Hit h;
     h.hit = optixHitObjectIsHit();
     h.t = tmax;
@@ -86,8 +86,22 @@ DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask) {
     h.b = optixHitObjectGetTriangleBarycentrics();
     return h;
 }
+// a path's next ray, the threads then sorted by what it met: gone to the studio, or on another part
+DEV Hit traceSorted(float3 o, float3 d, int bounce) {
+    optixTraverse(params.handle, o, d, 0.0f, 1e5f, 0.0f, OptixVisibilityMask(0xFFu), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
+    if (params.sorting) optixReorder(optixHitObjectIsHit() ? 1u : 0u, 1);
+    Hit h;
+    h.hit = optixHitObjectIsHit();
+    h.t = 1e5f;
+    if (!h.hit) return h;
+    h.t = optixHitObjectGetRayTmax();
+    h.inst = optixHitObjectGetInstanceId();
+    h.prim = optixHitObjectGetPrimitiveIndex();
+    h.b = optixHitObjectGetTriangleBarycentrics();
+    return h;
+}
 DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
-    optixTraverse(params.handle, o, d, 0.0f, tmax, params.time, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0, 1, 0);
+    optixTraverse(params.handle, o, d, 0.0f, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0, 1, 0);
     return optixHitObjectIsHit();
 }
 DEV float3 lift(float3 p, float3 ng) {
@@ -342,7 +356,7 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
     case P_BORED:
     case P_DRILLED: {
         cusps(m, S, fmaxf(f.p[0], 0.02f), fmaxf(f.p[1], 0.2f), ws, sd, 1.0f);
-        scratches(m, S, T, 0.035f, 9.0f, ws, wt, sd + 11u);
+        scratches(m, S, T, 0.030f, 110.0f, ws, wt, sd + 11u);
         break;
     }
     case P_FACE_MILLED: {
@@ -362,7 +376,7 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
         across = d1;
         m.vs += a.vs + b.vs;
         m.vt += 0.15f * b.vs;
-        scratches(m, s1, R * v, 0.03f, 6.0f, ws, wt, sd + 23u);
+        scratches(m, s1, R * v, 0.022f, 40.0f, ws, wt, sd + 23u);
         break;
     }
     case P_GROUND: {
@@ -401,7 +415,28 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
             m.mt += v.x * grain * keep;
             m.ms += v.y * grain * keep;
         }
-        const float dark = 1.0f - 0.82f * gap - 0.16f * torn - 0.10f * near * (r0 - 0.5f);
+        // what tells a stack from a turned bar at arm's length: sheets lie in drifts a few hundredths out of line, and the
+        // die's worn spots draw streaks along the axis through every sheet they cut
+        float drift = 0.0f, streaks = 0.0f;
+        if (f.process == P_SHEET_STACK && detail) {
+            const float lam[3] = {0.9f, 3.4f, 11.0f}, amp[3] = {0.030f, 0.022f, 0.012f};
+            for (int k = 0; k < 3; ++k) {
+                const float keep = expf(-1.5f * (ws / lam[k]) * (ws / lam[k]));
+                const float v = line(z / lam[k], sd + 40u + unsigned(k));
+                m.ms += amp[k] * keep * v * sgn;
+                drift += keep * v * (k == 0 ? 0.045f : 0.06f);
+                m.vs += amp[k] * amp[k] * 0.3f * (1.0f - keep * keep);
+            }
+            const float lt[3] = {0.35f, 1.3f, 5.0f}, at[3] = {0.050f, 0.034f, 0.020f};
+            for (int k = 0; k < 3; ++k) {
+                const float keep = expf(-1.5f * (wt / lt[k]) * (wt / lt[k]));
+                const float v = streak(T / lt[k], z / 90.0f, sd + 50u + unsigned(k));
+                m.mt += at[k] * keep * v;
+                streaks += keep * v * 0.05f;
+                m.vt += at[k] * at[k] * 0.22f * (1.0f - keep * keep);
+            }
+        }
+        const float dark = (1.0f - 0.82f * gap - 0.16f * torn - 0.10f * near * (r0 - 0.5f)) * (1.0f + drift + streaks);
         s.f0 = s.f0 * dark;
         s.albedo = s.albedo * dark;
         break;
@@ -479,7 +514,80 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
     s.ay = sqrtf(clampf(a2s + 2.0f * (m.vs + iso), 1e-5f, 0.9f));
 }
 
-DEV void surface(const Hit& h, float3 d, float w, bool detail, Surf& s, float3& qo, float3& qoLast) {
+// ------------------------------------------------------------------------------------------------ what is computed
+// dark to bright, evenly in lightness (Matt Zucker's fit of matplotlib's inferno, CC0), as light
+DEV float3 heat(float t) {
+    t = saturate(t);
+    const float3 c0 = make_float3(0.0002189403691192265f, 0.001651004631001012f, -0.01948089843709184f), c1 = make_float3(0.1065134194856116f, 0.5639564367884091f, 3.932712388889277f),
+                 c2 = make_float3(11.60249308247187f, -3.972853965665698f, -15.9423941062914f), c3 = make_float3(-41.70399613139459f, 17.43639888205313f, 44.35414519872813f),
+                 c4 = make_float3(77.162935699427f, -33.40235894210092f, -81.80730925738993f), c5 = make_float3(-71.31942824499214f, 32.62606426397723f, 73.20951985803202f),
+                 c6 = make_float3(25.13112622477341f, -12.24266895238567f, -23.07032500287172f);
+    const float3 c = fmaxf3(c0 + (c1 + (c2 + (c3 + (c4 + (c5 + c6 * t) * t) * t) * t) * t) * t, make_float3(0, 0, 0));
+    return make_float3(powf(c.x, 2.2f), powf(c.y, 2.2f), powf(c.z, 2.2f));
+}
+// the field at radius r (0 .. 1 of its raster) and angle phi at the rotor's place `deg`: (Bx, By, A)
+DEV float3 fieldAt(int layer, float r, float phi, float deg, bool rotorFrame) {
+    const cudaTextureObject_t t = params.fieldTex[layer];
+    const float turns = floorf(deg / 15.0f), x = (deg - 15.0f * turns) * 2.0f;   // half-degree steps
+    const int i = min(int(x), 29);
+    const float a = x - i;
+    float3 v[2];
+    for (int k = 0; k < 2; ++k) {
+        int st = i + k;
+        float n = turns;
+        if (st == 30) st = 0, n += 1.0f;
+        // after 15 degrees the whole picture is the first one turned by 15; in the rotor's own frame it is the same
+        const float p = (rotorFrame ? phi : phi - 15.0f * n) / 45.0f, sector = floorf(p);
+        const float4 q = tex3D<float4>(t, (p - sector) * 512.0f, r * 512.0f, st + 0.5f);
+        const float sgn = (int(sector) & 1) ? -1.0f : 1.0f, ang = (sector * 45.0f + (rotorFrame ? 0.0f : 15.0f * n)) * (M_PIf / 180.0f), c = cosf(ang), z = sinf(ang);
+        v[k] = make_float3(sgn * (q.x * c - q.y * z), sgn * (q.x * z + q.y * c), sgn * q.z);
+    }
+    return lerp3(v[0], v[1], a);
+}
+// the quantity at a point of the metal, laid over the surface as light of its own; w the footprint (mm)
+DEV void analysis(Surf& s, const MInst& I, float3 q, float w, float& value) {
+    value = -1.0f;
+    if (!params.view || I.role == 0) return;
+    const float3 p = xfPoint(I.field, q);
+    if (I.role == 4) {
+        // a conductor: how much current it carries at this instant, warm one way, cold the other
+        if (params.view != 1) return;
+        const float i = params.phaseNow[I.phase] * I.sense, k = fabsf(i);
+        s.glow = (i > 0.0f ? make_float3(1.0f, 0.30f, 0.05f) : make_float3(0.06f, 0.30f, 1.0f)) * (0.55f * k * k);
+        s.f0 = s.f0 * (0.45f + 0.55f * k);
+        return;
+    }
+    const float r = sqrtf(p.x * p.x + p.y * p.y), phi = atan2f(p.y, p.x) * (180.0f / M_PIf);
+    float t;
+    float3 lineC = make_float3(0, 0, 0);
+    if (params.view == 1) {
+        if (!params.fieldTex[0]) return;
+        const bool rotor = I.role != 1;
+        const float u = rotor ? (r - 24.0f) / 49.2f : (r - 74.0f) / 36.0f;
+        // the pack this slice of the stator faces
+        const float skew = rotor ? I.skew : params.packSkew[min(max(int((p.z + 70.0f) / 35.0f), 0), 3)];
+        const float3 f = fieldAt(I.role - 1, saturate(u), phi, (params.rotorAngle + skew) * (180.0f / M_PIf), rotor);
+        const float b = sqrtf(f.x * f.x + f.y * f.y);
+        value = b;
+        t = b / params.bTop;
+        // the lines of flux: level lines of A, spaced by equal flux; |grad A| is |B| itself, so a line's width is known
+        const float a = f.z / params.lineStep, d = fabsf(a - floorf(a) - 0.5f) * params.lineStep / fmaxf(b, 0.02f);
+        const float half = fmaxf(0.10f, 0.55f * w);
+        lineC = make_float3(1.0f, 0.97f, 0.90f) * ((1.0f - smoothstepf(half, half + fmaxf(0.9f * w, 0.03f), d)) * saturate(0.16f / w) * saturate(6.0f * b));
+    } else {
+        if (!params.stressTex || I.role != 2) return;
+        const float sector = floorf(phi / 45.0f);
+        const float4 v = tex2D<float4>(params.stressTex, (phi / 45.0f - sector) * 512.0f, saturate((r - 24.0f) / 49.2f) * 512.0f);
+        value = v.x * params.stressScale;
+        t = value / params.sTop;
+    }
+    const float3 c = heat(0.04f + 0.94f * t);
+    s.glow = c * 0.62f + lineC * 0.85f;
+    s.f0 = s.f0 * 0.22f;
+    s.albedo = s.albedo * 0.2f;
+}
+
+DEV void surface(const Hit& h, float3 d, float w, bool detail, Surf& s, float3& qo, float3& qoLast, float& value) {
     const MInst& I = params.insts[h.inst];
     const MPart& P = params.parts[I.part];
     const uint3 v = P.idx[h.prim];
@@ -521,6 +629,7 @@ DEV void surface(const Hit& h, float3 d, float w, bool detail, Surf& s, float3& 
     const MFace& f = P.faces[P.face[h.prim]];
     fromMaterial(s, params.materials[f.material]);
     machine(s, f, qo, n, dq, uv, w, detail);
+    analysis(s, I, qo, w, value);
     s.p = xfPoint(I.now, qo);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);
@@ -730,7 +839,7 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         const float3 f = evalLobes(s, lb, dir, pb);
         if (!(pb > 0.0f) || maxc(f) <= 0.0f) break;
         thr *= f * (1.0f / pb);
-        const Hit h = trace(o, dir, 0.0f, 1e5f, 0xFFu);
+        const Hit h = traceSorted(o, dir, b);
         float tl = h.t;
         int face;
         const float tr = roomHit(o, dir, face);
@@ -757,7 +866,9 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         spread += gloss ? 0.35f * sqrtf(s.ax * s.ay) : 0.5f;
         float3 qo, ql;
         const float w = h.t * spread;
-        surface(h, dir, w, false, s, qo, ql);
+        float val;
+        surface(h, dir, w, false, s, qo, ql, val);
+        L += thr * s.glow;
         d = dir;
         if (b == params.bounces - 1) {
             // cut short: what such a surface gathers on average
@@ -803,12 +914,13 @@ extern "C" __global__ void __raygen__render() {
     float rough = 1.0f, hitT = 65504.0f, depth = t * dot(d, params.W);
     float3 now = params.eye + d * t, was = now;
     unsigned int pick = 0xFFFFFFFFu;
+    float value = -1.0f;
     if (seen < 0) {
         Surf s;
         float3 qo, ql;
         const float w = t * params.pixelAngle * params.footScale;
         if (h.hit && h.t <= tr) {
-            surface(h, d, w, true, s, qo, ql);
+            surface(h, d, w, true, s, qo, ql, value);
             now = s.p;
             was = xfPoint(params.insts[h.inst].last, ql);
             pick = h.inst;
@@ -841,7 +953,8 @@ extern "C" __global__ void __raygen__render() {
         }
         c = sum * (1.0f / float(params.spp));
         n = s.n;
-        albedo = s.albedo;
+        // light of a surface's own is told to DLSS as its colour, so that its fine lines are kept
+        albedo = s.albedo + s.glow;
         const float nv = saturate(-dot(s.n, d)), a = sqrtf(s.ax * s.ay);
         const float r1 = sqrtf(a);
         const float2 e = envTerm(nv, r1);
@@ -855,6 +968,7 @@ extern "C" __global__ void __raygen__render() {
         else if (params.debug == 4) c = s.t * 0.5f + make_float3(0.5f, 0.5f, 0.5f);
     }
     if (params.pick) params.pick[at] = pick;
+    if (params.value) params.value[at] = value;
     if (!params.dlss) {
         params.accum[at] = params.accumulated > 0 ? params.accum[at] + make_float4(c.x, c.y, c.z, 1.0f) : make_float4(c.x, c.y, c.z, 1.0f);
         params.hdr[at] = params.accum[at] * (1.0f / params.accum[at].w);

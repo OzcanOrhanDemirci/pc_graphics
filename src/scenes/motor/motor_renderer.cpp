@@ -83,6 +83,7 @@ bool MotorRenderer::init(int width, int height, const std::string& root, std::st
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.hdr), n * sizeof(float4)));
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.output), n * sizeof(uchar4)));
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.pick), n * sizeof(unsigned int)));
+    CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.value), n * sizeof(float)));
     CUDA_CHECK(cudaMemset(params.output, 0, n * sizeof(uchar4)));
     CUDA_CHECK(cudaMemset(params.pick, 0xFF, n * sizeof(unsigned int)));
     int lw = width / 2, lh = height / 2;
@@ -142,7 +143,6 @@ bool MotorRenderer::compile(std::string& log) {
     mco.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
     mco.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_MINIMAL;
     OptixPipelineCompileOptions pco{};
-    pco.usesMotionBlur = 1;   // the winding's twist is its GAS's motion
     pco.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
     pco.numPayloadValues = 0;
     pco.numAttributeValues = 2;
@@ -216,7 +216,7 @@ bool MotorRenderer::compile(std::string& log) {
     return true;
 }
 
-int MotorRenderer::addPart(const MotorMeshCPU& m, float keyBegin, float keyEnd) {
+int MotorRenderer::addPart(const MotorMeshCPU& m) {
     PartGpu g;
     g.tris = unsigned(m.idx.size());
     g.rec.verts = unsigned(m.pos.size());
@@ -231,10 +231,16 @@ int MotorRenderer::addPart(const MotorMeshCPU& m, float keyBegin, float keyEnd) 
         g.rec.keyPos = toDevice(m.keyPos, owned_, &geomBytes);
         g.rec.keyNrm = toDevice(m.keyNrm, owned_, &geomBytes);
     }
-    std::vector<CUdeviceptr> vb;
-    if (g.rec.keys)
-        for (int k = 0; k < g.rec.keys; ++k) vb.push_back(CUdeviceptr(g.rec.keyPos + size_t(k) * m.pos.size()));
-    else vb.push_back(CUdeviceptr(g.rec.pos));
+    if (g.rec.keys) {
+        // the loose vertices the GAS is refitted from; they start as key 0
+        const size_t n = m.pos.size() * sizeof(float3);
+        g.keyPos = m.keyPos;
+        CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&g.livePos), n));
+        CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&g.hostPos), n));
+        CUDA_CHECK(cudaMemcpy(g.livePos, m.keyPos.data(), n, cudaMemcpyHostToDevice));
+        g.keyBuilt = 0.0f;
+    }
+    const std::vector<CUdeviceptr> vb = {CUdeviceptr(g.rec.keys ? g.livePos : g.rec.pos)};
     OptixBuildInput bi{};
     bi.type = OPTIX_BUILD_INPUT_TYPE_TRIANGLES;
     bi.triangleArray.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;
@@ -249,18 +255,25 @@ int MotorRenderer::addPart(const MotorMeshCPU& m, float keyBegin, float keyEnd) 
     bi.triangleArray.flags = &flags;
     bi.triangleArray.numSbtRecords = 1;
     OptixAccelBuildOptions ao{};
-    ao.buildFlags = OPTIX_BUILD_FLAG_PREFER_FAST_TRACE | OPTIX_BUILD_FLAG_ALLOW_COMPACTION;
+    ao.buildFlags = OPTIX_BUILD_FLAG_PREFER_FAST_TRACE | (g.rec.keys ? OPTIX_BUILD_FLAG_ALLOW_UPDATE : OPTIX_BUILD_FLAG_ALLOW_COMPACTION);
     ao.operation = OPTIX_BUILD_OPERATION_BUILD;
-    if (g.rec.keys) {
-        ao.motionOptions.numKeys = static_cast<unsigned short>(g.rec.keys);
-        ao.motionOptions.timeBegin = keyBegin;
-        ao.motionOptions.timeEnd = keyEnd;
-        ao.motionOptions.flags = OPTIX_MOTION_FLAG_NONE;   // before and after its time the wire keeps its first and last shape
-    }
     OptixAccelBufferSizes sizes{};
     OPTIX_CHECK(optixAccelComputeMemoryUsage(context_, &ao, &bi, 1, &sizes));
     void *temp = nullptr, *out = nullptr;
     size_t* comp = nullptr;
+    if (g.rec.keys) {
+        g.outBytes = sizes.outputSizeInBytes;
+        g.tempBytes = std::max(sizes.tempSizeInBytes, sizes.tempUpdateSizeInBytes);
+        CUDA_CHECK(cudaMalloc(&g.out, g.outBytes));
+        CUDA_CHECK(cudaMalloc(&g.temp, g.tempBytes));
+        OPTIX_CHECK(optixAccelBuild(context_, nullptr, &ao, &bi, 1, CUdeviceptr(g.temp), g.tempBytes, CUdeviceptr(g.out), g.outBytes, &g.gas, nullptr, 0));
+        CUDA_CHECK(cudaDeviceSynchronize());
+        owned_.insert(owned_.end(), {g.livePos, g.out, g.temp});
+        gasBytes += g.outBytes + g.tempBytes;
+        triangles += g.tris;
+        parts_.push_back(std::move(g));
+        return int(parts_.size()) - 1;
+    }
     CUDA_CHECK(cudaMalloc(&temp, sizes.tempSizeInBytes));
     CUDA_CHECK(cudaMalloc(&out, sizes.outputSizeInBytes));
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&comp), sizeof(size_t)));
@@ -288,6 +301,39 @@ int MotorRenderer::addPart(const MotorMeshCPU& m, float keyBegin, float keyEnd) 
     triangles += g.tris;
     parts_.push_back(g);
     return int(parts_.size()) - 1;
+}
+
+void MotorRenderer::refit(PartGpu& p, float key) {
+    if (!p.rec.keys || key == p.keyBuilt) return;
+    const size_t n = p.rec.verts;
+    const int i = std::clamp(int(key), 0, p.rec.keys - 2);
+    const float t = key - float(i);
+    const float3 *a = p.keyPos.data() + size_t(i) * n, *b = a + n;
+    const cudaStream_t s = cudaStream_t(stream_);
+    CUDA_CHECK(cudaStreamSynchronize(s));   // the last frame's copy out of the pinned buffer is done
+    for (size_t k = 0; k < n; ++k) p.hostPos[k] = a[k] + (b[k] - a[k]) * t;
+    CUDA_CHECK(cudaMemcpyAsync(p.livePos, p.hostPos, n * sizeof(float3), cudaMemcpyHostToDevice, s));
+    const CUdeviceptr vb = CUdeviceptr(p.livePos);
+    OptixBuildInput bi{};
+    bi.type = OPTIX_BUILD_INPUT_TYPE_TRIANGLES;
+    bi.triangleArray.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;
+    bi.triangleArray.vertexStrideInBytes = sizeof(float3);
+    bi.triangleArray.numVertices = p.rec.verts;
+    bi.triangleArray.vertexBuffers = &vb;
+    bi.triangleArray.indexFormat = OPTIX_INDICES_FORMAT_UNSIGNED_INT3;
+    bi.triangleArray.indexStrideInBytes = sizeof(uint3);
+    bi.triangleArray.numIndexTriplets = p.tris;
+    bi.triangleArray.indexBuffer = CUdeviceptr(p.rec.idx);
+    const unsigned int flags = OPTIX_GEOMETRY_FLAG_DISABLE_ANYHIT;
+    bi.triangleArray.flags = &flags;
+    bi.triangleArray.numSbtRecords = 1;
+    // built anew at the twist's two ends (where the wheel rests, the tightest boxes), refitted on the way
+    const bool rest = key <= 0.0f || key >= float(p.rec.keys - 1);
+    OptixAccelBuildOptions ao{};
+    ao.buildFlags = OPTIX_BUILD_FLAG_PREFER_FAST_TRACE | OPTIX_BUILD_FLAG_ALLOW_UPDATE;
+    ao.operation = rest ? OPTIX_BUILD_OPERATION_BUILD : OPTIX_BUILD_OPERATION_UPDATE;
+    OPTIX_CHECK(optixAccelBuild(context_, stream_, &ao, &bi, 1, CUdeviceptr(p.temp), p.tempBytes, CUdeviceptr(p.out), p.outBytes, &p.gas, nullptr, 0));
+    p.keyBuilt = key;
 }
 
 void MotorRenderer::setMaterials(const std::vector<MMaterial>& m) {
@@ -328,6 +374,7 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&hInst_), instCap_ * sizeof(OptixInstance)));
         CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&hRec_), instCap_ * sizeof(MInst)));
     }
+    for (const MotorInstance& a : all) refit(parts_[size_t(a.part)], a.key);   // (a part's copies share one key)
     instancedTriangles = 0;
     for (size_t i = 0; i < n; ++i) {
         const MotorInstance& a = all[i];
@@ -347,6 +394,11 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         std::memcpy(r.last, a.last.data(), sizeof(r.last));
         r.key = a.key;
         r.keyLast = a.keyLast;
+        std::memcpy(r.field, a.field.data(), sizeof(r.field));
+        r.role = a.role;
+        r.skew = a.skew;
+        r.phase = a.phase;
+        r.sense = a.sense;
         r.tag = a.tag;
         r.group = a.part;
         if (!a.hidden) instancedTriangles += p.tris;
@@ -512,6 +564,49 @@ unsigned int MotorRenderer::pickAt(int x, int y) const {
     return v;
 }
 
+float MotorRenderer::valueAt(int x, int y) const {
+    float v = -1.0f;
+    if (x >= 0 && y >= 0 && x < width_ && y < height_) cudaMemcpy(&v, params.value + size_t(y) * width_ + x, sizeof(v), cudaMemcpyDeviceToHost);
+    return v;
+}
+
+cudaTextureObject_t MotorRenderer::loadRaster(const std::string& path, size_t offsetTexels, int w, int h, int layers) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    const size_t n = size_t(w) * h * std::max(layers, 1);
+    std::vector<unsigned short> three(n * 3), four(n * 4, 0);
+    in.seekg(std::streamoff(offsetTexels * 6));
+    in.read(reinterpret_cast<char*>(three.data()), std::streamsize(three.size() * 2));
+    if (!in) {
+        std::fprintf(stderr, "motor: short file: %s\n", path.c_str());
+        return 0;
+    }
+    for (size_t i = 0; i < n; ++i)
+        for (int k = 0; k < 3; ++k) four[i * 4 + size_t(k)] = three[i * 3 + size_t(k)];
+    const cudaChannelFormatDesc f = cudaCreateChannelDesc(16, 16, 16, 16, cudaChannelFormatKindFloat);
+    cudaArray_t arr = nullptr;
+    const cudaExtent ext = make_cudaExtent(size_t(w), size_t(h), size_t(layers));   // (depth 0: a plain 2D one)
+    CUDA_CHECK(cudaMalloc3DArray(&arr, &f, ext));
+    cudaMemcpy3DParms c{};
+    c.srcPtr = make_cudaPitchedPtr(four.data(), size_t(w) * 8, size_t(w), size_t(h));
+    c.dstArray = arr;
+    c.extent = make_cudaExtent(size_t(w), size_t(h), size_t(std::max(layers, 1)));
+    c.kind = cudaMemcpyHostToDevice;
+    CUDA_CHECK(cudaMemcpy3D(&c));
+    cudaResourceDesc rd{};
+    rd.resType = cudaResourceTypeArray;
+    rd.res.array.array = arr;
+    cudaTextureDesc td{};
+    td.addressMode[0] = td.addressMode[1] = td.addressMode[2] = cudaAddressModeClamp;
+    td.filterMode = cudaFilterModeLinear;
+    td.readMode = cudaReadModeElementType;
+    cudaTextureObject_t t = 0;
+    CUDA_CHECK(cudaCreateTextureObject(&t, &rd, &td, nullptr));
+    arrays_.push_back(arr);
+    textures_.push_back(t);
+    return t;
+}
+
 float3 MotorRenderer::probeDirection(int i) {
     const float z = 1.0f - (2.0f * i + 1.0f) / MT_PROBE, r = std::sqrt(std::max(0.0f, 1.0f - z * z)), phi = 2.399963f * i;
     return make_float3(r * std::cos(phi), z, r * std::sin(phi));
@@ -530,6 +625,8 @@ void MotorRenderer::release() {
     dlss_.release();
     freePlanes();
     dlssOn_ = false;
+    for (auto& p : parts_)
+        if (p.hostPos) cudaFreeHost(p.hostPos);
     for (void* p : owned_) cudaFree(p);
     owned_.clear();
     parts_.clear();
@@ -546,6 +643,9 @@ void MotorRenderer::release() {
     cudaFree(params.hdr);
     cudaFree(params.output);
     cudaFree(params.pick);
+    cudaFree(params.value);
+    for (auto t : textures_) cudaDestroyTextureObject(t);
+    for (auto a : arrays_) cudaFreeArray(a);
     cudaFree(params.badCount);
     cudaFree(params.probe);
     cudaFree(params.roomE);

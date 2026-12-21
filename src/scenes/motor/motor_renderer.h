@@ -1,5 +1,6 @@
-// Scene 14 "Motor": the OptiX side. One GAS a part (its triangles compacted; a winding's twist as motion keys, so
-// that the wheel's place in it is only the rays' time and nothing is rebuilt), one IAS over all the copies, built
+// Scene 14 "Motor": the OptiX side. One GAS a part, its triangles compacted; a wire that untwists keeps a loose one
+// that is refitted between its two nearest keys while the twist moves (as motion keys, with the twist as the rays'
+// time, every ray paid for it: 178 ms a frame close to the winding against 20). One IAS over all the copies, built
 // again every frame because the wheel moves them. A frame: the render launch (guides and light paths), DLSS Ray
 // Reconstruction, the glare pyramid, the display launch. The capture path adds passes up instead of DLSS.
 #pragma once
@@ -19,6 +20,9 @@ struct MotorInstance {        // one copy on its way to the picture
     float key = 0.0f, keyLast = 0.0f;
     int tag = 0;
     bool hidden = false;
+    Mat34 field = identity34();
+    int role = 0, phase = 0;
+    float skew = 0.0f, sense = 0.0f;
     bool stage = false;       // the bench: it shades the studio's own light too
 };
 
@@ -35,8 +39,8 @@ public:
 
     bool init(int width, int height, const std::string& root, std::string& err);
     bool compile(std::string& log);
-    // a part's surface to the card; its number. keyTime: when in the rays' time its keys run (0..1 of the twist)
-    int addPart(const MotorMeshCPU& m, float keyBegin, float keyEnd);
+    // a part's surface to the card; its number
+    int addPart(const MotorMeshCPU& m);
     void setMaterials(const std::vector<MMaterial>& m);
     void setLights(const std::vector<MLight>& l);
     void bakeRoom(int passes);                    // after the bench's instances are placed
@@ -47,6 +51,9 @@ public:
     int keysOf(int part) const { return parts_[size_t(part)].rec.keys; }
     void download(std::vector<unsigned char>& rgba) const;
     unsigned int pickAt(int x, int y) const;
+    float valueAt(int x, int y) const;            // the quantity shown at a pixel (< 0: none)
+    // a raster of half floats (three a texel) to a texture; 0: the file is missing
+    cudaTextureObject_t loadRaster(const std::string& path, size_t offsetTexels, int w, int h, int layers);
     void probe(std::vector<float>& d);            // how near the parts are to the eye, all round it
     static float3 probeDirection(int i);
     void release();
@@ -58,7 +65,14 @@ private:
         MPart rec{};
         OptixTraversableHandle gas = 0;
         unsigned int tris = 0;
+        // a wire between two of its keys: its vertices laid out again and its GAS refitted when the twist moves
+        std::vector<float3> keyPos;
+        float3 *hostPos = nullptr, *livePos = nullptr;   // pinned, and on the card
+        void *out = nullptr, *temp = nullptr;
+        size_t outBytes = 0, tempBytes = 0;
+        float keyBuilt = -1.0f;
     };
+    void refit(PartGpu& p, float key);
     std::string root_;
     int width_ = 0, height_ = 0;
     CUstream stream_ = nullptr;
@@ -71,6 +85,8 @@ private:
     MotorParams* dParams_ = nullptr;
     cudaEvent_t ev_[4] = {};
     std::vector<void*> owned_;
+    std::vector<cudaArray_t> arrays_;
+    std::vector<cudaTextureObject_t> textures_;
     std::vector<PartGpu> parts_;
     MPart* dParts_ = nullptr;
     size_t dPartsN_ = 0;
