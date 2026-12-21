@@ -1,0 +1,359 @@
+#include "scenes/motor/motor_app.h"
+
+#include "core/image_io.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+
+namespace {
+
+double nowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// the materials as the light meets them (tools/motor/pmesh.py's order). Metals: reflectance facing the surface from
+// measured optical constants, lowered where a skin of oxide, varnish or soot covers them; f82 is the tint near grazing
+const char* const kMaterialNames[M_COUNT] = {"al_cast", "al_wrought", "steel", "steel_bearing", "ceramic", "esteel", "copper_wire", "copper", "tin", "magnet", "pa66", "pps", "aramid",
+                                             "rubber_black", "rubber_green", "hv_orange", "zinc_flake", "black_oxide", "stainless", "epoxy", "granite", "paint_yellow", "label"};
+
+std::vector<MMaterial> materials(const Config& cfg) {
+    const float3 one = make_float3(1, 1, 1), none = make_float3(0, 0, 0);
+    std::vector<MMaterial> m(M_COUNT);
+    auto metal = [&](int k, float3 f0, float3 f82, float rough) {
+        m[size_t(k)] = {f0, f82, none, rough, 0.0f, 0.1f, one};
+    };
+    auto plain = [&](int k, float f0, float3 albedo, float rough) {
+        m[size_t(k)] = {make_float3(f0, f0, f0), one, albedo, rough, 0.0f, 0.1f, one};
+    };
+    metal(M_AL_CAST, make_float3(0.60f, 0.605f, 0.615f), make_float3(0.93f, 0.94f, 0.95f), 0.34f);
+    metal(M_AL_WROUGHT, make_float3(0.84f, 0.85f, 0.865f), make_float3(0.95f, 0.96f, 0.97f), 0.13f);
+    metal(M_STEEL, make_float3(0.55f, 0.55f, 0.555f), make_float3(0.88f, 0.88f, 0.89f), 0.12f);
+    metal(M_STEEL_BEARING, make_float3(0.60f, 0.60f, 0.60f), make_float3(0.90f, 0.90f, 0.91f), 0.05f);
+    m[M_CERAMIC] = {make_float3(0.105f, 0.105f, 0.105f), one, make_float3(0.012f, 0.012f, 0.013f), 0.035f, 0.0f, 0.1f, one};
+    metal(M_ESTEEL, make_float3(0.40f, 0.415f, 0.43f), make_float3(0.86f, 0.87f, 0.88f), 0.24f);
+    // copper under a clear amber film: the film takes the blue, its own surface mirrors the lamps
+    m[M_COPPER_WIRE] = {make_float3(0.92f, 0.60f, 0.47f), make_float3(0.97f, 0.93f, 0.90f), none, 0.20f, 0.052f, 0.055f, make_float3(0.95f, 0.80f, 0.56f)};
+    metal(M_COPPER, make_float3(0.90f, 0.60f, 0.49f), make_float3(0.97f, 0.93f, 0.90f), 0.20f);
+    metal(M_TIN, make_float3(0.72f, 0.71f, 0.69f), make_float3(0.93f, 0.93f, 0.93f), 0.24f);
+    metal(M_MAGNET, make_float3(0.27f, 0.265f, 0.26f), make_float3(0.85f, 0.85f, 0.85f), 0.27f);
+    plain(M_PA66_GF, 0.045f, make_float3(0.018f, 0.018f, 0.019f), 0.26f);
+    plain(M_PPS, 0.05f, make_float3(0.21f, 0.125f, 0.062f), 0.30f);
+    plain(M_ARAMID, 0.04f, make_float3(0.66f, 0.565f, 0.40f), 0.42f);
+    plain(M_RUBBER_BLACK, 0.042f, make_float3(0.020f, 0.020f, 0.021f), 0.36f);
+    plain(M_RUBBER_GREEN, 0.042f, make_float3(0.045f, 0.13f, 0.075f), 0.30f);
+    plain(M_HV_ORANGE, 0.045f, make_float3(0.86f, 0.235f, 0.018f), 0.26f);
+    metal(M_ZINC_FLAKE, make_float3(0.47f, 0.48f, 0.49f), make_float3(0.9f, 0.9f, 0.9f), 0.36f);
+    metal(M_BLACK_OXIDE, make_float3(0.085f, 0.085f, 0.09f), make_float3(0.9f, 0.9f, 0.9f), 0.26f);
+    metal(M_STAINLESS, make_float3(0.61f, 0.595f, 0.575f), make_float3(0.90f, 0.90f, 0.90f), 0.16f);
+    m[M_EPOXY] = {make_float3(0.045f, 0.045f, 0.045f), one, make_float3(0.24f, 0.13f, 0.045f), 0.10f, 0.0f, 0.1f, one};
+    m[M_GRANITE] = {make_float3(0.045f, 0.045f, 0.045f), one, make_float3(0.026f, 0.027f, 0.029f), 0.055f, 0.0f, 0.1f, one};
+    plain(M_PAINT_YELLOW, 0.045f, make_float3(0.80f, 0.55f, 0.03f), 0.30f);
+    plain(M_LABEL, 0.045f, make_float3(0.72f, 0.72f, 0.70f), 0.35f);
+    // the settings file may retune any of them (mat.steel.rough = 0.05), so the look is tried with F5
+    for (int k = 0; k < M_COUNT; ++k) {
+        const std::string n = std::string("mat.") + kMaterialNames[k] + ".";
+        MMaterial& x = m[size_t(k)];
+        x.f0 = cfg.v3(n + "f0", x.f0);
+        x.f82 = cfg.v3(n + "f82", x.f82);
+        x.albedo = cfg.v3(n + "albedo", x.albedo);
+        x.film = cfg.v3(n + "film", x.film);
+        x.rough = cfg.f(n + "rough", x.rough);
+        x.coat = cfg.f(n + "coat", x.coat);
+        x.coatRough = cfg.f(n + "coatrough", x.coatRough);
+    }
+    return m;
+}
+
+}   // namespace
+
+float3 MotorCam::forward() const { return make_float3(-std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)); }
+void MotorCam::lookAt(float3 at) {
+    const float3 d = normalize(at - eye);
+    pitch = std::asin(std::clamp(d.y, -1.0f, 1.0f));
+    yaw = std::atan2(-d.x, -d.z);
+}
+
+void MotorApp::loadConfig() {
+    cfg = Config();
+    cfg.load(root + "/scenes/motor.cfg");
+    for (const auto& o : overrides) {
+        const size_t e = o.find('=');
+        if (e != std::string::npos) cfg.set(o.substr(0, e), o.substr(e + 1));
+    }
+}
+
+bool MotorApp::initRenderer(std::string& err) {
+    if (!R.init(width, height, root, err)) return false;
+    std::string log;
+    if (!R.compile(log)) {
+        err = log;
+        return false;
+    }
+    return true;
+}
+
+bool MotorApp::loadParts(std::string& err) {
+    const auto dir = cfg.values.find("parts.dir");   // (another folder: trying a surface out)
+    if (!listParts(dir != cfg.values.end() ? dir->second : root + "/assets/motor/gen", parts, err)) return false;
+    // the motor's axis level, the drive end to the right: world x = z, y = y + height, z = -x
+    const float H = cfg.f("axis.height", 1150.0f);
+    toWorld_ = {0, 0, 1, 0, 0, 1, 0, H, -1, 0, 0, 0};
+    std::vector<MotorPartInfo> good;
+    for (auto& p : parts) {
+        MotorMeshCPU m;
+        std::string e;
+        if (!readMesh(p.file, m, e)) {
+            std::fprintf(stderr, "motor: %s\n", e.c_str());   // a part being written again: the others still show
+            continue;
+        }
+        const int k = R.addPart(m, 0.0f, 1.0f);
+        for (size_t c = 0; c < p.places.size(); ++c) {
+            MotorInstance i;
+            i.part = k;
+            i.tag = int(c);
+            i.stage = p.world;
+            i.now = i.last = p.world ? p.places[c] : mulMat(toWorld_, p.places[c]);
+            insts.push_back(i);
+            instPart.push_back(int(good.size()));
+            instCopy.push_back(int(c));
+        }
+        good.push_back(std::move(p));
+    }
+    parts = std::move(good);
+    return !parts.empty();
+}
+
+void MotorApp::applyLook() {
+    R.setMaterials(materials(cfg));
+    MotorParams& p = R.params;
+    p.spp = std::clamp(cfg.i("spp", 2), 1, 64);
+    p.bounces = std::clamp(cfg.i("bounces", 4), 1, 12);
+    p.footScale = cfg.f("foot", 0.7f);
+    p.bloomStrength = cfg.f("bloom", 0.03f);
+    p.vignette = cfg.f("vignette", 0.1f);
+    p.saturation = cfg.f("saturation", 1.1f);
+    p.contrast = cfg.f("contrast", 1.1f);
+    p.ambient = cfg.v3("ambient", make_float3(0.1f, 0.1f, 0.1f));
+    p.debug = cfg.i("debug", 0);
+    p.roomLo = cfg.v3("room.lo", make_float3(-5000, 0, -3500));
+    p.roomHi = cfg.v3("room.hi", make_float3(5000, 3400, 4400));
+    const float3 walls = cfg.v3("room.walls", make_float3(0.12f, 0.12f, 0.12f));
+    for (int k = 0; k < 6; ++k) p.roomAlbedo[k] = walls;
+    p.roomAlbedo[2] = cfg.v3("room.floor", make_float3(0.2f, 0.2f, 0.2f));
+    p.roomAlbedo[3] = cfg.v3("room.ceiling", walls);
+    std::vector<MLight> ls;
+    for (const char* n : {"key", "line1", "line2", "wall", "left1", "left2", "right1", "right2", "front1", "front2", "a", "b"}) {
+        const std::string k = std::string("light.") + n + ".";
+        const float3 le = cfg.v3(k + "le", make_float3(0, 0, 0));
+        if (le.x + le.y + le.z <= 0.0f) continue;
+        MLight l{};
+        l.c = cfg.v3(k + "c", make_float3(0, 2500, 0));
+        l.u = cfg.v3(k + "u", make_float3(500, 0, 0));
+        l.v = cfg.v3(k + "v", make_float3(0, 0, 500));
+        l.le = le;
+        l.soft = cfg.f(k + "soft", 0.5f);
+        ls.push_back(l);
+    }
+    R.setLights(ls);
+}
+
+void MotorApp::bakeRoom() { R.bakeRoom(cfg.i("room.passes", 5)); }
+
+void MotorApp::pose(float s, bool jump) {
+    (void)s;
+    for (auto& i : insts) {
+        i.last = i.now;
+        i.keyLast = i.key;
+        if (jump) i.last = i.now;
+    }
+    R.params.time = 0.0f;
+    R.place(insts);
+}
+
+void MotorApp::render(float dt) {
+    MotorParams& p = R.params;
+    const float3 f = cam.forward();
+    const float3 r = normalize(cross(f, make_float3(0, 1, 0)));
+    const float3 u = cross(r, f);
+    const float th = std::tan(0.5f * cam.fovY * 0.0174533f), aspect = float(width) / float(height);
+    p.eye = cam.eye;
+    p.W = f;
+    p.U = r * (th * aspect);
+    p.V = u * th;
+    p.pixelAngle = 2.0f * th / float(height);
+    p.exposure = std::exp2(cfg.f("exposure", 0.0f) + exposureEv);
+    const unsigned int ph = frame_ % MT_PHASES;
+    auto halton = [](unsigned int i, unsigned int b) {
+        float g = 1.0f, v = 0.0f;
+        for (; i > 0; i /= b) {
+            g /= float(b);
+            v += g * float(i % b);
+        }
+        return v;
+    };
+    p.frame = frame_++;
+    if (p.dlss) {
+        p.jitter = make_float2(halton(ph + 1, 2) - 0.5f, halton(ph + 1, 3) - 0.5f);
+        const bool jump = !havePrev_ || length(p.eye - prevEye_) > 600.0f || dot(p.W, prevW_) < 0.8f;
+        if (jump) {
+            prevEye_ = p.eye;
+            prevU_ = p.U;
+            prevV_ = p.V;
+            prevW_ = p.W;
+        }
+        p.prevEye = prevEye_;
+        p.prevU = prevU_;
+        p.prevV = prevV_;
+        p.prevW = prevW_;
+        OrmanDlssFrame& fr = R.dlssFrame;
+        // DLSS's jitter is the picture's shift: the opposite of where the sample sits
+        fr.jitterX = -p.jitter.x;
+        fr.jitterY = -p.jitter.y;
+        fr.reset = fr.reset || jump;
+        fr.frameMs = dt > 0.0f ? dt * 1000.0f : 16.7f;
+        const float3 w = p.W, e = p.eye;
+        const float m[16] = {r.x, u.x, w.x, 0, r.y, u.y, w.y, 0, r.z, u.z, w.z, 0, -dot(r, e), -dot(u, e), -dot(w, e), 1};
+        const float zn = 1.0f, zf = 1e5f;
+        const float c[16] = {1.0f / length(p.U), 0, 0, 0, 0, 1.0f / length(p.V), 0, 0, 0, 0, zf / (zf - zn), 1, 0, 0, -zn * zf / (zf - zn), 0};
+        for (int k = 0; k < 16; ++k) {
+            fr.worldToView[k] = m[k];
+            fr.viewToClip[k] = c[k];
+        }
+    } else {
+        // the capture path: every pass at its own point of a Gaussian about the pixel (its reconstruction filter)
+        const float a = halton(p.frame + 1, 2), b = halton(p.frame + 1, 3);
+        const float rad = 0.45f * std::sqrt(-2.0f * std::log(std::max(a, 1e-6f))), ang = 6.2831853f * b;
+        p.jitter = make_float2(std::clamp(rad * std::cos(ang), -1.5f, 1.5f), std::clamp(rad * std::sin(ang), -1.5f, 1.5f));
+    }
+    R.render();
+    prevEye_ = p.eye;
+    prevU_ = p.U;
+    prevV_ = p.V;
+    prevW_ = p.W;
+    havePrev_ = true;
+}
+
+bool MotorApp::setDlss(bool on) {
+    const bool ok = R.enableDlss(on);
+    frame_ = 0;
+    havePrev_ = false;
+    R.dlssFrame.reset = true;
+    return ok && on;
+}
+
+bool MotorApp::save(const std::string& pathNoExt) {
+    std::vector<unsigned char> px;
+    R.download(px);
+    return writePNG(pathNoExt + ".png", width, height, px.data());
+}
+
+std::string MotorApp::summary() const {
+    char b[512];
+    std::snprintf(b, sizeof(b), "motor: %zu parca, %zu kopya, %.2f M ucgen (kopyalarla %.1f M), GAS %.0f MB, geometri %.0f MB", parts.size(), insts.size(),
+                  double(R.triangles) / 1e6, double(R.instancedTriangles) / 1e6, double(R.gasBytes) / 1048576.0, double(R.geomBytes) / 1048576.0);
+    return b;
+}
+
+void MotorApp::release() {
+    R.release();
+    insts.clear();
+    parts.clear();
+    instPart.clear();
+    instCopy.clear();
+}
+
+// --------------------------------------------------------------------------------------------------- command line
+int runMotorCli(int argc, char** argv) {
+    MotorApp a;
+    a.root = PROJECT_ROOT;
+    std::string out = "captures/motor/kare";
+    float3 eye = make_float3(-420, 1430, 1150), at = make_float3(0, 1150, 0);
+    float fov = 34.0f, s = 0.0f;
+    int passes = 0, dlss = 48;
+    float3 move = make_float3(0, 0, 0);
+    int frames = 0;
+    auto vec = [](const char* t) {
+        float3 v{0, 0, 0};
+        std::sscanf(t, "%f,%f,%f", &v.x, &v.y, &v.z);
+        return v;
+    };
+    for (int i = 1; i < argc; ++i) {
+        const std::string k = argv[i];
+        const auto arg = [&]() { return i + 1 < argc ? argv[++i] : ""; };
+        if (k == "--set") a.overrides.push_back(arg());
+        else if (k == "--out") out = arg();
+        else if (k == "--eye") eye = vec(arg());
+        else if (k == "--at") at = vec(arg());
+        else if (k == "--fov") fov = float(std::atof(arg()));
+        else if (k == "--s") s = float(std::atof(arg()));
+        else if (k == "--spp") passes = std::atoi(arg());
+        else if (k == "--dlss") dlss = std::atoi(arg());
+        else if (k == "--move") move = vec(arg());
+        else if (k == "--frames") frames = std::atoi(arg());
+        else if (k == "--size") {
+            if (std::sscanf(arg(), "%dx%d", &a.width, &a.height) != 2) return 2;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(out).parent_path(), ec);
+    a.loadConfig();
+    std::string err;
+    const double t0 = nowMs();
+    if (!a.initRenderer(err)) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 1;
+    }
+    const double t1 = nowMs();
+    if (!a.loadParts(err)) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 1;
+    }
+    a.applyLook();
+    a.pose(s, true);
+    a.bakeRoom();
+    const double t2 = nowMs();
+    std::printf("%s\nprogram %.0f ms, parcalar ve salon %.0f ms\n", a.summary().c_str(), t1 - t0, t2 - t1);
+    a.cam.eye = eye;
+    a.cam.fovY = fov;
+    a.cam.lookAt(at);
+    if (passes > 0) {
+        // the converged picture: `passes` passes added up
+        const int per = a.R.params.spp;
+        for (int k = 0; k < passes; ++k) {
+            a.R.params.accumulated = k * per;
+            a.render(0.0f);
+        }
+        std::printf("yakinsamis: %d gecis x %d ornek, gecis basina %.1f ms, bozuk %u\n", passes, per, a.R.renderMs, a.R.badSamples);
+        a.save(out);
+    } else {
+        if (!a.setDlss(true)) {
+            std::fprintf(stderr, "DLSS: %s\n", a.R.dlssError.c_str());
+            return 1;
+        }
+        double sum = 0, sumD = 0;
+        unsigned int bad = 0;
+        const int n = std::max(dlss, 1);
+        for (int k = 0; k < n; ++k) {
+            a.pose(s);
+            a.render(1.0f / 60.0f);
+            if (k >= n / 2) sum += a.R.renderMs, sumD += a.R.dlssMs;
+            bad += a.R.badSamples;
+        }
+        std::printf("canli yol: %d kare, isin %.1f ms, DLSS %.1f ms, ekran %.1f ms, bozuk %u\n", n, sum / (n - n / 2), sumD / (n - n / 2), a.R.displayMs, bad);
+        a.save(out);
+        // the eye moving: a row of frames for the flicker tools
+        for (int k = 0; k < frames; ++k) {
+            a.cam.eye += move;
+            a.pose(s);
+            a.render(1.0f / 60.0f);
+            char b[64];
+            std::snprintf(b, sizeof(b), "_%03d", k);
+            a.save(out + b);
+        }
+    }
+    a.release();
+    return 0;
+}

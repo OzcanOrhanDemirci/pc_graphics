@@ -1,0 +1,903 @@
+// Scene 14 "Motor": the OptiX programs (compiled at run time by NVRTC; F5 compiles them again).
+//   __raygen__render   a pixel: its one ray at this frame's place in it, the surface it meets with the marks of the
+//                      process that made it, and `spp` light paths from there; the guides DLSS Ray Reconstruction reads
+//   __raygen__room     the studio's own light: the irradiance of its six faces, once at load
+//   __raygen__final    exposure, glare, AgX, sRGB, a fixed dither
+// Lengths are millimetres. There is no any-hit and no closest-hit program: traversal only, everything is shaded here.
+#include <optix.h>
+
+#include "scenes/motor/motor_shared.h"
+#include "shared/display.h"
+
+extern "C" {
+__constant__ MotorParams params;
+}
+
+#define DEV static __forceinline__ __device__
+
+// ------------------------------------------------------------------------------------------------ numbers
+DEV unsigned int hash32(unsigned int x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+DEV unsigned int hash2(unsigned int a, unsigned int b) { return hash32(a * 0x9E3779B9u ^ hash32(b)); }
+DEV float unit(unsigned int h) { return float(h >> 8) * (1.0f / 16777216.0f); }
+DEV float rnd1(int i, unsigned int seed) { return unit(hash2(unsigned(i), seed)); }
+DEV float fracf(float x) { return x - floorf(x); }
+
+// a pixel's numbers: a white-noise start of its own, then the golden-ratio family's steps through the frames (each
+// dimension its own), so what DLSS gathers over a dozen frames covers the square evenly
+struct Rng {
+    unsigned int pix, idx, dim;
+};
+DEV float next(Rng& r) {
+    const unsigned int h = hash2(r.pix, r.dim * 0x51ED270Bu + 7u);
+    // 1 / plastic-number powers in 32-bit fixed point, one per dimension in turn
+    static const unsigned int A[8] = {2654435769u, 1640531527u, 3367900313u, 2847034079u, 1779033703u, 3144134277u, 2380621763u, 987654323u};
+    const unsigned int v = h + r.idx * A[r.dim & 7u];
+    ++r.dim;
+    return float(v >> 8) * (1.0f / 16777216.0f);
+}
+
+DEV float3 xfPoint(const float m[12], float3 p) {
+    return make_float3(m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7], m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]);
+}
+DEV float3 xfVector(const float m[12], float3 v) {
+    return make_float3(m[0] * v.x + m[1] * v.y + m[2] * v.z, m[4] * v.x + m[5] * v.y + m[6] * v.z, m[8] * v.x + m[9] * v.y + m[10] * v.z);
+}
+// the transform is rigid: its inverse turns by the transpose
+DEV float3 xfVectorT(const float m[12], float3 v) {
+    return make_float3(m[0] * v.x + m[4] * v.y + m[8] * v.z, m[1] * v.x + m[5] * v.y + m[9] * v.z, m[2] * v.x + m[6] * v.y + m[10] * v.z);
+}
+DEV float3 octDecode(unsigned int e) {
+    const float x = float(short(e & 0xFFFFu)) * (1.0f / 32767.0f), y = float(short(e >> 16)) * (1.0f / 32767.0f);
+    float3 n = make_float3(x, y, 1.0f - fabsf(x) - fabsf(y));
+    const float t = fmaxf(-n.z, 0.0f);
+    n.x += n.x >= 0.0f ? -t : t;
+    n.y += n.y >= 0.0f ? -t : t;
+    return normalize(n);
+}
+DEV float lum(float3 c) { return luminance709(c); }
+DEV float3 safeNormalize(float3 v, float3 other) {
+    const float l = dot(v, v);
+    return l > 1e-20f ? v * rsqrtf(l) : other;
+}
+
+// ------------------------------------------------------------------------------------------------ rays
+struct Hit {
+    bool hit;
+    float t;
+    unsigned int inst, prim;
+    float2 b;
+};
+DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask) {
+    optixTraverse(params.handle, o, d, tmin, tmax, params.time, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
+    Hit h;
+    h.hit = optixHitObjectIsHit();
+    h.t = tmax;
+    if (!h.hit) return h;
+    h.t = optixHitObjectGetRayTmax();
+    h.inst = optixHitObjectGetInstanceId();
+    h.prim = optixHitObjectGetPrimitiveIndex();
+    h.b = optixHitObjectGetTriangleBarycentrics();
+    return h;
+}
+DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
+    optixTraverse(params.handle, o, d, 0.0f, tmax, params.time, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0, 1, 0);
+    return optixHitObjectIsHit();
+}
+DEV float3 lift(float3 p, float3 ng) {
+    const float a = fmaxf(fabsf(p.x), fmaxf(fabsf(p.y), fabsf(p.z)));
+    return p + ng * fmaxf(0.0015f, a * 6e-7f);
+}
+
+// ------------------------------------------------------------------------------------------------ the studio
+// the box from inside: how far to its wall, which face (0 x-, 1 x+, 2 y-, 3 y+, 4 z-, 5 z+)
+DEV float roomHit(float3 o, float3 d, int& face) {
+    const float tx = d.x > 0 ? (params.roomHi.x - o.x) / d.x : d.x < 0 ? (params.roomLo.x - o.x) / d.x : 1e16f;
+    const float ty = d.y > 0 ? (params.roomHi.y - o.y) / d.y : d.y < 0 ? (params.roomLo.y - o.y) / d.y : 1e16f;
+    const float tz = d.z > 0 ? (params.roomHi.z - o.z) / d.z : d.z < 0 ? (params.roomLo.z - o.z) / d.z : 1e16f;
+    if (tx <= ty && tx <= tz) {
+        face = d.x > 0 ? 1 : 0;
+        return tx;
+    }
+    if (ty <= tz) {
+        face = d.y > 0 ? 3 : 2;
+        return ty;
+    }
+    face = d.z > 0 ? 5 : 4;
+    return tz;
+}
+DEV float3 roomNormal(int face) {
+    const float s = (face & 1) ? -1.0f : 1.0f;
+    return face < 2 ? make_float3(s, 0, 0) : face < 4 ? make_float3(0, s, 0) : make_float3(0, 0, s);
+}
+DEV float2 roomUv(int face, float3 p) {
+    const float3 q = make_float3((p.x - params.roomLo.x) / (params.roomHi.x - params.roomLo.x), (p.y - params.roomLo.y) / (params.roomHi.y - params.roomLo.y),
+                                 (p.z - params.roomLo.z) / (params.roomHi.z - params.roomLo.z));
+    return face < 2 ? make_float2(q.z, q.y) : face < 4 ? make_float2(q.x, q.z) : make_float2(q.x, q.y);
+}
+DEV float3 roomPoint(int face, float2 uv) {
+    float3 q;
+    if (face < 2) q = make_float3(face == 1 ? 1.0f : 0.0f, uv.y, uv.x);
+    else if (face < 4) q = make_float3(uv.x, face == 3 ? 1.0f : 0.0f, uv.y);
+    else q = make_float3(uv.x, uv.y, face == 5 ? 1.0f : 0.0f);
+    return params.roomLo + q * (params.roomHi - params.roomLo);
+}
+DEV float3 roomIrradiance(int face, float2 uv) {
+    const float x = clampf(uv.x * MT_ROOM_N - 0.5f, 0.0f, MT_ROOM_N - 1.001f), y = clampf(uv.y * MT_ROOM_N - 0.5f, 0.0f, MT_ROOM_N - 1.001f);
+    const int i = int(x), j = int(y);
+    const float a = x - i, b = y - j;
+    const float4* E = params.roomE + face * MT_ROOM_N * MT_ROOM_N;
+    const float4 e = (E[j * MT_ROOM_N + i] * (1 - a) + E[j * MT_ROOM_N + i + 1] * a) * (1 - b) +
+                     (E[(j + 1) * MT_ROOM_N + i] * (1 - a) + E[(j + 1) * MT_ROOM_N + i + 1] * a) * b;
+    return make_float3(e.x, e.y, e.z);
+}
+DEV float3 roomRadiance(int face, float3 p) { return params.roomAlbedo[face] * roomIrradiance(face, roomUv(face, p)) * INV_PIf; }
+
+DEV float rim(float x, float soft) { return soft > 0.0f ? smoothstepf(0.0f, soft, 1.0f - fabsf(x)) : 1.0f; }
+DEV float3 lightLe(const MLight& l, float a, float b) { return l.le * (rim(a, l.soft) * rim(b, l.soft)); }
+// the light a ray meets first before tmax (-1: none)
+DEV int lightHit(float3 o, float3 d, float& tmax, float3& le) {
+    int best = -1;
+    for (int i = 0; i < params.nLights; ++i) {
+        const MLight& l = params.lights[i];
+        const float dn = dot(d, l.n);
+        if (dn >= -1e-6f) continue;
+        const float t = dot(l.c - o, l.n) / dn;
+        if (t <= 0.0f || t >= tmax) continue;
+        const float3 q = o + d * t - l.c;
+        const float a = dot(q, l.u) / dot(l.u, l.u), b = dot(q, l.v) / dot(l.v, l.v);
+        if (fabsf(a) > 1.0f || fabsf(b) > 1.0f) continue;
+        tmax = t;
+        best = i;
+        le = lightLe(l, a, b);
+    }
+    return best;
+}
+// how a surface point shares its light samples among the lights
+DEV float lightWeight(const MLight& l, float3 p, float3 n) {
+    const float3 q = l.c - p;
+    const float r2 = dot(q, q);
+    const float facing = -dot(q, l.n);
+    if (facing <= 0.0f) return 0.0f;
+    const float r = sqrtf(r2);
+    return l.power * (facing / r) * fmaxf(dot(q, n) / r + 0.35f, 0.02f) / r2;
+}
+DEV float lightPdf(int i, float3 p, float3 n) {
+    float sum = 0.0f, w = 0.0f;
+    for (int k = 0; k < params.nLights; ++k) {
+        const float x = lightWeight(params.lights[k], p, n);
+        sum += x;
+        if (k == i) w = x;
+    }
+    return sum > 0.0f ? w / sum : 0.0f;
+}
+
+// ------------------------------------------------------------------------------------------------ noise for skins
+// value noise in space with its gradient (Quilez)
+DEV float cell(int3 c, unsigned int seed) { return unit(hash32(unsigned(c.x) * 73856093u ^ unsigned(c.y) * 19349663u ^ unsigned(c.z) * 83492791u ^ seed)); }
+DEV float4 noised(float3 x, unsigned int seed) {
+    const float3 fl = make_float3(floorf(x.x), floorf(x.y), floorf(x.z));
+    const int3 i = make_int3(int(fl.x), int(fl.y), int(fl.z));
+    const float3 w = x - fl;
+    const float3 u = make_float3(w.x * w.x * w.x * (w.x * (w.x * 6 - 15) + 10), w.y * w.y * w.y * (w.y * (w.y * 6 - 15) + 10), w.z * w.z * w.z * (w.z * (w.z * 6 - 15) + 10));
+    const float3 du = make_float3(30 * w.x * w.x * (w.x * (w.x - 2) + 1), 30 * w.y * w.y * (w.y * (w.y - 2) + 1), 30 * w.z * w.z * (w.z * (w.z - 2) + 1));
+    float v[8];
+    for (int k = 0; k < 8; ++k) v[k] = cell(make_int3(i.x + (k & 1), i.y + ((k >> 1) & 1), i.z + (k >> 2)), seed);
+    const float k0 = v[0], k1 = v[1] - v[0], k2 = v[2] - v[0], k3 = v[4] - v[0], k4 = v[0] - v[1] - v[2] + v[3], k5 = v[0] - v[2] - v[4] + v[6], k6 = v[0] - v[1] - v[4] + v[5],
+                k7 = -v[0] + v[1] + v[2] - v[3] + v[4] - v[5] - v[6] + v[7];
+    const float val = k0 + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z;
+    return make_float4((k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z) * du.x, (k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x) * du.y,
+                       (k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y) * du.z, val * 2.0f - 1.0f) * 1.0f;
+}
+// smooth noise on a line and on a stretched lattice, -1 .. 1
+DEV float line(float x, unsigned int seed) {
+    const float f = floorf(x);
+    const float t = x - f, u = t * t * (3 - 2 * t);
+    return (rnd1(int(f), seed) * (1 - u) + rnd1(int(f) + 1, seed) * u) * 2 - 1;
+}
+DEV float streak(float x, float y, unsigned int seed) {
+    const float fx = floorf(x);
+    const float t = x - fx, u = t * t * (3 - 2 * t);
+    float r[2];
+    for (int k = 0; k < 2; ++k) {
+        const unsigned int s = hash2(unsigned(int(fx) + k), seed);
+        const float yy = y + unit(s) * 17.0f, fy = floorf(yy), v = yy - fy, w = v * v * (3 - 2 * v);
+        r[k] = rnd1(int(fy), s) * (1 - w) + rnd1(int(fy) + 1, s) * w;
+    }
+    return (r[0] * (1 - u) + r[1] * u) * 2 - 1;
+}
+
+// ------------------------------------------------------------------------------------------------ the marks of a tool
+// what a process leaves within a pixel's footprint: the mean slope across (s) and along (t) the lay, and the variance
+// of the slopes finer than the footprint, which the gloss takes over
+struct Marks {
+    float ms, mt, vs, vt;
+};
+
+// a train of cusps, feed f apart, each an arc of radius r (the tool's nose): the surface a lathe or a face mill leaves.
+// The mean of the slope and of its square over [s - w/2, s + w/2] are exact (their integrals are closed), so nothing
+// aliases however far the eye is
+DEV void cusps(Marks& m, float s, float f, float r, float w, unsigned int seed, float uneven) {
+    w = fmaxf(w, 0.02f * f);
+    const float P = f * f * f / (12.0f * r * r), h3 = f * f * f * 0.125f;
+    float H[2], G[2];
+    int id = 0;
+    for (int k = 0; k < 2; ++k) {
+        const float x = (s + (k ? 0.5f : -0.5f) * w) / f, i = floorf(x), c = (x - i - 0.5f) * f;
+        H[k] = c * c / (2 * r);
+        G[k] = i * P + (c * c * c + h3) / (3 * r * r);
+    }
+    id = int(floorf(s / f));
+    float mean = (H[1] - H[0]) / w, sq = (G[1] - G[0]) / w;
+    // no two revolutions alike: the tool vibrates, the metal tears
+    const float near = saturate(1.5f - w / f), top = f / (2 * r);
+    mean = mean * (1.0f + uneven * near * (rnd1(id, seed) - 0.5f) * 1.2f) + uneven * near * top * 0.35f * (rnd1(id, seed + 1u) - 0.5f);
+    // and slower waves over many of them
+    const float slow = 9.0f * f;
+    mean += uneven * top * 0.22f * line(s / slow, seed + 2u) * saturate(2.0f - w / slow);
+    m.ms += mean;
+    m.vs += fmaxf(sq - (H[1] - H[0]) * (H[1] - H[0]) / (w * w), 0.0f) + uneven * uneven * top * top * 0.02f * (1.0f - near);
+}
+// scratches of many widths along the lay (grinding, brushing, rolling): bands of noise, each kept while the footprint
+// resolves it and handed to the gloss when it does not
+DEV void scratches(Marks& m, float s, float t, float amp, float len, float ws, float wt, unsigned int seed) {
+    float lam = 0.016f, a = amp;
+    for (int k = 0; k < 4; ++k) {
+        const float q = ws / lam;
+        const float keep = q < 2.5f ? expf(-1.6f * q * q) : 0.0f;
+        const float var = a * a * 0.22f;
+        if (keep > 0.004f) m.ms += a * keep * streak(s / lam, t / (len * (0.8f + 0.9f * k)), seed + unsigned(k) * 101u);
+        m.vs += var * (1.0f - keep * keep);
+        lam *= 3.1f;
+        a *= 0.52f;
+    }
+}
+
+struct Surf {
+    float3 p, ng, n, t, b;    // the point, its geometric and shading normals (towards the eye), the lay's frame
+    float3 f0, f82, albedo, film;
+    float ax, ay;             // the base gloss along t and b
+    float coat, coatA;
+    float3 glow;
+};
+
+// the skin of a casting, a moulding, a varnish: bumps in space, no seam and no texture coordinate. Returns the slopes'
+// variance finer than the footprint
+DEV float bumps(float3 q, float3& g, float lam, float amp, int octaves, float w, unsigned int seed, float gain) {
+    float var = 0.0f;
+    g = make_float3(0, 0, 0);
+    for (int k = 0; k < octaves; ++k) {
+        const float r = w / lam;
+        const float keep = r < 2.2f ? expf(-1.4f * r * r) : 0.0f;
+        if (keep > 0.004f) {
+            const float4 v = noised(q * (1.0f / lam), seed + unsigned(k) * 977u);
+            g += make_float3(v.x, v.y, v.z) * (amp * keep);
+        }
+        var += amp * amp * 0.17f * (1.0f - keep * keep);
+        lam *= 0.47f;
+        amp *= gain;
+    }
+    return var;
+}
+
+DEV void fromMaterial(Surf& s, const MMaterial& m) {
+    s.f0 = m.f0;
+    s.f82 = m.f82;
+    s.albedo = m.albedo;
+    s.film = m.film;
+    s.coat = m.coat;
+    s.coatA = m.coatRough;
+    s.ax = s.ay = m.rough;
+    s.glow = make_float3(0, 0, 0);
+}
+
+// the point in the part's own space, its normal there; w: the footprint's width (mm) before the slant, dv: the ray
+DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2 uv, float w, bool detail) {
+    // the lay: where the tool went (t), and the way across it on the surface (a)
+    float3 rel = q - f.origin, across, along;
+    float S = 0.0f, T = 0.0f;
+    const bool turned = f.process == P_TURNED || f.process == P_BORED || f.process == P_DRILLED || f.process == P_ROLLED_THREAD ||
+                        (f.process == P_GROUND && f.p[0] < 0.5f) || f.process == P_SHEET_STACK || f.process == P_CUT_EDGE;
+    if (turned) {
+        const float z = dot(rel, f.axis);
+        const float3 rad = rel - f.axis * z;
+        const float r = length(rad);
+        along = safeNormalize(cross(f.axis, rad), f.xdir);
+        along = safeNormalize(along - nq * dot(along, nq), f.xdir);
+        across = cross(nq, along);
+        const float3 e = rad * (1.0f / fmaxf(r, 1e-6f));
+        const float ang = atan2f(dot(e, cross(f.axis, f.xdir)), dot(e, f.xdir));
+        // the arc length along the profile, whatever its slope: axial on a cylinder, radial on a face
+        const float ca = fabsf(dot(across, f.axis)), cr = fabsf(dot(across, e));
+        S = ca >= cr ? z / fmaxf(ca, 0.5f) : r / fmaxf(cr, 0.5f);
+        if (dot(across, ca >= cr ? f.axis : e) < 0.0f) across = -across, along = -along;
+        T = ang * r;
+        if (f.process == P_TURNED || f.process == P_BORED || f.process == P_DRILLED) S += f.p[0] * ang * (0.5f * INV_PIf);   // one feed a turn: a screw line
+    } else {
+        along = safeNormalize(f.xdir - nq * dot(f.xdir, nq), safeNormalize(cross(nq, make_float3(0.31f, 0.93f, 0.17f)), f.xdir));
+        across = cross(nq, along);
+        T = dot(rel, along);
+        S = dot(rel, across);
+    }
+    // the footprint on the surface: stretched along the view's slant
+    const float c = fmaxf(fabsf(dot(dq, nq)), 0.08f);
+    const float3 slant = safeNormalize(dq - nq * dot(dq, nq), across);
+    const float stretch = 1.0f / c;
+    const float ka = dot(slant, across), kl = dot(slant, along);
+    const float ws = w * sqrtf(1.0f + ka * ka * (stretch * stretch - 1.0f)), wt = w * sqrtf(1.0f + kl * kl * (stretch * stretch - 1.0f));
+    const float wm = sqrtf(ws * wt);
+    Marks m = {0, 0, 0, 0};
+    float a2s = s.ax * s.ax, a2t = s.ay * s.ay;      // the base gloss's own spread, squared
+    float3 g = make_float3(0, 0, 0);
+    float iso = 0.0f;
+    const unsigned int sd = f.seed;
+    switch (f.process) {
+    case P_TURNED:
+    case P_BORED:
+    case P_DRILLED: {
+        cusps(m, S, fmaxf(f.p[0], 0.02f), fmaxf(f.p[1], 0.2f), ws, sd, 1.0f);
+        scratches(m, S, T, 0.035f, 9.0f, ws, wt, sd + 11u);
+        break;
+    }
+    case P_FACE_MILLED: {
+        const float R = fmaxf(f.p[0], 2.0f), feed = fmaxf(f.p[1], 0.05f), step = f.p[2] > 0.1f ? f.p[2] : 1.6f * R, ra = fmaxf(f.p[3], 0.1f) * 1e-3f;
+        const float lane = floorf(S / step + 0.5f), v = clampf((S - lane * step) / R, -0.985f, 0.985f), root = sqrtf(1.0f - v * v);
+        // the leading edge's arcs, and the fainter ones its trailing edge cuts back across them
+        const float s1 = T - R * root + 0.37f * lane * feed, s2 = T + R * root + 0.61f * lane * feed;
+        const float3 d1 = safeNormalize(along * 1.0f + across * (v / root), along), d2 = safeNormalize(along * 1.0f - across * (v / root), along);
+        const float r = feed * feed / (32.0f * ra);
+        Marks a = {0, 0, 0, 0}, b = {0, 0, 0, 0};
+        const float k1 = fabsf(dot(slant, d1)), k2 = fabsf(dot(slant, d2));
+        cusps(a, s1, feed, r, w * sqrtf(1.0f + k1 * k1 * (stretch * stretch - 1.0f)), sd + unsigned(int(lane)) * 31u, 1.3f);
+        cusps(b, s2, feed, 2.2f * r, w * sqrtf(1.0f + k2 * k2 * (stretch * stretch - 1.0f)), sd + unsigned(int(lane)) * 37u + 5u, 1.3f);
+        g = d1 * a.ms + d2 * b.ms;
+        // the lay follows the arc
+        along = safeNormalize(cross(nq, d1), along);
+        across = d1;
+        m.vs += a.vs + b.vs;
+        m.vt += 0.15f * b.vs;
+        scratches(m, s1, R * v, 0.03f, 6.0f, ws, wt, sd + 23u);
+        break;
+    }
+    case P_GROUND: {
+        const float ra = fmaxf(f.p[1], 0.05f);
+        scratches(m, S, T, 0.05f + 0.07f * ra, 2.5f * fmaxf(f.p[2], 3.0f), ws, wt, sd);
+        break;
+    }
+    case P_ROLLED_THREAD:
+        scratches(m, S, T, 0.05f, 12.0f, ws, wt, sd);
+        break;
+    case P_SHEET_STACK:
+    case P_CUT_EDGE: {
+        // 500 punched edges: each a smooth sheared band and a torn one, a hair out of line with the next, the varnish
+        // dark between them
+        const float pitch = f.process == P_SHEET_STACK ? fmaxf(f.p[0], 0.05f) : 1e6f;
+        const float z = dot(rel, f.axis), x = z / pitch, i = floorf(x), u = f.process == P_SHEET_STACK ? x - i : saturate(z / fmaxf(f.p[0], 0.05f));
+        const float wz = ws / (f.process == P_SHEET_STACK ? pitch : fmaxf(f.p[0], 0.05f));
+        const float near = saturate(1.6f - 1.6f * wz);
+        const float r0 = rnd1(int(i), sd), r1 = rnd1(int(i), sd + 3u);
+        const float half = 0.5f * fmaxf(wz, 1e-3f);
+        auto cover = [&](float a, float b) { return saturate((fminf(u + half, b) - fmaxf(u - half, a)) / (2.0f * half)); };   // how much of the footprint lies in [a, b]
+        const float gap = f.process == P_SHEET_STACK ? lerpf(0.07f, saturate(cover(-0.035f, 0.035f) + cover(0.965f, 1.035f)), near) : 0.0f;
+        const float shear = 0.38f + 0.16f * r0, torn = lerpf(0.5f, cover(shear, 0.965f), near);
+        // the sheet's own place: tilted a little by the punch, its corners rolled
+        const float tilt = (r1 - 0.5f) * 0.10f + (u < 0.16f ? -(0.16f - u) * 1.6f : 0.0f) + (u > 0.93f ? (u - 0.93f) * 2.2f : 0.0f);
+        const float sgn = dot(across, f.axis) < 0.0f ? -1.0f : 1.0f;
+        m.ms += near * tilt * sgn;
+        m.vs += lerpf(0.030f, 0.004f, near) + torn * 0.05f;
+        m.vt += 0.004f + torn * 0.035f;
+        // the torn band's grain and the shear marks through the thickness
+        scratches(m, T, S, 0.0f, 1.0f, wt, ws, sd);
+        const float grain = 0.05f * torn;
+        if (detail && wm < 0.2f) {
+            const float4 v = noised(make_float3(T, z * 0.6f, 3.1f * i) * (1.0f / 0.035f), sd);
+            const float keep = expf(-2.0f * (wm / 0.035f) * (wm / 0.035f));
+            m.mt += v.x * grain * keep;
+            m.ms += v.y * grain * keep;
+        }
+        const float dark = 1.0f - 0.82f * gap - 0.16f * torn - 0.10f * near * (r0 - 0.5f);
+        s.f0 = s.f0 * dark;
+        s.albedo = s.albedo * dark;
+        break;
+    }
+    case P_SHEET_FACE: {
+        scratches(m, S, T, 0.020f, 30.0f, ws, wt, sd);
+        iso = bumps(q, g, 0.30f, 0.020f, detail ? 3 : 0, wm, sd, 0.9f);
+        iso += 0.006f;
+        // the varnish: a little uneven, as rollers leave it
+        if (detail) {
+            const float4 v = noised(q * (1.0f / 1.7f), sd + 5u), v2 = noised(make_float3(S * 0.9f, T * 0.02f, 0.0f), sd + 6u);
+            s.f0 = s.f0 * (1.0f + 0.05f * v.w + 0.06f * v2.w);
+        }
+        break;
+    }
+    case P_CAST:
+        iso = bumps(q, g, 2.6f, 0.030f, detail ? 6 : 0, wm, sd, 1.16f) + 0.010f;
+        if (detail) {
+            const float4 v = noised(q * (1.0f / 14.0f), sd + 5u), v2 = noised(q * (1.0f / 0.9f), sd + 9u);
+            const float k = 1.0f + 0.07f * v.w + 0.05f * v2.w;
+            s.f0 = s.f0 * k;
+        }
+        break;
+    case P_BLASTED: {
+        const float d = fmaxf(f.p[0], 0.08f);
+        iso = bumps(q, g, d * 1.5f, 0.10f, detail ? 4 : 0, wm, sd, 0.95f) + 0.016f;
+        if (detail) {
+            const float4 v = noised(q * (1.0f / 11.0f), sd + 5u);
+            s.f0 = s.f0 * (1.0f + 0.06f * v.w);
+        }
+        break;
+    }
+    case P_MOULDED:
+        iso = bumps(q, g, fmaxf(f.p[0], 0.1f), 0.05f, detail ? 4 : 0, wm, sd, 0.95f) + 0.004f;
+        break;
+    case P_COATED:
+        iso = bumps(q, g, fmaxf(f.p[0], 0.05f) * 2.0f, 0.055f, detail ? 4 : 0, wm, sd, 0.95f) + 0.008f;
+        break;
+    case P_PAPER: {
+        iso = bumps(make_float3(S, T * 0.35f, dot(rel, nq)), g, 0.35f, 0.05f, detail ? 4 : 0, wm, sd, 0.9f);
+        g = across * g.x + along * (0.35f * g.y);
+        if (detail) {
+            const float4 v = noised(make_float3(S * 4.0f, T * 1.1f, 0.0f), sd + 5u);
+            s.albedo = s.albedo * (1.0f + 0.07f * v.w);
+        }
+        break;
+    }
+    case P_SINTERED:
+        scratches(m, S, T, 0.12f, 7.0f, ws, wt, sd);
+        iso = bumps(q, g, 0.25f, 0.05f, detail ? 3 : 0, wm, sd, 0.9f);
+        break;
+    case P_WIRE:
+    case P_WELD: {
+        // drawn copper under its film: the die's fine lines along the wire, the film itself smooth but not flat
+        iso = bumps(q, g, 5.0f, 0.016f, detail ? 3 : 0, wm, sd, 0.7f);
+        if (f.process == P_WELD) iso += bumps(q, g, 0.8f, 0.05f, detail ? 4 : 0, wm, sd, 0.8f);
+        break;
+    }
+    case P_PLATED:
+        iso = bumps(q, g, 1.2f, 0.012f, detail ? 4 : 0, wm, sd, 0.9f);
+        break;
+    default:
+        break;
+    }
+    // the slopes tilt the normal; what is finer than the pixel widens the gloss
+    float3 n2 = nq - across * m.ms - along * m.mt - (g - nq * dot(g, nq));
+    n2 = safeNormalize(n2, nq);
+    // never past the horizon the eye sees
+    const float nv = -dot(n2, dq);
+    if (nv < 0.02f) n2 = safeNormalize(n2 + dq * (nv - 0.02f), nq);
+    s.n = n2;
+    s.t = safeNormalize(along - n2 * dot(along, n2), across);
+    s.b = cross(n2, s.t);
+    s.ax = sqrtf(clampf(a2t + 2.0f * (m.vt + iso), 1e-5f, 0.9f));
+    s.ay = sqrtf(clampf(a2s + 2.0f * (m.vs + iso), 1e-5f, 0.9f));
+}
+
+DEV void surface(const Hit& h, float3 d, float w, bool detail, Surf& s, float3& qo, float3& qoLast) {
+    const MInst& I = params.insts[h.inst];
+    const MPart& P = params.parts[I.part];
+    const uint3 v = P.idx[h.prim];
+    const float b1 = h.b.x, b2 = h.b.y, b0 = 1.0f - b1 - b2;
+    float3 p0 = P.pos[v.x], p1 = P.pos[v.y], p2 = P.pos[v.z];
+    float3 n0, n1, n2;
+    if (P.keys > 1) {
+        // a wire half untwisted: between two keys
+        const float k = clampf(I.key, 0.0f, float(P.keys - 1)), kl = clampf(I.keyLast, 0.0f, float(P.keys - 1));
+        const int i = min(int(k), P.keys - 2), il = min(int(kl), P.keys - 2);
+        const float a = k - i, al = kl - il;
+        const float3 *A = P.keyPos + size_t(i) * P.verts, *B = A + P.verts, *C = P.keyPos + size_t(il) * P.verts, *D = C + P.verts;
+        const unsigned int *NA = P.keyNrm + size_t(i) * P.verts, *NB = NA + P.verts;
+        const float3 l0 = lerp3(C[v.x], D[v.x], al), l1 = lerp3(C[v.y], D[v.y], al), l2 = lerp3(C[v.z], D[v.z], al);
+        qoLast = l0 * b0 + l1 * b1 + l2 * b2;
+        p0 = lerp3(A[v.x], B[v.x], a);
+        p1 = lerp3(A[v.y], B[v.y], a);
+        p2 = lerp3(A[v.z], B[v.z], a);
+        n0 = lerp3(octDecode(NA[v.x]), octDecode(NB[v.x]), a);
+        n1 = lerp3(octDecode(NA[v.y]), octDecode(NB[v.y]), a);
+        n2 = lerp3(octDecode(NA[v.z]), octDecode(NB[v.z]), a);
+        qo = p0 * b0 + p1 * b1 + p2 * b2;
+    } else {
+        n0 = octDecode(P.nrm[v.x]);
+        n1 = octDecode(P.nrm[v.y]);
+        n2 = octDecode(P.nrm[v.z]);
+        qo = p0 * b0 + p1 * b1 + p2 * b2;
+        qoLast = qo;
+    }
+    float3 ng = safeNormalize(cross(p1 - p0, p2 - p0), n0);
+    float3 n = safeNormalize(n0 * b0 + n1 * b1 + n2 * b2, ng);
+    const float3 dq = xfVectorT(I.now, d);
+    if (dot(ng, dq) > 0.0f) {
+        ng = -ng;
+        n = -n;
+    }
+    if (dot(n, ng) < 0.0f) n = -n;
+    const float2 uv = P.uv ? P.uv[v.x] * b0 + P.uv[v.y] * b1 + P.uv[v.z] * b2 : make_float2(0, 0);
+    const MFace& f = P.faces[P.face[h.prim]];
+    fromMaterial(s, params.materials[f.material]);
+    machine(s, f, qo, n, dq, uv, w, detail);
+    s.p = xfPoint(I.now, qo);
+    s.ng = xfVector(I.now, ng);
+    s.n = xfVector(I.now, s.n);
+    s.t = xfVector(I.now, s.t);
+    s.b = xfVector(I.now, s.b);
+}
+
+// the studio's own floor and walls when the eye sees them
+DEV void roomSurface(int face, float3 p, float3 d, float w, Surf& s) {
+    s.p = p;
+    s.ng = s.n = roomNormal(face);
+    makeBasis(s.n, s.t, s.b);
+    s.f0 = make_float3(0.0f, 0.0f, 0.0f);
+    s.f82 = make_float3(1, 1, 1);
+    s.albedo = params.roomAlbedo[face];
+    s.film = make_float3(1, 1, 1);
+    s.ax = s.ay = 0.6f;
+    s.coat = face == 2 ? 0.045f : 0.0f;
+    s.coatA = 0.09f;
+    s.glow = make_float3(0, 0, 0);
+}
+
+// ------------------------------------------------------------------------------------------------ how it reflects
+DEV float3 fresnel(float3 f0, float3 f82, float c) {
+    const float m = saturate(1.0f - c), m2 = m * m, m5 = m2 * m2 * m;
+    // Schlick, bent so that at 82 degrees it meets the metal's own tint (Hoffman 2023)
+    const float3 s = f0 + (make_float3(1, 1, 1) - f0) * m5;
+    const float mb = 6.0f / 7.0f, mb5 = mb * mb * mb * mb * mb, k = 1.0f / ((1.0f / 7.0f) * mb5 * mb);
+    const float3 b = (f0 + (make_float3(1, 1, 1) - f0) * mb5) * (make_float3(1, 1, 1) - f82) * k;
+    return fmaxf3(s - b * (c * m5 * m), make_float3(0, 0, 0));
+}
+DEV float ggxD(float3 h, float ax, float ay) {
+    const float x = h.x / ax, y = h.y / ay, k = x * x + y * y + h.z * h.z;
+    return 1.0f / (M_PIf * ax * ay * k * k);
+}
+DEV float lambda(float3 v, float ax, float ay) {
+    const float t = (sqr(ax * v.x) + sqr(ay * v.y)) / fmaxf(v.z * v.z, 1e-9f);
+    return 0.5f * (sqrtf(1.0f + t) - 1.0f);
+}
+// a half vector among those the eye can see (Dupuy and Benyoub 2023)
+DEV float3 sampleH(float3 v, float ax, float ay, float u1, float u2) {
+    const float3 q = normalize(make_float3(ax * v.x, ay * v.y, v.z));
+    const float phi = 2.0f * M_PIf * u1, z = (1.0f - u2) * (1.0f + q.z) - q.z, r = sqrtf(saturate(1.0f - z * z));
+    const float3 h = make_float3(r * cosf(phi), r * sinf(phi), z) + q;
+    return normalize(make_float3(ax * h.x, ay * h.y, fmaxf(h.z, 1e-6f)));
+}
+struct Lobes {
+    float3 v;                 // the eye, in the surface's frame
+    float pc, ps, pd;         // how the paths are shared: film, gloss, diffuse
+    float3 ms;                // the light lost between the gloss's facets, given back
+};
+DEV Lobes lobes(const Surf& s, float3 toEye) {
+    Lobes L;
+    L.v = make_float3(dot(toEye, s.t), dot(toEye, s.b), dot(toEye, s.n));
+    L.v.z = fmaxf(L.v.z, 1e-3f);
+    L.v = normalize(L.v);
+    const float fc = s.coat > 0.0f ? s.coat + (1.0f - s.coat) * powf(1.0f - L.v.z, 5.0f) : 0.0f;
+    const float gs = lum(fresnel(s.f0, s.f82, L.v.z)) * (1.0f - fc) * lum(s.film * s.film), gd = lum(s.albedo) * (1.0f - fc);
+    const float sum = fmaxf(fc + gs + gd, 1e-6f);
+    L.pc = fc / sum;
+    if (s.coat > 0.0f && L.pc < 0.12f) L.pc = 0.12f;
+    const float rest = (1.0f - L.pc) / fmaxf(gs + gd, 1e-6f);
+    L.ps = gs * rest;
+    L.pd = gd * rest;
+    const float E = 1.0f - 0.55f * sqrtf(sqrtf(s.ax * s.ay));
+    L.ms = make_float3(1, 1, 1) + s.f0 * (1.0f / E - 1.0f);
+    return L;
+}
+// the reflected share towards l (times its cosine), and how likely sampleLobe goes there
+DEV float3 evalLobes(const Surf& s, const Lobes& L, float3 toLight, float& pdf) {
+    const float3 l = make_float3(dot(toLight, s.t), dot(toLight, s.b), dot(toLight, s.n)), v = L.v;
+    pdf = 0.0f;
+    if (l.z <= 0.0f || dot(toLight, s.ng) <= 0.0f) return make_float3(0, 0, 0);
+    const float3 h = normalize(l + v);
+    const float vh = saturate(dot(v, h));
+    float3 f = make_float3(0, 0, 0);
+    float through = 1.0f;
+    float3 film = make_float3(1, 1, 1);
+    if (s.coat > 0.0f) {
+        const float D = ggxD(h, s.coatA, s.coatA), lv = lambda(v, s.coatA, s.coatA), ll = lambda(l, s.coatA, s.coatA);
+        const float F = s.coat + (1.0f - s.coat) * powf(1.0f - vh, 5.0f);
+        f += make_float3(1, 1, 1) * (F * D / ((1.0f + lv + ll) * 4.0f * v.z));
+        pdf += L.pc * D / ((1.0f + lv) * 4.0f * v.z);
+        through = (1.0f - (s.coat + (1.0f - s.coat) * powf(1.0f - v.z, 5.0f))) * (1.0f - (s.coat + (1.0f - s.coat) * powf(1.0f - l.z, 5.0f)));
+        film = s.film * s.film;
+    }
+    if (L.ps > 0.0f) {
+        const float D = ggxD(h, s.ax, s.ay), lv = lambda(v, s.ax, s.ay), ll = lambda(l, s.ax, s.ay);
+        f += fresnel(s.f0, s.f82, vh) * L.ms * film * (through * D / ((1.0f + lv + ll) * 4.0f * v.z));
+        pdf += L.ps * D / ((1.0f + lv) * 4.0f * v.z);
+    }
+    if (L.pd > 0.0f) {
+        f += s.albedo * (through * INV_PIf * l.z);
+        pdf += L.pd * l.z * INV_PIf;
+    }
+    return f;
+}
+DEV bool sampleLobe(const Surf& s, const Lobes& L, float uc, float u1, float u2, float3& dir, bool& gloss) {
+    float3 l;
+    gloss = true;
+    if (uc < L.pc) {
+        const float3 h = sampleH(L.v, s.coatA, s.coatA, u1, u2);
+        l = reflect3(-L.v, h);
+    } else if (uc < L.pc + L.ps) {
+        const float3 h = sampleH(L.v, s.ax, s.ay, u1, u2);
+        l = reflect3(-L.v, h);
+    } else {
+        gloss = false;
+        const float r = sqrtf(u1), phi = 2.0f * M_PIf * u2;
+        l = make_float3(r * cosf(phi), r * sinf(phi), sqrtf(fmaxf(0.0f, 1.0f - u1)));
+    }
+    if (l.z <= 1e-5f) return false;
+    dir = normalize(s.t * l.x + s.b * l.y + s.n * l.z);
+    return dot(dir, s.ng) > 0.0f;
+}
+
+// ------------------------------------------------------------------------------------------------ light paths
+// the light leaving s towards the eye along -d: one sample of a light and one of the surface's own lobes at every
+// bounce, weighed against each other
+DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
+    float3 L = s.glow, thr = make_float3(1, 1, 1);
+    glossT = 65504.0f;
+    float spread = params.pixelAngle;
+    for (int b = 0; b < params.bounces; ++b) {
+        const Lobes lb = lobes(s, -d);
+        const float3 o = lift(s.p, s.ng);
+        // a light
+        {
+            const float uc = next(rng), u1 = next(rng), u2 = next(rng);
+            float w[MT_MAX_LIGHTS], sum = 0.0f;
+            for (int k = 0; k < params.nLights; ++k) {
+                w[k] = lightWeight(params.lights[k], s.p, s.n);
+                sum += w[k];
+            }
+            if (sum > 0.0f) {
+                float x = uc * sum;
+                int i = 0;
+                for (; i < params.nLights - 1; ++i) {
+                    if (x < w[i]) break;
+                    x -= w[i];
+                }
+                const MLight& l = params.lights[i];
+                const float a = 2.0f * u1 - 1.0f, c = 2.0f * u2 - 1.0f;
+                const float3 q = l.c + l.u * a + l.v * c - o;
+                const float r2 = dot(q, q), r = sqrtf(r2);
+                const float3 dir = q * (1.0f / r);
+                const float cl = -dot(dir, l.n);
+                if (cl > 0.0f && w[i] > 0.0f) {
+                    float pb;
+                    const float3 f = evalLobes(s, lb, dir, pb);
+                    const float pl = w[i] / sum * r2 / (cl * l.area);
+                    if (maxc(f) > 0.0f && !blocked(o, dir, r * 0.9995f, 0xFFu)) L += thr * f * lightLe(l, a, c) * (1.0f / (pl + pb));   // balance heuristic: pl / (pl + pb) / pl
+                }
+            }
+        }
+        // the surface's own lobes
+        float3 dir;
+        bool gloss;
+        const float uc = next(rng), u1 = next(rng), u2 = next(rng);
+        if (!sampleLobe(s, lb, uc, u1, u2, dir, gloss)) break;
+        float pb;
+        const float3 f = evalLobes(s, lb, dir, pb);
+        if (!(pb > 0.0f) || maxc(f) <= 0.0f) break;
+        thr *= f * (1.0f / pb);
+        const Hit h = trace(o, dir, 0.0f, 1e5f, 0xFFu);
+        float tl = h.t;
+        int face;
+        const float tr = roomHit(o, dir, face);
+        tl = fminf(tl, tr);
+        float3 le;
+        const int li = lightHit(o, dir, tl, le);
+        if (b == 0 && gloss) glossT = tl;
+        if (li >= 0) {
+            const MLight& l = params.lights[li];
+            const float cl = -dot(dir, l.n), pl = lightPdf(li, s.p, s.n) * tl * tl / (fmaxf(cl, 1e-6f) * l.area);
+            L += thr * le * (pb / (pb + pl));
+            break;
+        }
+        if (!h.hit || tr < h.t) {
+            L += thr * roomRadiance(face, o + dir * tr);
+            break;
+        }
+        const float q = fminf(maxc(thr), 0.96f);
+        if (b >= 2) {
+            if (next(rng) >= q) break;
+            thr *= 1.0f / q;
+        }
+        // the next surface: its marks only as gloss, the footprint grown by the lobe that led here
+        spread += gloss ? 0.35f * sqrtf(s.ax * s.ay) : 0.5f;
+        float3 qo, ql;
+        const float w = h.t * spread;
+        surface(h, dir, w, false, s, qo, ql);
+        d = dir;
+        if (b == params.bounces - 1) {
+            // cut short: what such a surface gathers on average
+            L += thr * (s.f0 + s.albedo) * params.ambient;
+        }
+    }
+    return L;
+}
+
+// where a world point was in the last frame's picture (pixels)
+DEV bool prevPixel(float3 q, float2& pix) {
+    const float3 r = q - params.prevEye;
+    const float z = dot(r, params.prevW);
+    if (z <= 1e-4f) return false;
+    const float x = dot(r, params.prevU) / (dot(params.prevU, params.prevU) * z), y = dot(r, params.prevV) / (dot(params.prevV, params.prevV) * z);
+    pix = make_float2((x + 1.0f) * 0.5f * float(params.width), (1.0f - y) * 0.5f * float(params.height));
+    return true;
+}
+DEV float2 envTerm(float nv, float rough) {
+    const float rx = 1.0f - rough, ry = -0.0275f * rough + 0.0425f, rz = -0.572f * rough + 1.04f, rw = 0.022f * rough - 0.04f;
+    const float a004 = fminf(rx * rx, exp2f(-9.28f * nv)) * rx + ry;
+    return make_float2(-1.04f * a004 + rz, 1.04f * a004 + rw);
+}
+
+extern "C" __global__ void __raygen__render() {
+    const uint3 li = optixGetLaunchIndex();
+    const unsigned int px = li.x, py = li.y, at = py * params.width + px;
+    if (params.layout != sizeof(MotorParams)) {
+        params.hdr[at] = make_float4(1, 0, 1, 1);
+        return;
+    }
+    const float cx = float(px) + 0.5f + params.jitter.x, cy = float(py) + 0.5f + params.jitter.y;
+    const float x = cx / float(params.width) * 2.0f - 1.0f, y = 1.0f - cy / float(params.height) * 2.0f;
+    const float3 d = normalize(params.W + params.U * x + params.V * y);
+    const Hit h = trace(params.eye, d, 1.0f, 1e5f, 0xFFu);
+    int face;
+    const float tr = roomHit(params.eye, d, face);
+    float t = fminf(h.t, tr);
+    float3 le = make_float3(0, 0, 0);
+    const int seen = lightHit(params.eye, d, t, le);
+
+    float3 c = le, albedo = make_float3(0.5f, 0.5f, 0.5f), spec = make_float3(0, 0, 0), n = make_float3(0, 0, 0);
+    float rough = 1.0f, hitT = 65504.0f, depth = t * dot(d, params.W);
+    float3 now = params.eye + d * t, was = now;
+    unsigned int pick = 0xFFFFFFFFu;
+    if (seen < 0) {
+        Surf s;
+        float3 qo, ql;
+        const float w = t * params.pixelAngle * params.footScale;
+        if (h.hit && h.t <= tr) {
+            surface(h, d, w, true, s, qo, ql);
+            now = s.p;
+            was = xfPoint(params.insts[h.inst].last, ql);
+            pick = h.inst;
+        } else {
+            roomSurface(face, now, d, w, s);
+        }
+        Rng rng = {hash2(px, py * 0x1F123BB5u), params.frame, 0u};
+        float3 sum = make_float3(0, 0, 0);
+        float tSum = 0.0f, tN = 0.0f;
+        for (int k = 0; k < params.spp; ++k) {
+            rng.idx = params.frame * unsigned(params.spp) + unsigned(k);
+            rng.dim = 0u;
+            float gt;
+            float3 L = pathFrom(s, d, rng, gt);
+            if (!(isfinite(L.x) && isfinite(L.y) && isfinite(L.z))) {
+                L = make_float3(0, 0, 0);
+                if (params.badCount) atomicAdd(params.badCount, 1u);
+            }
+            // one lucky path must not become a spark that DLSS then carries along
+            const float m = maxc(L), top = 60.0f / fmaxf(params.exposure, 1e-6f);
+            if (m > top) L *= top / m;
+            sum += L;
+            if (gt < 60000.0f) {
+                tSum += gt;
+                tN += 1.0f;
+            }
+        }
+        c = sum * (1.0f / float(params.spp));
+        n = s.n;
+        albedo = s.albedo;
+        const float nv = saturate(-dot(s.n, d)), a = sqrtf(s.ax * s.ay);
+        const float r1 = sqrtf(a);
+        const float2 e = envTerm(nv, r1);
+        const float fc = s.coat > 0.0f ? s.coat + (1.0f - s.coat) * powf(1.0f - nv, 5.0f) : 0.0f;
+        spec = s.f0 * s.film * s.film * ((1.0f - fc) * (e.x + e.y)) + make_float3(fc, fc, fc);
+        rough = s.coat > 0.0f && lum(s.f0) < 0.03f ? sqrtf(s.coatA) : r1;
+        hitT = tN > 0.0f ? tSum / tN : 65504.0f;
+        if (params.debug == 1) c = s.albedo + s.f0;
+        else if (params.debug == 2) c = s.n * 0.5f + make_float3(0.5f, 0.5f, 0.5f);
+        else if (params.debug == 3) c = make_float3(s.ax, s.ay, s.coatA);
+        else if (params.debug == 4) c = s.t * 0.5f + make_float3(0.5f, 0.5f, 0.5f);
+    }
+    if (params.pick) params.pick[at] = pick;
+    if (!params.dlss) {
+        params.accum[at] = params.accumulated > 0 ? params.accum[at] + make_float4(c.x, c.y, c.z, 1.0f) : make_float4(c.x, c.y, c.z, 1.0f);
+        params.hdr[at] = params.accum[at] * (1.0f / params.accum[at].w);
+        return;
+    }
+    float2 mv = make_float2(0, 0), pp;
+    if (prevPixel(was, pp)) mv = make_float2(pp.x - cx, pp.y - cy);
+    surf2Dwrite(make_float4(c.x, c.y, c.z, 1.0f), cudaSurfaceObject_t(params.gColor), int(px * sizeof(float4)), int(py));
+    surf2Dwrite(make_float4(albedo.x, albedo.y, albedo.z, 1.0f), cudaSurfaceObject_t(params.gAlbedo), int(px * sizeof(float4)), int(py));
+    surf2Dwrite(make_float4(spec.x, spec.y, spec.z, 1.0f), cudaSurfaceObject_t(params.gSpecular), int(px * sizeof(float4)), int(py));
+    surf2Dwrite(make_float4(n.x, n.y, n.z, 0.0f), cudaSurfaceObject_t(params.gNormal), int(px * sizeof(float4)), int(py));
+    surf2Dwrite(rough, cudaSurfaceObject_t(params.gRough), int(px * sizeof(float)), int(py));
+    surf2Dwrite(depth, cudaSurfaceObject_t(params.gDepth), int(px * sizeof(float)), int(py));
+    surf2Dwrite(mv, cudaSurfaceObject_t(params.gMotion), int(px * sizeof(float2)), int(py));
+    surf2Dwrite(hitT, cudaSurfaceObject_t(params.gHitT), int(px * sizeof(float)), int(py));
+}
+
+// ------------------------------------------------------------------------------------------------ the studio's light
+// one texel of a face: the lights straight (a grid of points on each, the table in the way), then what the other faces
+// sent back in the pass before
+extern "C" __global__ void __raygen__room() {
+    const uint3 li = optixGetLaunchIndex();
+    const int face = int(li.z);
+    const float2 uv = make_float2((li.x + 0.5f) / MT_ROOM_N, (li.y + 0.5f) / MT_ROOM_N);
+    const float3 n = roomNormal(face), p = roomPoint(face, uv) + n * 0.5f;
+    float3 E = make_float3(0, 0, 0);
+    Rng rng = {hash2(li.x + 331u * li.y, li.z + 77u), 0u, 0u};
+    const int G = 12;
+    for (int i = 0; i < params.nLights; ++i) {
+        const MLight& l = params.lights[i];
+        for (int k = 0; k < G * G; ++k) {
+            const float a = ((k % G) + 0.5f) / G * 2 - 1, b = ((k / G) + 0.5f) / G * 2 - 1;
+            const float3 q = l.c + l.u * a + l.v * b - p;
+            const float r2 = dot(q, q), r = sqrtf(r2);
+            const float3 d = q * (1.0f / r);
+            const float cs = dot(d, n), cl = -dot(d, l.n);
+            if (cs <= 0.0f || cl <= 0.0f) continue;
+            if (blocked(p, d, r * 0.999f, 2u)) continue;
+            E += lightLe(l, a, b) * (cs * cl * l.area / (r2 * float(G * G)));
+        }
+    }
+    if (params.accumulated > 0) {
+        float3 S = make_float3(0, 0, 0);
+        const int N = 512;
+        Frame fr = Frame::from(n);
+        for (int k = 0; k < N; ++k) {
+            const float u1 = (k + 0.5f) / N, u2 = fracf(k * 0.6180339887f + unit(rng.pix));
+            const float r = sqrtf(u1), phi = 2.0f * M_PIf * u2;
+            const float3 d = fr.toWorld(make_float3(r * cosf(phi), r * sinf(phi), sqrtf(1.0f - u1)));
+            const Hit h = trace(p, d, 0.0f, 1e5f, 2u);
+            int f2;
+            const float tr = roomHit(p, d, f2);
+            if (h.hit && h.t < tr) S += params.ambient * 0.05f;
+            else S += roomRadiance(f2, p + d * tr);
+        }
+        E += S * (M_PIf / N);
+    }
+    // written to the second half; the host swaps the halves between passes
+    params.roomE[(6 + face) * MT_ROOM_N * MT_ROOM_N + li.y * MT_ROOM_N + li.x] = make_float4(E.x, E.y, E.z, 1.0f);
+}
+
+// ------------------------------------------------------------------------------------------------ the display
+extern "C" __global__ void __raygen__final() {
+    const uint3 li = optixGetLaunchIndex();
+    const unsigned int px = li.x, py = li.y, i = py * params.width + px;
+    const float4 h = params.hdr[i];
+    float3 c = make_float3(h.x, h.y, h.z);
+    if (params.debug) {
+        params.output[i] = make_uchar4((unsigned char)(saturate(c.x) * 255.0f), (unsigned char)(saturate(c.y) * 255.0f), (unsigned char)(saturate(c.z) * 255.0f), 255);
+        return;
+    }
+    if (params.bloom) {
+        const int bw = int(params.width / 2), bh = int(params.height / 2);
+        const float fx = clampf((float(px) + 0.5f) * 0.5f - 0.5f, 0.0f, float(bw - 1)), fy = clampf((float(py) + 0.5f) * 0.5f - 0.5f, 0.0f, float(bh - 1));
+        const int x0 = int(fx), y0 = int(fy), x1 = min(x0 + 1, bw - 1), y1 = min(y0 + 1, bh - 1);
+        const float ax = fx - x0, ay = fy - y0;
+        const float4 b = params.bloom[y0 * bw + x0] * ((1 - ax) * (1 - ay)) + params.bloom[y0 * bw + x1] * (ax * (1 - ay)) +
+                         params.bloom[y1 * bw + x0] * ((1 - ax) * ay) + params.bloom[y1 * bw + x1] * (ax * ay);
+        c = c * (1.0f - params.bloomStrength) + make_float3(b.x, b.y, b.z) * params.bloomStrength;
+    }
+    c *= params.exposure;
+    const float u = (float(px) + 0.5f) / params.width - 0.5f, v = (float(py) + 0.5f) / params.height - 0.5f;
+    const float r2 = (u * u + v * v) * 2.0f;
+    c *= 1.0f - params.vignette * r2;
+    c = agx(fmaxf3(c, make_float3(0, 0, 0)));
+    // AgX alone is pale and flat: a gentle S about the middle, and colour
+    c = make_float3(powf(fmaxf(c.x, 0.0f), params.contrast), powf(fmaxf(c.y, 0.0f), params.contrast), powf(fmaxf(c.z, 0.0f), params.contrast));
+    const float Y = luminance709(c);
+    c = fmaxf3(make_float3(Y, Y, Y) + (c - make_float3(Y, Y, Y)) * params.saturation, make_float3(0, 0, 0));
+    // a fixed dither against banding, in the display's own steps (the same every frame: it does not crawl)
+    const float dz = unit(hash32(px * 1973u + py * 9277u));
+    auto code = [&](float v) { return (unsigned char)(clampf(srgbOetf(v) * 255.0f + dz, 0.0f, 255.0f)); };
+    params.output[i] = make_uchar4(code(c.x), code(c.y), code(c.z), 255);
+}

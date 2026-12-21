@@ -20,6 +20,7 @@ add_library(pc_core OBJECT
     src/ui/ui.cpp
     src/core/config.cpp
     src/core/image_io.cpp
+    src/core/json.cpp
     src/core/gpu_stats.cpp
     src/core/bloom.cu
     src/scenes/altinsaat/altinsaat_app.cpp
@@ -129,6 +130,10 @@ add_library(pc_core OBJECT
     src/scenes/dag/dag_renderer.cpp
     src/scenes/dag/dag_app.cpp
     src/scenes/dag/dag_live.cpp
+    src/scenes/motor/motor_parts.cpp
+    src/scenes/motor/motor_renderer.cpp
+    src/scenes/motor/motor_app.cpp
+    src/scenes/motor/motor_live.cpp
     ${TP}/tinyexr/miniz.c)
 add_executable(pc_graphics src/app/main.cpp $<TARGET_OBJECTS:pc_core>)
 

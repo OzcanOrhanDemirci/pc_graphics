@@ -68,6 +68,12 @@ std::unique_ptr<app::Scene> make();
 int cli(int argc, char** argv);
 }
 
+namespace motor {
+app::SceneInfo info();
+std::unique_ptr<app::Scene> make();
+int cli(int argc, char** argv);
+}
+
 namespace app {
 
 const std::vector<Entry>& registry() {
@@ -85,6 +91,7 @@ const std::vector<Entry>& registry() {
         {orman::info, orman::make, orman::cli},
         {ates::info, ates::make, ates::cli},
         {dag::info, dag::make, dag::cli},
+        {motor::info, motor::make, motor::cli},
     };
     return scenes;
 }

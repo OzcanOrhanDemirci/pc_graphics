@@ -1,0 +1,123 @@
+// Scene 14 "Motor": what the host and the OptiX programs (device/motor.cu) share. An electric car's traction motor,
+// taken apart by the mouse wheel. Every part is one GAS (assets/motor/gen/<id>.pmsh, millimetres, modelled where it
+// sits in the assembled motor), its copies instances whose transforms the take-apart sequence writes every frame.
+// Nothing is baked onto the parts, because they move: they are path traced live in a studio whose own light is
+// computed once at load. A surface carries no tool-mark texture: each triangle knows the process that made it (the
+// lathe's axis and feed, the cutter's radius and path) and the marks are computed at the hit, filtered to the pixel's
+// footprint, so they stay true at any closeness and turn into anisotropic gloss far away.
+#pragma once
+#include "shared/vec.h"
+
+#if !defined(__CUDACC_RTC__)
+#include <optix_types.h>
+#endif
+
+#define MT_MAX_LIGHTS 12
+#define MT_PHASES 32          // the sub-pixel sequence's length (Halton 2, 3)
+#define MT_ROOM_N 96          // the studio's light: texels a side of each of its six faces
+
+// tools/motor/pmesh.py's tables, the same order
+enum MMat {
+    M_AL_CAST, M_AL_WROUGHT, M_STEEL, M_STEEL_BEARING, M_CERAMIC, M_ESTEEL, M_COPPER_WIRE, M_COPPER, M_TIN, M_MAGNET,
+    M_PA66_GF, M_PPS, M_ARAMID, M_RUBBER_BLACK, M_RUBBER_GREEN, M_HV_ORANGE, M_ZINC_FLAKE, M_BLACK_OXIDE, M_STAINLESS,
+    M_EPOXY, M_GRANITE, M_PAINT_YELLOW, M_LABEL, M_COUNT
+};
+enum MProc {
+    P_PLAIN, P_TURNED, P_FACE_MILLED, P_GROUND, P_CAST, P_BLASTED, P_SHEET_FACE, P_SHEET_STACK, P_CUT_EDGE, P_WIRE,
+    P_WELD, P_MOULDED, P_PAPER, P_PLATED, P_COATED, P_ROLLED_THREAD, P_SINTERED, P_BORED, P_DRILLED, P_POLISHED, P_COUNT
+};
+
+// how a face was made (pmesh.py's face record)
+struct MFace {
+    int material, process;
+    float3 origin, axis, xdir;
+    float p[6];
+    unsigned int seed;
+};
+
+// a material as the light sees it, before its process's marks
+struct MMaterial {
+    float3 f0;                // the reflectance facing it (metals), or of the base's gloss (0.04 .. for the others)
+    float3 f82;               // its tint near grazing (1 1 1: plain Schlick)
+    float3 albedo;            // the diffuse share (0 for metals)
+    float rough;              // the base gloss's alpha without marks
+    float coat;               // a clear film over it: its reflectance facing (0: none)
+    float coatRough;          // the film's alpha
+    float3 film;              // what the film lets through, once each way
+};
+
+struct MPart {
+    const float3* pos;
+    const unsigned int* nrm;  // octahedral, 2 x 16 bits
+    const float2* uv;         // millimetres along and across (wires, welds), or null
+    const uint3* idx;
+    const unsigned short* face;   // per triangle: its face
+    const MFace* faces;
+    const float3* keyPos;     // a winding's twist: keys x verts, or null
+    const unsigned int* keyNrm;
+    unsigned int verts;
+    int keys;
+};
+
+#define MI_HIDDEN 1u
+struct MInst {
+    int part;
+    unsigned int flags;
+    float now[12];            // the part's space to the world, this frame and the last
+    float last[12];
+    float key, keyLast;       // the twist, 0 .. keys - 1
+    int tag;                  // the copy's number in its part (a slot, a magnet)
+    int group;                // the part's number in the parts list (what is under the cursor)
+};
+
+// an area light: a rectangle, one sided (towards n = u x v), softer at its rim like a diffuser
+struct MLight {
+    float3 c, u, v, n;        // centre, half sides
+    float3 le;                // radiance at its middle
+    float area;
+    float soft;               // the rim's share that falls off, 0 .. 1
+    float power;              // for choosing among them
+};
+
+struct MotorParams {
+    OptixTraversableHandle handle;
+    unsigned int width, height;
+    float4* hdr;              // the picture, linear
+    float4* accum;            // the capture path's running sum
+    uchar4* output;
+    const float4* bloom;
+    unsigned int* pick;       // one word a pixel: the instance seen (0xffffffff: none)
+
+    float3 eye, U, V, W;      // a pixel's ray: W + U * x + V * y
+    float3 prevEye, prevU, prevV, prevW;
+    float pixelAngle;
+    float2 jitter;
+    float footScale;          // the footprint marks are filtered to, in pixels
+    unsigned int frame;       // turns the samples; the capture path counts its passes with it
+    int spp, bounces;
+    float time;               // the rays' time: how far the winding is untwisted (its GAS holds the keys)
+    int dlss;                 // write the guides (1), or add to accum (0)
+    int accumulated;          // samples a pixel already in accum
+    unsigned long long gColor, gAlbedo, gSpecular, gNormal, gRough, gDepth, gMotion, gHitT;
+
+    const MPart* parts;
+    const MInst* insts;
+    const MMaterial* materials;
+
+    // the studio: a box, its faces' irradiance computed at load (6 x N x N), lit by rectangles
+    float3 roomLo, roomHi;
+    float3 roomAlbedo[6];     // x-, x+, y- (floor), y+, z-, z+
+    float4* roomE;
+    MLight lights[MT_MAX_LIGHTS];
+    int nLights;
+    float3 ambient;           // what a path cut short still gathers
+
+    // surface textures: slopes and their variances (x: across, y: along), tiling
+    unsigned long long texBlast, texCast, texGrain, texFloor;
+    float texBlastMm, texCastMm, texGrainMm, texFloorMm;
+
+    float exposure, bloomStrength, vignette, saturation, contrast;
+    int debug;
+    unsigned int* badCount;
+    unsigned int layout;      // sizeof(MotorParams): the device program checks it agrees
+};

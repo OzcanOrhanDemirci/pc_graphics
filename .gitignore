@@ -49,3 +49,6 @@ assets/fener/_dl/
 
 # Fener: the distant mountains' elevation, fetched and placed by tools/fener_veri.py, not committed
 assets/fener/dem/
+
+# Motor: the parts' surfaces and the solved fields, made by tools/motor/*.py, not committed
+assets/motor/*
