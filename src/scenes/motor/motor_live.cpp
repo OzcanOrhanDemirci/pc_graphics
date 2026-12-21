@@ -63,6 +63,7 @@ public:
                     {"←|→", L("Önceki, sonraki adım", "Previous, next step")},
                     {L("Boşluk", "Space"), L("Motoru çalıştır, durdur", "Run the motor, stop it")},
                     {"1|2|3", L("Metal, manyetik alan, gerilme", "Metal, magnetic field, stress")},
+                    {"4", L("Hesabın doğrulaması ve varsayımları", "The computation's checks and assumptions")},
                     {"X", L("Kesit: eksene dik, eksen boyunca, yok", "Section: across, along, none")},
                     {"R", L("Başa dön", "Back to the start")}}},
                   {L("Bakış", "Looking"),
@@ -170,6 +171,7 @@ public:
                 led_ = led_ || length(vel_) < 1.0f;
             }
             if (e.id == "run") running_ = !running_;
+            if (e.id == "checks") showChecks_ = !showChecks_;
             if (e.id == "view" && e.item >= 0) setView(e.item);
             if (e.id == "cut" && e.item >= 0) setCut(e.item);
             if (e.id == "cutat") a_.cutAt = a_.cut == 1 ? -112.0f + 224.0f * e.value : -120.0f + 240.0f * e.value;
@@ -182,6 +184,7 @@ public:
         }
         if (in.pressed(GLFW_KEY_R)) home();
         if (in.pressed(GLFW_KEY_X)) setCut((a_.cut + 1) % 3);
+        if (in.pressed(GLFW_KEY_4)) showChecks_ = !showChecks_;
         for (int k = 0; k < 3; ++k)
             if (in.pressed(GLFW_KEY_1 + k)) setView(k);
         if (in.pressed(GLFW_KEY_UP)) a_.exposureEv += 0.25f;
@@ -414,8 +417,79 @@ public:
         ui::text(x0 + hw, y - S(46.0f), name, ts);
         const float nw = std::min(w, ui::measure(note, ns));
         ui::textWrapped(cx - 0.5f * nw, y + S(8.0f), w, note, ns, 1.35f);
+        if (showChecks_) {
+            checks(o, S, lang);
+            return;
+        }
         card(o, S, lang);
         scale(o, S);
+    }
+
+    // how far the computation can be trusted: each check with our number, what it is held against, the difference as it
+    // came out and the source; under them what was assumed
+    void checks(const app::Overlay& o, const theme::Scale& S, int lang) {
+        const char* lk = lang ? "en" : "tr";
+        const float w = std::min(S(1240.0f), o.view.w - S(120.0f)), pad = S(34.0f), inner = w - 2 * pad, cName = inner * 0.44f, cNum = inner * 0.155f;
+        const ui::TextStyle title = theme::serif(S, 30.0f), cap = theme::caption(S, theme::faint()), name = theme::bodyStrong(S), txt = theme::small(S, ui::withAlpha(theme::text(), 0.66f)),
+                            num = theme::mono(S, 18.0f), src{ui::Font::Sans, S(14.0f), theme::faint(), 0.0f, false};
+        const auto fmt = [](double v) {
+            const double a = std::fabs(v);
+            return theme::num(v, a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3);
+        };
+        const auto& rows = a_.checks["checks"].items;
+        std::vector<std::string> as;
+        for (const Json* j : {&a_.fieldInfo, &a_.stressInfo})
+            for (const Json& a : (*j)["assumptions"][lk].items) as.push_back(a.text());
+        const auto kind = [&](const std::string& k) {
+            return k == "exact solution" ? L("kesin çözüm", "exact solution") : k == "measured" || k.find("measur") != std::string::npos ? L("ölçüm, yayımlanmış", "measured, published") : k == "published" ? L("yayımlanmış", "published") : k == "computed" ? L("bizim ikinci yolumuz", "our second route") : k;
+        };
+        float h = pad + S(76.0f);
+        std::vector<float> rh;
+        for (const Json& r : rows) {
+            const float a = S(26.0f) + ui::measureWrapped(cName - S(20.0f), r["text"][lk].text(), txt, 1.3f) + S(20.0f);
+            rh.push_back(a);
+            h += a;
+        }
+        float ah = 0.0f;
+        for (const std::string& a : as) ah += ui::measureWrapped(inner, "•  " + a, txt, 1.3f) + S(3.0f);
+        h += (as.empty() ? 0.0f : S(44.0f) + ah) + pad;
+        const float x = o.view.x + 0.5f * (o.view.w - w), y = std::max(o.view.y + S(40.0f), o.view.y + 0.5f * (o.view.h - h));
+        ui::shadow({x, y, w, h}, S(20.0f), S(50.0f), theme::shadowColor());
+        ui::panel({x, y, w, h}, ui::hex(0x0E1013, 0.93f), theme::glassBorder(), S(20.0f));
+        float yy = y + pad;
+        ui::text(x + pad, yy, L("Hesap ne kadar doğru?", "How right is the computation?"), title);
+        const float x1 = x + pad + cName, x2 = x1 + cNum, x3 = x2 + cNum, x4 = x3 + inner * 0.10f;
+        yy += S(50.0f);
+        ui::text(x1, yy, L("Bizim", "Ours"), cap);
+        ui::text(x2, yy, L("Karşılaştırılan", "Held against"), cap);
+        ui::text(x3 + S(26.0f), yy, L("Fark", "Off by"), cap);
+        yy += S(26.0f);
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const Json& r = rows[i];
+            ui::rect({x + pad, yy, inner, 1.0f}, theme::hairline());
+            const float t = yy + S(9.0f);
+            ui::text(x + pad, t, r["name"][lk].text(), name);
+            ui::textWrapped(x + pad, t + S(26.0f), cName - S(20.0f), r["text"][lk].text(), txt, 1.3f);
+            const std::string unit = r["unit"].text().empty() ? "" : " " + r["unit"].text();
+            if (!r["value"].isNull()) ui::text(x1, t, fmt(r["value"].number()) + unit, num);
+            if (!r["reference"].isNull()) ui::text(x2, t, fmt(r["reference"].number()) + unit, num);
+            if (!r["error_pct"].isNull()) {
+                const double e = std::fabs(r["error_pct"].number());
+                ui::TextStyle en = num;
+                en.color = e < 1.0 ? ui::hex(0x9CC79A) : e < 6.0 ? ui::hex(info_.accent) : ui::hex(0xE5764A);
+                ui::text(x3 + S(26.0f), t, (app::lang() == app::Lang::TR ? "%" : "") + (e < 0.005 ? std::string("0") : theme::num(e, e < 1 ? 2 : 1)) + (app::lang() == app::Lang::TR ? "" : "%"), en);
+            }
+            const float sx = x4 + S(22.0f), sw = x + pad + inner - sx;
+            const float kh = ui::textWrapped(sx, t + S(2.0f), sw, kind(r["reference_kind"].text()), txt, 1.25f);
+            ui::textWrapped(sx, t + S(4.0f) + kh, sw, r["source"].text(), src, 1.25f, 2);
+            yy += rh[i];
+        }
+        if (!as.empty()) {
+            ui::rect({x + pad, yy, inner, 1.0f}, theme::hairline());
+            ui::text(x + pad, yy + S(14.0f), L("Varsaydıklarımız", "What we assumed"), cap);
+            yy += S(42.0f);
+            for (const std::string& a : as) yy += ui::textWrapped(x + pad, yy, inner, "•  " + a, txt, 1.3f) + S(3.0f);
+        }
     }
 
     // the colours' meaning, and the number at the middle of the view
@@ -575,6 +649,14 @@ public:
                 s.controls.push_back(q);
             }
         }
+        if (!a_.checks["checks"].items.empty()) {
+            app::Control d;
+            d.kind = app::Control::Kind::Button;
+            d.id = "checks";
+            d.text = showChecks_ ? L("Doğrulamayı kapat", "Close the checks") : L("Hesap ne kadar doğru?", "How right is it?");
+            d.keys = "4";
+            s.controls.push_back(d);
+        }
         app::Control k3;
         k3.kind = app::Control::Kind::Choice;
         k3.id = "cut";
@@ -649,6 +731,7 @@ private:
     std::vector<float> probe_;
     unsigned int seen_ = 0xFFFFFFFFu;
     int aimed_ = -1, card_ = -1;
+    bool showChecks_ = false;
     float aimedFor_ = 0.0f, cardAlpha_ = 0.0f, value_ = -1.0f;
 };
 

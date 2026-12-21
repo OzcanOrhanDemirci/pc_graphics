@@ -159,41 +159,77 @@ def curves(m, currents=None, angles=None):
     return out
 
 
-def entries(f=1.0, log=None):
-    """The three rows of dogrulama.json."""
+def calibrate(f, volts=EMF_LINE_RMS_6000):
+    """The factor on the remanence that gives the measured no-load voltage: nothing of the torque goes into it."""
+    v = lambda k: Prius(f, magnet=k).emf(steps=10)[0]
+    k0, k1 = 1.0, 0.86
+    e0, e1 = v(k0), v(k1)
+    for _ in range(2):
+        k0, e0, k1 = k1, e1, k1 + (volts - e1) * (k1 - k0) / (e1 - e0)
+        e1 = v(k1)
+    return k1
+
+
+def compare(ours):
+    rows = []
+    for I, T in ours.items():
+        q = np.array(MEASURED[I])
+        d = float(np.sqrt(np.mean((T - q) ** 2)))
+        rows.append(dict(current_A=I, ours_peak_Nm=float(T.max()), measured_peak_Nm=float(q.max()), error_pct=100 * float(T.max() / q.max() - 1), rms_difference_Nm=d))
+    return rows, float(np.mean([abs(r["error_pct"]) for r in rows])), float(np.sqrt(np.mean([r["rms_difference_Nm"] ** 2 for r in rows])))
+
+
+def gap_field(m):
+    """Flux density in the gap over the pole's middle, no current, a tooth in front of it."""
+    K = m.M
+    u = K.solve(3.75, np.zeros(K.n))
+    a, b = K.coefficients(u, radians(3.75))
+    n, r = K.orders, (RO + RS) / 2e3
+    d = np.log(K.rb / K.ra)
+    c = a * np.sinh(n * np.log(K.rb / r)) / np.sinh(n * d) + b * np.sinh(n * np.log(r / K.ra)) / np.sinh(n * d)
+    return float(((-1j * n * np.exp(-1j * n * radians(3.75))) @ c).real / r)
+
+
+def entries(f=1.3):
+    """The rows of dogrulama.json: first as the published data stand, then with the magnets set by the voltage."""
     from verify import entry
-    src = "ORNL/TM-2004/185 rev. 2007, Fig. 9 / 10, https://www.osti.gov/servlets/purl/921782"
+    src = "ORNL/TM-2004/185 rev. 2007, Fig. 9-10, https://www.osti.gov/servlets/purl/921782"
+    tr = lambda x, n=1: f"{x:.{n}f}".replace(".", ",")
     m = Prius(f)
     ours = curves(m)
-    rows, err = [], []
-    for I, T in ours.items():
-        meas = np.array(MEASURED[I])
-        rows.append(dict(current_A=I, ours_peak_Nm=float(T.max()), measured_peak_Nm=float(meas.max()), error_pct=100 * float(T.max() / meas.max() - 1),
-                         rms_difference_Nm=float(np.sqrt(np.mean((T - meas) ** 2))), rms_pct_of_peak=100 * float(np.sqrt(np.mean((T - meas) ** 2)) / meas.max())))
-        err.append(rows[-1]["error_pct"])
-    # what the unknown sheet and the temperature are worth, at the largest current
-    spread = {}
-    for name, kw in (("M235-35A", dict(sheet="M235-35A")), ("M300-35A", dict(sheet="M300-35A")), ("magnets at 60 C", dict(temperature=60.0)), ("stacking 0.94", dict(stacking=0.94))):
-        T = curves(Prius(f, **kw), [250], [120, 128, 136, 144, 152])[250]
-        spread[name] = float(T.max())
+    rows, mean, rms = compare(ours)
     big = rows[-1]
-    mean = float(np.mean(np.abs(err)))
     e_rms, e_pk, psi = m.emf()
-    d = lambda x: f"{x:.1f}".replace(".", ",")
-    out = [entry("prius_peak", "2004 Prius motoru, ölçülmüş tepe moment", "2004 Prius motor, measured peak torque", big["ours_peak_Nm"], big["measured_peak_Nm"], "Nm",
-                 big["error_pct"], "published measurement", src,
-                 f"Oak Ridge'in söküp ölçtüğü motorun kilitli rotor momenti, 250 A. Yedi akımda tepe momentin ortalama farkı % {d(mean)}. Sac cinsi raporlarda yok; uç etkileri 2B çözümde yok",
-                 f"Locked-rotor torque of the motor Oak Ridge took apart and measured, 250 A. Over seven currents the peak differs by {mean:.1f} % on average. The sheet's grade is not in the reports; end effects are not in a 2D solution",
-                 table=rows, sensitivity_peak_Nm=spread, curves=dict(angle_deg=ANGLES, measured_Nm={str(k): v for k, v in MEASURED.items()}, ours_Nm={str(k): v for k, v in ours.items()}))]
-    allrms = float(np.sqrt(np.mean([(ours[I] - np.array(MEASURED[I])) ** 2 for I in ours])))
-    allmeas = float(np.sqrt(np.mean([np.array(MEASURED[I]) ** 2 for I in ours])))
-    out.append(entry("prius_curve", "2004 Prius motoru, moment eğrilerinin tamamı", "2004 Prius motor, the whole torque curves", allrms, 0.0, "Nm", 100 * allrms / allmeas,
-                     "published measurement", src, "161 ölçüm noktasında (yedi akım, 0-176° elektrik) farkın karekök ortalaması; yüzde, ölçülen momentin karekök ortalamasına göredir",
-                     "Root mean square of the difference over 161 measured points (seven currents, 0 to 176 electrical degrees); the per cent is of the measured torque's root mean square"))
-    out.append(entry("prius_emf", "2004 Prius motoru, boşta gerilim", "2004 Prius motor, no-load voltage", e_rms, EMF_LINE_RMS_6000, "V", 100 * (e_rms / EMF_LINE_RMS_6000 - 1),
-                     "published measurement", "ORNL/TM-2004/185 rev. 2007, Fig. 13", "6000 d/dk'da akımsız fazlar arası gerilim (etkin); mıknatısın ve köprülerin payını akımdan ayrı sınar",
-                     "Line voltage without current at 6000 rpm, rms; it tests the magnets and the bridges apart from the current", peak_V=e_pk, measured_peak_V=850.0, psi_m_Wb=psi))
-    return out
+    gap = gap_field(m)
+    k = calibrate(f)
+    ours2 = curves(Prius(f, magnet=k))
+    rows2, mean2, rms2 = compare(ours2)
+    # what the unknown sheet, its stacking and the temperature are worth, at the largest current
+    spread = {n: float(curves(Prius(f, **kw), [250], [120, 128, 136, 144, 152])[250].max()) for n, kw in
+              (("M235-35A", dict(sheet="M235-35A")), ("M300-35A", dict(sheet="M300-35A")), ("magnets at 60 C", dict(temperature=60.0)), ("stacking 0.94", dict(stacking=0.94)))}
+    size = float(np.sqrt(np.mean([np.array(MEASURED[I]) ** 2 for I in ours])))
+    c = lambda o: {str(i): v for i, v in o.items()}
+    return [
+        entry("prius_peak", "2004 Prius motoru: ölçülmüş moment", "2004 Prius motor: measured torque", big["ours_peak_Nm"], big["measured_peak_Nm"], "Nm", big["error_pct"],
+              "published measurement", src,
+              f"Oak Ridge'in söküp ölçtüğü motor, kilitli rotor, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe momentin ortalama farkı % {tr(mean)}. "
+              f"Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta biz {tr(gap, 2)} T buluyoruz, onlar 0,745 T ölçtü",
+              f"The motor Oak Ridge took apart and measured, rotor locked, 250 A; nothing adjusted. Over seven currents the peak torque differs by {mean:.1f} % on average. "
+              f"The main cause: in the motor the magnets give less flux than their material data say; we find {gap:.2f} T in the gap, they measured 0.745 T",
+              table=rows, rms_difference_Nm=rms, rms_pct=100 * rms / size, sensitivity_peak_Nm=spread, gap_T=gap, measured_gap_T=0.745,
+              curves=dict(angle_deg=ANGLES, measured_Nm=c(MEASURED), ours_Nm=c(ours))),
+        entry("prius_curve", "2004 Prius motoru: mıknatıs gerilime göre ayarlanınca", "2004 Prius motor: magnets set by the voltage", rows2[-1]["ours_peak_Nm"], big["measured_peak_Nm"], "Nm",
+              rows2[-1]["error_pct"], "published measurement", src,
+              f"Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (x {tr(k, 3)}), momentten hiçbir şey alınmadı. Yedi akımda tepe momentin ortalama farkı % {tr(mean2)}, "
+              f"161 noktada farkın karekök ortalaması {tr(rms2)} Nm: doyma ve relüktans momenti doğru çözülüyor",
+              f"The magnets' strength taken from the voltage measured without current alone (x {k:.3f}), nothing from the torque. Over seven currents the peak differs by {mean2:.1f} % on average, "
+              f"over 161 points the root mean square of the difference is {rms2:.1f} Nm: saturation and reluctance torque are solved right",
+              table=rows2, mean_abs_error_pct=mean2, rms_difference_Nm=rms2, rms_pct=100 * rms2 / size, magnet_factor=k, curves=dict(angle_deg=ANGLES, measured_Nm=c(MEASURED), ours_Nm=c(ours2))),
+        entry("prius_emf", "2004 Prius motoru: boşta gerilim", "2004 Prius motor: no-load voltage", e_rms, EMF_LINE_RMS_6000, "V", 100 * (e_rms / EMF_LINE_RMS_6000 - 1),
+              "published measurement", "ORNL/TM-2004/185 rev. 2007, Fig. 13; ORNL/TM-2004/247, Table 3.4",
+              "6000 d/dk'da akımsız, fazlar arası etkin gerilim, 25 °C. Onların aralıkta ölçtüğü akı da bizimkinden aynı oranda düşük; mıknatısların yerinde tam mıknatıslanmamış olması ve iki uçtan kaçan akı olası nedenler",
+              "Line voltage without current at 6000 rpm, rms, 25 C. The flux they measured in the gap is lower than ours by the same share; magnets not fully magnetised in place and flux lost at the two ends are the likely causes",
+              peak_V=e_pk, measured_peak_V=850.0, psi_m_Wb=psi)]
 
 
 if __name__ == "__main__":

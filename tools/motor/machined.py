@@ -832,7 +832,7 @@ def tapped(part, d, P, top, depth, m, f_thread, f_cone, drill_extra=2.5):
     r1, z1 = d1 / 2, top - depth - drill_extra * P
     core = turn(part, outline([(r1 + (d / 2 + 0.15 - r1) + 1.0, top + 1.0, None, f_cone), (r1, top - (d / 2 + 0.15 - r1), None, f_cone),
                                (r1, z1, None, f_cone), (0.0, z1 - r1 / tan(radians(59)), None, None), (0.0, top + 1.0, None, f_cone)]), m)
-    rod = helicoid(d, P, top - depth, top + 0.8, m, f_thread, crest_over=0.0)
+    rod = helicoid(d, P, top - depth - 3 * P, top + 0.8, m, f_thread, crest_over=0.0) ^ bar(part, d, top - depth, top + 2.0, f_thread, m)
     return core + rod
 
 

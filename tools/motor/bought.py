@@ -1165,8 +1165,8 @@ def link_current(rms=500.0):
 
 def slice_mesh(V, N, T, F, cuts):
     """Cuts triangles at the planes x = c (the bend lines' grid), normals interpolated: what a flat piece needs before
-    it is folded."""
-    VV, NN, TT, FF, n = [], [], [], [], 0
+    it is folded. Pieces share no vertices; the last array says for each vertex where its piece's middle lies."""
+    VV, NN, TT, FF, MM, n = [], [], [], [], [], 0
     for t, f in zip(T, F):
         P, Q = V[t], N[t]
         lo, hi = P[:, 0].min(), P[:, 0].max()
@@ -1200,12 +1200,12 @@ def slice_mesh(V, N, T, F, cuts):
             polys = nxt
         for p, q in polys:
             k = len(p)
-            VV.append(p), NN.append(q)
+            VV.append(p), NN.append(q), MM.append(np.full(k, p[:, 0].mean()))
             for i in range(1, k - 1):
                 TT.append((n, n + i, n + i + 1)), FF.append(f)
             n += k
     N = np.concatenate(NN)
-    return np.concatenate(VV), N / np.linalg.norm(N, axis=1, keepdims=True), np.array(TT), np.array(FF)
+    return np.concatenate(VV), N / np.linalg.norm(N, axis=1, keepdims=True), np.array(TT), np.array(FF), np.concatenate(MM)
 
 
 def link_path():
@@ -1246,11 +1246,16 @@ def folded(part, poly, thick, face, holes=(), edge=0.3):
     g = m.to_mesh64()
     P, T = np.asarray(g.vert_properties), np.asarray(g.tri_verts).astype(int)
     cuts = np.concatenate([np.linspace(s[0], s[1], 17), np.linspace(s[2], s[3], 17)])
-    V, N, T, F = slice_mesh(P[:, :3], P[:, 3:6], T, np.full(len(T), face), cuts)
+    V, N, T, F, u = slice_mesh(P[:, :3], P[:, 3:6], T, np.full(len(T), face), cuts)
     z, y, a = at(V[:, 0])
     c, q = np.cos(a), np.sin(a)
     W = np.stack([V[:, 1], y + c * V[:, 2], z - q * V[:, 2]], 1)                 # u -> along the path, thickness -> its normal
-    M = np.stack([N[:, 1], q * N[:, 0] + c * N[:, 2], c * N[:, 0] - q * N[:, 2]], 1)
+    # layers off the middle are stretched or squeezed in a bend: a normal's share along the path goes the other way
+    r = LINK["r"]
+    curve = np.where((u > s[0]) & (u < s[1]), 1 / r, 0) - np.where((u > s[2]) & (u < s[3]), 1 / r, 0)
+    nu = N[:, 0] / (1 - curve * V[:, 2])
+    M = np.stack([N[:, 1], q * nu + c * N[:, 2], c * nu - q * N[:, 2]], 1)
+    M /= np.linalg.norm(M, axis=1, keepdims=True)
     return solid(W, M, orient(W, M, T), F)
 
 
@@ -1655,11 +1660,11 @@ def hv_cable():
     seat = TB["seat"] + LINK["t"]
     yp = seat + LUG_T / 2 - y_axis                       # the palm's middle plane under the cable's axis
     loft = lug_loft(p, ftp, q["ro"], z1, D.TERMINAL_Z - q["palm_z"], q["palm_w"] / 2, LUG_T / 2, yp)
-    from shapely.geometry import Point, box
     w = q["palm_w"] / 2
     zc = D.TERMINAL_Z
-    plan = Point(0, -zc).buffer(w, 64).union(box(-w, -zc, w, -(zc - q["palm_z"] - 0.02)))
-    palm = sink(Shape.of(plan), [(-0.5, LUG_T / 2, ftp), (0.0, LUG_T / 2 - 0.5, ftp), (0.0, -LUG_T / 2 + 0.5, ftp), (-0.5, -LUG_T / 2, ftp)], ftp)
+    v1 = -zc + q["palm_z"] + 0.7                         # in plan (x, -z); these two corners hide in the loft
+    plan = Shape.rounded([(-w, -zc - w), (w, -zc - w), (w, v1), (-w, v1)], [w - 1e-4, w - 1e-4, 0.6, 0.6])
+    palm = sink(plan, [(-0.5, LUG_T / 2, ftp), (0.0, LUG_T / 2 - 0.5, ftp), (0.0, -LUG_T / 2 + 0.5, ftp), (-0.5, -LUG_T / 2, ftp)], ftp)
     palm = upright(palm, 0, yp, 0)
     hole = upright(sink(Shape.circle(4.2), [(0.4, LUG_T / 2 + 1e-6, ftp), (0.0, LUG_T / 2 - 0.4, ftp), (0.0, -LUG_T / 2 + 0.4, ftp), (0.4, -LUG_T / 2 - 1e-6, ftp)], ftp), 0, yp, zc)
     lug = (barrel + loft + palm) - hole
