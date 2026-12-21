@@ -12,7 +12,8 @@
   {"tr": "Fabrika tersine: kaynaklar", "en": "The factory backwards: the welds", "note_tr": "Bundan sonrası atölyede yapılamaz. Tel uçları lazerle ikişer ikişer kaynaklıdır.", "note_en": "No workshop can go further. The wire ends are laser welded in pairs."},
   {"tr": "Fabrika tersine: büküm", "en": "The factory backwards: the twist", "note_tr": "Uçlar katman katman, sırayla ters yönlere üç oluk bükülür. Burada geri açılıyorlar.", "note_en": "Layer by layer, in opposite directions, the ends are twisted three slots. Here they open again."},
   {"tr": "Fabrika tersine: saç tokaları", "en": "The factory backwards: the hairpins", "note_tr": "Her tel, adını aldığı saç tokası gibi oluğa eksen boyunca itilir. Bitmiş sargı başka hiçbir yoldan çıkmaz.", "note_en": "Each wire is pushed into its slot along the axis, like the hairpin it is named after. A finished winding comes out no other way."},
-  {"tr": "Yalıtım ve saclar", "en": "Insulation and sheets", "note_tr": "Olukların aramid kâğıdı ve 0,27 mm'lik saclar. Sac inceldikçe girdap akımı azalır.", "note_en": "The slots' aramid paper and the 0.27 mm sheets. The thinner the sheet, the smaller the eddy currents."}
+  {"tr": "Yalıtım ve saclar", "en": "Insulation and sheets", "note_tr": "Olukların aramid kâğıdı ve 0,27 mm'lik saclar. Sac inceldikçe girdap akımı azalır.", "note_en": "The slots' aramid paper and the 0.27 mm sheets. The thinner the sheet, the smaller the eddy currents."},
+  {"tr": "Hepsi ortada", "en": "Everything laid out", "note_tr": "Tekerleği geri çevir: aynı sırayla toplanır ve yeniden döner.", "note_en": "Turn the wheel back: it goes together in the same order and runs again."}
  ],
  "views": [
   {"u": 0, "eye": [-560, 1385, 800], "at": [-15, 1140, 0]},
@@ -27,7 +28,8 @@
   {"u": 9.3, "eye": [-640, 1590, 480], "at": [-420, 1450, -20]},
   {"u": 11, "eye": [-660, 1590, 620], "at": [-410, 1445, -30]},
   {"u": 12, "eye": [-330, 1640, 1250], "at": [-220, 1430, 0]},
-  {"u": 13, "eye": [-170, 1700, 2050], "at": [-60, 1320, 60]}
+  {"u": 13, "eye": [10, 1545, 430], "at": [-205, 1452, -45]},
+  {"u": 14, "eye": [-130, 1690, 2100], "at": [-40, 1310, 60]}
  ],
  "keys": {"pin_a*": [10.0, 10.65], "pin_b*": [10.17, 10.82], "pin_c*": [10.35, 11.0]},
  "turning": {"shaft": 1, "rotor_pack": 1, "magnet*": 1, "end_plate*": 1, "stack_nut*": 1, "stack_washer*": 1, "lock_washer*": 1, "resolver_rotor": 1, "resolver_nut*": 1, "resolver_washer*": 1, "bearing_de_inner": 1, "bearing_nde_inner": 1, "bearing_de_cage*": 0.396, "bearing_nde_cage*": 0.396, "bearing_de_ball": 0.396, "bearing_nde_ball": 0.396},
@@ -95,11 +97,11 @@
   {"part": ["lead_*"], "at": [9.55, 10.0], "by": [0, 0, -98]},
   {"part": ["star_bar"], "at": [9.65, 10.05], "by": [0, 0, -76]},
 
-  {"part": ["pin_c*"], "at": [11.14, 12.0], "by": [0, 0, 250]},
-  {"part": ["pin_b*"], "at": [11.07, 11.92], "by": [0, 0, 330]},
-  {"part": ["pin_a*"], "at": [11.0, 11.85], "by": [0, 0, 410]},
+  {"part": ["pin_c*"], "at": [11.14, 12.0], "by": [0, 0, 345]},
+  {"part": ["pin_b*"], "at": [11.07, 11.92], "by": [0, 0, 425]},
+  {"part": ["pin_a*"], "at": [11.0, 11.85], "by": [0, 0, 505]},
   {"part": ["group:welds", "jumper_*", "lead_*", "star_bar", "sensor_*"], "at": [11.4, 12.0], "by": [0, 0, -135]},
   {"part": ["liner*"], "at": [12.0, 12.7], "by": [0, 0, -165]},
-  {"part": ["stator_sheet"], "at": [12.3, 13.0], "by": [0, 0, 6], "group_size": 1, "by_group": [0, 0, 5]}
+  {"part": ["stator_sheet"], "at": [12.35, 13.0], "by": [0, 0, 104], "group_size": 1, "by_group": [0, 0, -6.6]}
  ]
 }

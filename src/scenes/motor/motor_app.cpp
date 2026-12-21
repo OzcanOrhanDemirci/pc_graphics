@@ -110,6 +110,12 @@ bool MotorApp::loadParts(std::string& err) {
             std::fprintf(stderr, "motor: %s\n", e.c_str());   // a part being written again: the others still show
             continue;
         }
+        if (p.id == "stator_sheet") {
+            // the last sheets of the core's drive end, one copy each, lying where they lie in the stack: they open like a
+            // fan at the last step
+            p.places.clear();
+            for (int i = 0; i < 16; ++i) p.places.push_back(translation34(make_float3(0, 0, 70.0f - 0.28f * float(i + 1))));
+        }
         const int k = R.addPart(m);
 
         for (size_t c = 0; c < p.places.size(); ++c) {
