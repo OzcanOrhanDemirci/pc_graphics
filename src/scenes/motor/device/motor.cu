@@ -465,19 +465,21 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
         break;
     }
     case P_CAST:
-        iso = bumps(q, g, 2.6f, 0.030f, detail ? 6 : 0, wm, sd, 1.16f) + 0.010f;
+        iso = bumps(q, g, 1.9f, 0.022f, detail ? 6 : 0, wm, sd, 1.12f) + 0.005f;
         if (detail) {
-            const float4 v = noised(q * (1.0f / 14.0f), sd + 5u), v2 = noised(q * (1.0f / 0.9f), sd + 9u);
-            const float k = 1.0f + 0.07f * v.w + 0.05f * v2.w;
+            const float4 v = noised(make_float3(q.x * 0.05f, q.y * 0.05f, q.z * 0.014f), sd + 5u), v2 = noised(q * (1.0f / 0.9f), sd + 9u);
+            const float k = 1.0f + 0.10f * v.w + 0.05f * v2.w;
             s.f0 = s.f0 * k;
         }
         break;
     case P_BLASTED: {
         const float d = fmaxf(f.p[0], 0.08f);
-        iso = bumps(q, g, d * 1.5f, 0.10f, detail ? 4 : 0, wm, sd, 0.95f) + 0.016f;
+        iso = bumps(q, g, d * 1.5f, 0.085f, detail ? 4 : 0, wm, sd, 0.95f) + 0.007f;
         if (detail) {
-            const float4 v = noised(q * (1.0f / 11.0f), sd + 5u);
-            s.f0 = s.f0 * (1.0f + 0.06f * v.w);
+            // the shot does not strike everywhere alike, and the metal's flow in the die shows through it
+            const float4 v = noised(q * (1.0f / 11.0f), sd + 5u), v2 = noised(make_float3(q.x * 0.045f, q.y * 0.045f, q.z * 0.012f), sd + 7u);
+            s.f0 = s.f0 * (1.0f + 0.07f * v.w + 0.09f * v2.w);
+            iso *= 1.0f + 0.35f * v.w;
         }
         break;
     }
@@ -983,6 +985,7 @@ extern "C" __global__ void __raygen__render() {
     }
     if (params.pick) params.pick[at] = pick;
     if (params.value) params.value[at] = value;
+    if (params.depth) params.depth[at] = depth;
     if (!params.dlss) {
         params.accum[at] = params.accumulated > 0 ? params.accum[at] + make_float4(c.x, c.y, c.z, 1.0f) : make_float4(c.x, c.y, c.z, 1.0f);
         params.hdr[at] = params.accum[at] * (1.0f / params.accum[at].w);
@@ -998,6 +1001,28 @@ extern "C" __global__ void __raygen__render() {
     surf2Dwrite(depth, cudaSurfaceObject_t(params.gDepth), int(px * sizeof(float)), int(py));
     surf2Dwrite(mv, cudaSurfaceObject_t(params.gMotion), int(px * sizeof(float2)), int(py));
     surf2Dwrite(hitT, cudaSurfaceObject_t(params.gHitT), int(px * sizeof(float)), int(py));
+}
+
+// the car drawn in lines of light round the motor: over the finished picture (nothing is left for DLSS to gather), hidden
+// where a surface stands before it
+extern "C" __global__ void __raygen__lines() {
+    const uint3 li = optixGetLaunchIndex();
+    const unsigned int at = li.y * params.width + li.x;
+    const float2 p = make_float2(li.x + 0.5f, li.y + 0.5f);
+    const float z = params.depth[at];
+    float3 c = make_float3(0, 0, 0);
+    for (int i = 0; i < params.nSegs; ++i) {
+        const MSeg& s = params.segs[i];
+        const float2 ba = s.b - s.a, pa = p - s.a;
+        const float l2 = ba.x * ba.x + ba.y * ba.y, h = l2 > 1e-6f ? saturate((pa.x * ba.x + pa.y * ba.y) / l2) : 0.0f;
+        const float dx = pa.x - ba.x * h, dy = pa.y - ba.y * h, d2 = dx * dx + dy * dy, reach = s.width + 1.0f;
+        if (d2 > reach * reach) continue;
+        const float t = 1.0f / (((1.0f - h) / s.za) + h / s.zb);
+        if (t > z + 6.0f) continue;
+        const float k = 1.0f - smoothstepf(0.5f * s.width - 0.5f, 0.5f * s.width + 0.7f, sqrtf(d2));
+        c = fmaxf3(c, s.color * k);
+    }
+    params.hdr[at] += make_float4(c.x, c.y, c.z, 0.0f);
 }
 
 // how near anything is to the eye, in MT_PROBE directions spread over the sphere

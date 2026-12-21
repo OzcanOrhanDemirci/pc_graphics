@@ -211,7 +211,7 @@ def make(lines, regions, size, max_turn=24.0, curvature=True, smooth=12, verbose
     """The mesh of everything the regions cover. lines must hold every region's outline."""
     for p, _ in regions:
         shapely.prepare(p)
-    cv = curves(lines)
+    cv = [c for c in curves(lines) if c.L > 3e-4]                         # crumbs of overlapping lines are no outline
     if curvature:
         for c in cv:                                                     # arcs ask for elements that follow them
             r = c.radius()
@@ -227,7 +227,7 @@ def make(lines, regions, size, max_turn=24.0, curvature=True, smooth=12, verbose
     ends = {}
 
     def node(x):
-        k = (round(x[0] * 2e4), round(x[1] * 2e4))
+        k = (round(x[0] * 4e3), round(x[1] * 4e3))                         # ends within a quarter of a micrometre are one node
         for dx in (0, -1, 1):
             for dy in (0, -1, 1):
                 if (k[0] + dx, k[1] + dy) in ends:
@@ -326,9 +326,12 @@ def make(lines, regions, size, max_turn=24.0, curvature=True, smooth=12, verbose
     T, R = T[R >= 0], R[R >= 0]
     area = np.cross(np.c_[Q[T[:, 1]] - Q[T[:, 0]], np.zeros(len(T))], np.c_[Q[T[:, 2]] - Q[T[:, 0]], np.zeros(len(T))])[:, 2]
     T[area < 0] = T[area < 0][:, [0, 2, 1]]
-    faces = shapely.polygonize([shapely.unary_union(shapely.MultiLineString(lines), grid_size=1e-6)]).geoms
-    whole = sum(f.area for f in faces if _classify(shapely.get_coordinates(f.representative_point()), regions)[0] >= 0)
-    assert abs(0.5 * np.abs(area).sum() / whole - 1) < 2e-3, ("the mesh does not cover its regions", 0.5 * np.abs(area).sum(), whole)
+    # no holes: an edge with one triangle only is a piece of an outline
+    e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1)
+    u, count = np.unique(e[:, 0] * len(Q) + e[:, 1], return_counts=True)
+    sg = np.array([min(a, b) * len(Q) + max(a, b) for a, b, *_ in segs])
+    lone = u[(count == 1) & ~np.isin(u, sg)]
+    assert len(lone) == 0 and count.max() == 2, ("the mesh has a hole at", Q[lone // len(Q)][:3].tolist())
     used, inv = np.unique(T, return_inverse=True)
     back = np.full(len(Q), -1)
     back[used] = np.arange(len(used))

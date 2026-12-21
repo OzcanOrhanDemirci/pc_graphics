@@ -85,6 +85,14 @@ struct MLight {
     float power;              // for choosing among them
 };
 
+// a line of light in the hall, already on the picture: pixels, the distance to the eye at its ends
+struct MSeg {
+    float2 a, b;
+    float za, zb;
+    float width;
+    float3 color;
+};
+
 struct MotorParams {
     OptixTraversableHandle handle;
     unsigned int width, height;
@@ -135,6 +143,9 @@ struct MotorParams {
     float* value;             // one number a pixel: the quantity shown there (< 0: none)
 
     // the outline of the car it drives, drawn on the floor (its rear axle under the motor), and what is near the eye
+    const MSeg* segs;
+    int nSegs;
+    float* depth;             // how far each pixel's surface is (along the view)
     float carGlow;            // its brightness, 0: none
     float wheelAngle;         // how far the car's wheels have turned
     float* probe;             // MT_PROBE distances round the eye, for walking without entering anything

@@ -19,7 +19,7 @@ import manifold3d as mf
 import numpy as np
 
 import dims as D
-from cores import comma, coolant_path, core_in_sleeve, num
+from cores import comma, coolant_path, core_in_sleeve, num, packs_on_shaft
 from pmesh import (AL_WROUGHT, BLACK_OXIDE, BORED, COATED, CUT_EDGE, DRILLED, FACE_MILLED, GROUND, PLAIN, ROLLED_THREAD,
                    STEEL, TURNED, Part, load, rot_z)
 
@@ -137,6 +137,24 @@ def outline(corners, closed=True, tol=0.0015):
     k = len(P)
     ends = {}
     pieces = []
+    # radii that would run into each other on a short stretch share it
+    need = np.zeros(k)
+    for i, (_, _, tr, _) in enumerate(corners):
+        if tr is None or (not closed and i in (0, k - 1)):
+            continue
+        a, b = P[i - 1] - P[i], P[(i + 1) % k] - P[i]
+        half = 0.5 * acos(np.clip(a @ b / np.linalg.norm(a) / np.linalg.norm(b), -1, 1))
+        need[i] = tr.c if isinstance(tr, C) else tr.r / tan(half)
+    share = np.ones(k)
+    for i in range(k):
+        j = (i + 1) % k
+        L, t = np.linalg.norm(P[j] - P[i]), need[i] + need[j]
+        if t > L > 0:
+            for q in (i, j):
+                if isinstance(corners[q][2], R):
+                    fixed = need[i] + need[j] - need[q] if not isinstance(corners[i + j - q if i + j - q < k else 0][2], R) else 0.0
+                    share[q] = min(share[q], 0.998 * (L - fixed) / (t - fixed))
+    corners = [(r, z, R(tr.r * share[i], tr.finish) if isinstance(tr, R) and share[i] < 1 else tr, fin) for i, (r, z, tr, fin) in enumerate(corners)]
     for i, (r, z, tr, fin) in enumerate(corners):
         p = P[i]
         if tr is None or (not closed and i in (0, k - 1)):
@@ -254,12 +272,40 @@ class Shape:
         """From a shapely polygon whose corners are all rounded finely."""
         from shapely.geometry.polygon import orient as so
         p = np.asarray(so(polygon, 1.0).exterior.coords)[:-1]
+        keep, last = [], None                           # the rounding leaves points a hair apart: one of them is enough
+        for q in p:
+            if last is None or abs(q - last).max() > 4e-3:
+                keep.append(q)
+                last = q
+        if len(keep) > 3 and abs(keep[0] - keep[-1]).max() <= 4e-3:
+            keep.pop()
+        p = np.array(keep)
         e = np.roll(p, -1, 0) - p
         L = np.linalg.norm(e, axis=1)
         p, e, L = p[L > 1e-7], e[L > 1e-7], L[L > 1e-7]
         n = np.stack([e[:, 1], -e[:, 0]], 1) / L[:, None]
         n = n + np.roll(n, 1, 0)
         return Shape(p, n / np.linalg.norm(n, axis=1, keepdims=True))
+
+    def fit_for(self, offsets):
+        """The same outline with the points merged that would pass each other when it is offset by one of `offsets`."""
+        p, n = self.p, self.n
+        for _ in range(400):
+            e = np.roll(p, -1, 0) - p
+            bad = np.zeros(len(p), bool)
+            for d in offsets:
+                q = p + n * d
+                g = np.roll(q, -1, 0) - q
+                bad |= (np.einsum("ij,ij->i", e, g) <= 0) | (np.hypot(*g.T) < 5e-4)
+            if not bad.any():
+                break
+            i = int(np.nonzero(bad)[0][0])
+            j = (i + 1) % len(p)
+            m = n[i] + n[j]
+            p, n = p.copy(), n.copy()
+            p[i], n[i] = 0.5 * (p[i] + p[j]), m / np.linalg.norm(m)
+            p, n = np.delete(p, j, 0), np.delete(n, j, 0)
+        return Shape(p, n)
 
     def moved(self, x=0.0, y=0.0, deg=0.0):
         c, s = cos(radians(deg)), sin(radians(deg))
@@ -271,8 +317,7 @@ def sink(shape, levels, f_floor, f_top=None):
     """A solid between offsets of an outline: levels = [(offset, z, face)], each joined to the next by a ruled strip that
     belongs to the first one's face; an offset is measured along the outline's normals. Consecutive levels of one fillet
     can pass 'smooth' normals: (offset, z, face, (nd, nz)) with the normal's outward and axial share at that level."""
-    from trimesh.creation import triangulate_polygon
-    from shapely.geometry import Polygon
+    shape = shape.fit_for(sorted({float(q[0]) for q in levels}))
     k = len(shape.p)
     VV, NN, TT, FF, base = [], [], [], [], 0
     i = np.arange(k)
@@ -615,7 +660,7 @@ def shaft():
     Gl = Finish(STEEL, GROUND, 0.0, 0.8, 8.0)                   # lamination seat
     B = Finish(STEEL, DRILLED, 0.15, 3.2)
     K = Finish(STEEL, TURNED, 0.05, 0.4, 0.8)                   # centres
-    st = {n: station(n) for n in ("M24", "resolver rotor", "relief", "30 k5", "M45", "48 s6", "stack shoulder", "35 k5", "seal", "runout", "DIN 5480")}
+    st = {n: station(n) for n in ("M24", "resolver rotor", "relief", "30 k5", "M45", "lamination seat", "stack shoulder", "35 k5", "seal", "runout", "DIN 5480")}
     z = {k: v[:2] for k, v in st.items()}
     rad = {k: v[2] / 2 for k, v in st.items()}
     q = spline_numbers()
@@ -637,10 +682,10 @@ def shaft():
     c += undercut_f(z["35 k5"][0], r35, 0.8, 0.3, 2.5, 0.2, False, Tf)[0:3]
     c += [(r35 + 1.9, z["35 k5"][0], None, Gs), (r42, z["35 k5"][0], C(0.5), T), (r42, z["stack shoulder"][1], R(1.5), Tf),
           (rad["stack shoulder"], z["stack shoulder"][1], C(0.8), T), (rad["stack shoulder"], z["stack shoulder"][0], C(0.6), Tf)]
-    r48 = rad["48 s6"]
+    r48 = rad["lamination seat"]
     zs = z["stack shoulder"][0]
     c += [(r48 + 1.9, zs, None, Tf), (r48 - 0.3, zs + 0.2, R(0.8), Tf), (r48 - 0.3, zs - 2.5 + 0.3 / tan(radians(15)), R(0.8), Tf), (r48, zs - 2.5, None, Gl)]
-    zn = z["48 s6"][0]
+    zn = z["lamination seat"][0]
     c += [(r48, zn + 1.6, R(0.6), T), (r48 - 0.5, zn, None, Tf)]
     c += [(g45, zn, R(0.6), Tf), (g45, zn - 2.6 + (22.5 - g45) * tan(radians(30)), R(0.6), Tf), (22.5, zn - 2.6, None, T),
           (22.5, z["M45"][0], C(1.25), Tf)]
@@ -1115,20 +1160,19 @@ def save_shaft(p):
         group="rotor", density=RHO_STEEL, mass_g=round(i["volume_mm3"] * RHO_STEEL / 1000, 1), material=M_SHAFT,
         process=dict(tr="Merkezler arasında tornalanır; kama dişleri soğuk haddelenir; rulman yerleri, sac paketi yeri ve keçe yüzeyi taşlanır; emniyet sacı kanalları frezelenir",
                      en="Turned between centres; the spline is cold rolled; bearing seats, lamination seat and seal surface are ground; the slots for the tab washers are milled"),
-        fit=dict(tr="Rulman yerleri 35 k5 ve 30 k5, sac paketi yeri 48 s6 (ISO 286-2); kama dişi DIN 5480 W30×1,25×30×22×8f",
-                 en="Bearing seats 35 k5 and 30 k5, lamination seat 48 s6 (ISO 286-2); spline DIN 5480 W30×1.25×30×22×8f"),
+        fit=dict(tr="Rulman yerleri 35 k5 ve 30 k5, sac paketi yeri 48 v6 (ISO 286-2); kama dişi DIN 5480 W30×1,25×30×22×8f",
+                 en="Bearing seats 35 k5 and 30 k5, lamination seat 48 v6 (ISO 286-2); spline DIN 5480 W30×1.25×30×22×8f"),
         note=dict(tr="Rotorun momentini kama dişleriyle dişli kutusuna verir. Taşlanan her yerin dibinde küçük bir oyuk (DIN 509) vardır: taş omza kadar gider ve rulmanın yuvarlak köşesi omza tam oturur.",
                   en="Takes the rotor's torque to the gearbox through its spline. At the foot of every ground seat there is a small undercut (DIN 509): the wheel can run up to the shoulder, and the bearing's rounded corner sits flat against it."),
-        data=[num("Rulman yeri, tahrik tarafı", "Bearing seat, drive end", "35 k5 (+0.002/+0.013 mm)", STD, "ISO 286-2"),
-              num("Rulman yeri, karşı taraf", "Bearing seat, non-drive end", "30 k5 (+0.002/+0.011 mm)", STD, "ISO 286-2"),
-              num("Sac paketi yeri", "Lamination seat", "48 s6 (+0.043/+0.059 mm)", STD, "ISO 286-2"),
+        data=[num("İlk eğilme kritik hızı", "First bending critical speed", f"{round(cs[0], -3):.0f} rpm", CALC, "kiriş modeli, yatak rijitliği 100 N/µm (varsayım)", "beam model, bearing stiffness 100 N/µm (assumed)"),
+              num("En ince kesitte kayma gerilmesi, 330 Nm", "Shear stress in the thinnest section, 330 Nm", f"{ch['neck_MPa']:.0f} MPa", CALC, "Ø26,6 dış, Ø14 delik", "26.6 outside, 14 bore"),
+              num("Kama dişinde yüzey basıncı, 330 Nm", "Pressure on the spline's flanks, 330 Nm", f"{ch['flank_MPa']:.0f} MPa", CALC, "26 mm boy, dişlerin %75'i taşıyor", "26 mm long, 75 % of the teeth carrying"),
+              num("Rulman yerleri", "Bearing seats", "35 k5 (+0.002/+0.013), 30 k5 (+0.002/+0.011 mm)", STD, "ISO 286-2"),
+              num("Sac paketi yeri", "Lamination seat", "48 v6 (+0.081/+0.097 mm)", STD, "ISO 286-2"),
+              num("Kama dişi baş çapı", "Spline tip diameter", f"{q['da']:.2f} mm", STD, "DIN 5480-1 (30 mm anma çapıdır)", "DIN 5480-1 (30 is the reference diameter)"),
               num("Taşlama oyukları", "Undercuts", "F0.8×0.3, F0.6×0.3", STD, "DIN 509"),
               num("Diş altı oyukları", "Thread undercuts", "Ø21.7, Ø42.7", STD, "DIN 76-1, adım 1,5", "DIN 76-1, pitch 1.5"),
-              num("Kama dişi baş çapı", "Spline tip diameter", f"{q['da']:.2f} mm", STD, "DIN 5480-1 (30 mm anma çapıdır)", "DIN 5480-1 (30 is the reference diameter)"),
-              num("Kama dişinde yüzey basıncı, 330 Nm", "Pressure on the spline's flanks, 330 Nm", f"{ch['flank_MPa']:.0f} MPa", CALC, "26 mm boy, dişlerin %75'i taşıyor", "26 mm long, 75 % of the teeth carrying"),
-              num("En ince kesitte kayma gerilmesi, 330 Nm", "Shear stress in the thinnest section, 330 Nm", f"{ch['neck_MPa']:.0f} MPa", CALC, "Ø26,6 dış, Ø14 delik", "26.6 outside, 14 bore"),
-              num("İlk eğilme kritik hızı", "First bending critical speed", f"{round(cs[0], -3):.0f} rpm", CALC, "kiriş modeli, yatak rijitliği 100 N/µm (varsayım)", "beam model, bearing stiffness 100 N/µm (assumed)"),
-              num("Keçe altındaki yüzey hızı, 18 000 dev/dk", "Surface speed under the seal at 18 000 rpm", f"{pi * 0.0348 * 300:.0f} m/s", CALC, "π × 34,8 mm × 300 dev/s", "π × 34.8 mm × 300 rev/s")])
+              num("Keçe altındaki yüzey hızı, 18 000 dev/dk", "Surface speed under the seal at 18 000 rpm", f"{pi * station('seal')[2] / 1000 * 300:.0f} m/s", CALC, comma(f"π × {station('seal')[2]:g} mm × 300 dev/s"), f"π × {station('seal')[2]:g} mm × 300 rev/s")])
 
 
 def save_sleeve(p, info):
@@ -1163,8 +1207,8 @@ def save_plate(p, info, side):
     return p.save(
         group="rotor", density=RHO_ALU, mass_g=round(i["volume_mm3"] * RHO_ALU / 1000, 1), material=M_ALU,
         process=dict(tr="Tornalanır, sekiz cebi frezelenir; rotor tamamlandıktan sonra balans makinesinde kenarından delinir", en="Turned, its eight pockets milled; drilled at the rim on the balancing machine once the rotor is complete"),
-        fit=dict(tr="Milin omzuyla somunun arasında sac paketini sıkar" if not de else "Milin Ø56 omzuna dayanır, sac paketini somuna karşı sıkar",
-                 en="Clamps the packs against the shaft's shoulder under the nut" if not de else "Bears on the shaft's 56 mm shoulder and clamps the packs against the nut"),
+        fit=dict(tr=("Somunun altında sac paketini milin omzuna karşı sıkar" if not de else "Milin Ø56 omzuna dayanır, sac paketini somuna karşı sıkar") + "; mile 200 °C'ye ısıtılıp geçirilir, Ø48 H7/v6 (varsayım)",
+                 en=("Under the nut, clamps the packs against the shaft's shoulder" if not de else "Bears on the shaft's 56 mm shoulder and clamps the packs against the nut") + "; shrunk on at 200 °C, 48 H7/v6 (assumption)"),
         note=dict(tr="Mıknatısları yuvalarında eksenel tutar ve balans için malzeme verir. Alüminyumdur, çünkü çelik olsaydı mıknatısların akısı uçlardan kısa devre olurdu.",
                   en="Keeps the magnets in their pockets along the axis and gives the balancing machine metal to take. It is aluminium because steel would short the magnets' flux at the ends."),
         data=[num("Alınan balanssızlık", "Unbalance taken out", f"{info['unbalance']:.0f} g·mm", CALC, f"{len(PLATE[side])} deliğin hacmi × yarıçap", f"volume of the {len(PLATE[side])} drillings × radius"),

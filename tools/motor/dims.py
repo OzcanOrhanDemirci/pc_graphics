@@ -81,8 +81,8 @@ SHAFT = [
     (78.0, 86.0, 56.0, "stack shoulder"),
     (86.0, 91.0, 42.0, "bearing shoulder"),
     (91.0, 108.0, 35.0, "bearing seat 35 k5 (6207)"),
-    (108.0, 124.0, 34.8, "seal surface, plunge ground"),
-    (124.0, 128.0, 27.5, "spline runout"),
+    (108.0, 124.0, 34.9, "seal surface 35 h11, plunge ground"),
+    (124.0, 128.0, 26.6, "spline runout, under the rolled root of 27.0"),
     (128.0, 158.0, 30.0, "spline DIN 5480 W30x1.25x30x22x8f"),
 ]
 SHAFT_BORE = 14.0             # lightening bore from the DE, z 10 .. 158 (open at the DE, with a 60 degree centre)
@@ -94,7 +94,7 @@ BEARING_NDE = dict(name="6206", d=30.0, D=62.0, B=16.0, z0=-108.0, z1=-92.0, bal
 
 SEAL = dict(d=35.0, D=50.0, B=8.0, z0=111.0, z1=119.0)               # radial lip seal, DE shield
 WAVE_SPRING = dict(d=52.5, D=61.5, z0=-110.2, z1=-108.0)             # preloads both bearings, NDE shield
-RESOLVER = dict(rotor_id=26.0, rotor_od=41.0, stator_id=44.0, stator_od=80.0, z0=-123.0, z1=-114.0,
+RESOLVER = dict(rotor_id=26.0, rotor_od=42.6, stator_id=44.0, stator_od=80.0, z0=-123.0, z1=-114.0,
                 pole_pairs=4, teeth=14)     # variable reluctance, four lobes for four pole pairs
 
 # ---------------------------------------------------------------- the housing
@@ -104,7 +104,7 @@ SLEEVE_Z = (-84.0, 84.0)
 CHANNEL_Z = (-62.0, 62.0)     # the cooling channel's band on the sleeve
 CHANNEL_DEPTH = 6.0           # leaves a 4 mm wall
 CHANNEL_W = 13.0
-CHANNEL_RIB = 4.0
+CHANNEL_RIB = 3.37            # what the helix leaves between the two ports (pitch 16.37)
 ORING_Z = (-71.0, 71.0)       # one groove each side of the channel
 ORING_CORD = 3.0
 HOUSING_ID = 240.0            # H8 where the o-rings seal
@@ -134,7 +134,7 @@ SHIELD_DE_Z = (90.0, 126.0)   # hub reaching inwards to the bearing, out to the 
 SHIELD_NDE_Z = (-126.0, -90.0)
 RESOLVER_COVER_Z = (-140.0, -124.0)
 
-TERMINAL_BOX = dict(x=(-62.0, 62.0), z=(-110.0, -34.0), y_face=172.0)   # on top (+y), its machined lid face
+TERMINAL_BOX = dict(x=(-62.0, 62.0), z=(-113.0, -34.0), y_face=172.0)   # on top (+y), its machined lid face
 COOLANT_PORTS = [dict(angle=205.0, z=-52.0), dict(angle=335.0, z=52.0)]   # hose nipples, 19 mm bore hoses
 
 

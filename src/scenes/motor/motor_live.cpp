@@ -22,6 +22,7 @@ namespace {
 using app::L;
 
 const float kFov = 34.0f, kZoomFov = 13.0f;
+const float3 kFirstEye = make_float3(2650.0f, 2150.0f, 2950.0f), kFirstAt = make_float3(-150.0f, 700.0f, -900.0f);
 const float kHead = 38.0f;            // nothing comes nearer to the eye than this (mm)
 
 class MotorLive : public app::Scene {
@@ -142,7 +143,8 @@ public:
             host.pace(0.0f);
             host.captureMouse(look_);
             started_ = true;
-            a_.seq.view(0.0f, a_.cam.eye, at_);
+            a_.cam.eye = kFirstEye;
+            at_ = kFirstAt;
             a_.cam.lookAt(at_);
         }
         const float end = a_.seq.end();
@@ -239,7 +241,15 @@ public:
             // led: the sequence's stations, the mouse looking about from there; the look returns when the wheel turns
             float3 e, at;
             a_.seq.view(u_, e, at);
-            const float k = 1.0f - std::exp(-dt * 4.0f);
+            float k = 1.0f - std::exp(-dt * 4.0f);
+            if (intro_ < 1.0f) {
+                // first the whole car, the motor small on its axle; then down to it. The wheel cuts it short
+                intro_ = wheelMoves ? 1.0f : intro_ + dt / 7.0f;
+                const float x = std::clamp((intro_ - 0.38f) / 0.62f, 0.0f, 1.0f), w = x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
+                e = kFirstEye + (e - kFirstEye) * w;
+                at = kFirstAt + (at - kFirstAt) * w;
+                if (intro_ < 1.0f) k = 1.0f;
+            }
             c.eye += (e - c.eye) * k;
             at_ += (at - at_) * k;
             lookX_ -= mx;
@@ -358,7 +368,7 @@ public:
         std::string head, name, note;
         if (k < 0) {
             name = L("Elektrikli arabayı yürüten motor", "The motor that drives an electric car");
-            note = L("Fare tekerleğini çevir: parçalarına ayrılır.", "Turn the mouse wheel: it comes apart.");
+            note = intro_ < 0.8f ? L("Arka aksta, iki tekerleğin arasında durur.", "It sits on the rear axle, between the two wheels.") : L("Fare tekerleğini çevir: parçalarına ayrılır.", "Turn the mouse wheel: it comes apart.");
         } else {
             head = std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
             name = a_.seq.stages[size_t(k)].name[lang];
@@ -448,7 +458,24 @@ public:
             if (p.places.size() > 1) m = std::to_string(p.places.size()) + " × " + m;
             rows.push_back({L("Kütle", "Mass"), m});
         }
+        // numbers, each marked with where it comes from: a standard, our own computation, an assumption
+        struct Number {
+            std::string name, value, from;
+            ui::Color col;
+        };
+        std::vector<Number> nums;
+        const char* lk = lang ? "en" : "tr";
+        for (const Json& d : p.meta["data"].items) {
+            if (nums.size() >= 6) break;
+            const std::string src = d["source"].text();
+            const std::string from = src == "standard" ? L("standart", "standard") : src == "computed" ? L("hesabımız", "computed") : src == "published" ? L("yayımlanmış", "published") : L("varsayım", "assumed");
+            const ui::Color col = src == "standard" ? ui::hex(0x8FB6D8) : src == "computed" ? ui::hex(info_.accent) : src == "published" ? ui::hex(0x9CC79A) : ui::hex(0xB9AFA0);
+            nums.push_back({d["name"][lk].text(), d["value"][lk].text(), from, col});
+        }
+        const ui::TextStyle small{ui::Font::Sans, S(14.5f), ui::withAlpha(theme::text(), 0.62f * al), 0.0f, false}, val = theme::mono(S, 14.5f, ui::withAlpha(theme::text(), 0.92f * al));
         float h = pad + ui::measureWrapped(inner, p.name[lang], title, 1.2f) + S(10.0f);
+        for (const Number& q : nums) h += ui::measureWrapped(inner, q.name, small, 1.25f) + ui::measureWrapped(inner - S(92.0f), q.value, val, 1.25f) + S(9.0f);
+        if (!nums.empty()) h += S(8.0f);
         for (const Row& r : rows) h += S(20.0f) + ui::measureWrapped(inner, r.text, txt, 1.32f) + S(12.0f);
         if (!p.note[lang].empty()) h += S(8.0f) + ui::measureWrapped(inner, p.note[lang], note, 1.38f);
         h += pad;
@@ -463,6 +490,16 @@ public:
             ui::text(x + pad, yy, q.cap, cap);
             yy += S(20.0f);
             yy += ui::textWrapped(x + pad, yy, inner, q.text, txt, 1.32f) + S(12.0f);
+        }
+        if (!nums.empty()) {
+            ui::rect({x + pad, yy, inner, 1.0f}, ui::withAlpha(theme::hairline(), al));
+            yy += S(8.0f);
+            for (const Number& q : nums) {
+                yy += ui::textWrapped(x + pad, yy, inner, q.name, small, 1.25f);
+                const ui::TextStyle tag{ui::Font::SansMedium, S(12.5f), ui::withAlpha(q.col, al), 0.0f, false};
+                ui::text(x + pad + inner - ui::measure(q.from, tag), yy + S(1.5f), q.from, tag);
+                yy += ui::textWrapped(x + pad, yy, inner - S(92.0f), q.value, val, 1.25f) + S(9.0f);
+            }
         }
         if (!p.note[lang].empty()) ui::textWrapped(x + pad, yy + S(8.0f), inner, p.note[lang], note, 1.38f);
     }
@@ -557,6 +594,7 @@ private:
     GLuint tex_ = 0;
     cudaGraphicsResource_t res_ = nullptr;
     bool texReady_ = false, started_ = false, look_ = true;
+    float intro_ = 0.0f;
     float want_ = 0.0f, u_ = 0.0f, sinceWheel_ = 0.0f;   // the wheel's place, the parts' place behind it
     bool running_ = true;                                // it turns from the first moment
     float spin_ = 0.0f, angle_ = 0.0f;

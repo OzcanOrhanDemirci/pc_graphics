@@ -67,9 +67,7 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
     };
     rules("turning", turning_);
     rules("shown", hide_);
-    rules("key_window", keys_);
-    twistFrom = float(j["twist"][size_t(0)].number());
-    twistTo = float(j["twist"][size_t(1)].number());
+    rules("keys", keys_);
     return !stages.empty();
 }
 
@@ -77,6 +75,7 @@ void MotorSequence::link(const std::vector<MotorPartInfo>& parts) {
     of_.assign(parts.size(), {});
     hideOf_.assign(parts.size(), {});
     turn_.assign(parts.size(), 0.0f);
+    keyOf_.assign(parts.size(), -1);
     ids_.clear();
     for (size_t p = 0; p < parts.size(); ++p) {
         ids_.push_back(parts[p].id);
@@ -84,27 +83,17 @@ void MotorSequence::link(const std::vector<MotorPartInfo>& parts) {
             if (matches(moves_[m].part, parts[p])) of_[p].push_back(int(m));
         for (const Rule& r : turning_)
             if (matches(r.part, parts[p])) turn_[p] = r.value[0];
+        for (size_t r = 0; r < keys_.size(); ++r)
+            if (matches(keys_[r].part, parts[p])) keyOf_[p] = int(r);
         for (size_t h = 0; h < hide_.size(); ++h)
             if (matches(hide_[h].part, parts[p])) hideOf_[p].push_back(int(h));
     }
 }
 
-void MotorSequence::keyWindow(const std::string& id, float& a, float& b) const {
-    a = 0.0f;
-    b = 1.0f;
-    MotorPartInfo p;
-    p.id = id;
-    for (const Rule& r : keys_)
-        if (matches(r.part, p)) {
-            a = r.value[0];
-            b = r.value[1];
-        }
-}
-
-float MotorSequence::twist(float u) const {
-    if (twistTo <= twistFrom) return 0.0f;
-    // evenly in time, soft at both ends: the forming tool's own pace
-    return ease((u - twistFrom) / (twistTo - twistFrom));
+float MotorSequence::shape(int part, float u) const {
+    if (part < 0 || size_t(part) >= keyOf_.size() || keyOf_[size_t(part)] < 0) return 0.0f;
+    const Rule& r = keys_[size_t(keyOf_[size_t(part)])];
+    return ease((u - r.value[0]) / std::max(1e-3f, r.value[1] - r.value[0]));
 }
 
 Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, float angle, bool& hidden) const {

@@ -110,11 +110,8 @@ bool MotorApp::loadParts(std::string& err) {
             std::fprintf(stderr, "motor: %s\n", e.c_str());   // a part being written again: the others still show
             continue;
         }
-        float a, b;
-        seq.keyWindow(p.id, a, b);
         const int k = R.addPart(m);
-        keyA_.push_back(a);
-        keyB_.push_back(m.keys > 1 ? b : -1.0f);
+
         for (size_t c = 0; c < p.places.size(); ++c) {
             MotorInstance i;
             i.part = k;
@@ -208,10 +205,95 @@ void MotorApp::loadPhysics() {
     for (int k = 0; k < 4; ++k) p.packSkew[k] = (float(k) - 1.5f) * 1.875f * 0.0174533f;
 }
 
+// a hatchback of no make, 4.5 m long, its driven rear axle through the motor: the roof line and the belt line of both
+// sides, the glass, four wheels with their spokes, the rear pair turning with the motor through its gears
+void MotorApp::drawCar() {
+    std::vector<MSeg> out;
+    const MotorParams& p = R.params;
+    const float glow = cfg.f("car.lines", 0.55f) * carShown;
+    if (glow > 0.002f) {
+        const float3 warm = make_float3(1.0f, 0.66f, 0.40f), cool = make_float3(0.55f, 0.72f, 1.0f);
+        const auto seg = [&](float3 a, float3 b, float k, float px, float3 col) {
+            float3 q[2] = {a - p.eye, b - p.eye};
+            float z[2] = {dot(q[0], p.W), dot(q[1], p.W)};
+            const float zn = 60.0f;
+            if (z[0] < zn && z[1] < zn) return;
+            for (int i = 0; i < 2; ++i)
+                if (z[i] < zn) {
+                    const float t = (zn - z[i]) / (z[1 - i] - z[i]);
+                    q[i] = q[i] + (q[1 - i] - q[i]) * t;
+                    z[i] = zn;
+                }
+            MSeg s{};
+            float2 v[2];
+            for (int i = 0; i < 2; ++i)
+                v[i] = make_float2((dot(q[i], p.U) / (dot(p.U, p.U) * z[i]) + 1.0f) * 0.5f * float(width), (1.0f - dot(q[i], p.V) / (dot(p.V, p.V) * z[i])) * 0.5f * float(height));
+            s.a = v[0];
+            s.b = v[1];
+            s.za = z[0];
+            s.zb = z[1];
+            s.width = px * float(height) / 1440.0f;
+            s.color = col * (glow * k);
+            out.push_back(s);
+        };
+        // a smooth line through points (Catmull-Rom)
+        const auto curve = [&](const std::vector<float3>& c, float k, float px, float3 col, int steps) {
+            const int n = int(c.size());
+            float3 last = c[0];
+            for (int i = 0; i + 1 < n; ++i) {
+                const float3 a = c[size_t(std::max(i - 1, 0))], b = c[size_t(i)], d = c[size_t(i + 1)], e = c[size_t(std::min(i + 2, n - 1))];
+                for (int j = 1; j <= steps; ++j) {
+                    const float t = float(j) / float(steps), t2 = t * t, t3 = t2 * t;
+                    const float3 v = (b * 2.0f + (d - a) * t + (a * 2.0f - b * 5.0f + d * 4.0f - e) * t2 + (b * 3.0f - a - d * 3.0f + e) * t3) * 0.5f;
+                    seg(last, v, k, px, col);
+                    last = v;
+                }
+            }
+        };
+        for (int side = -1; side <= 1; side += 2) {
+            const auto P = [&](float x, float y, float z) { return make_float3(float(side) * x, y, z); };
+            curve({P(700, 330, 880), P(800, 560, 900), P(800, 860, 860), P(735, 985, 760), P(640, 1220, 470), P(575, 1395, 60), P(560, 1452, -520), P(575, 1430, -1080), P(690, 1190, -1640),
+                   P(800, 985, -2130), P(780, 900, -2800), P(700, 790, -3370), P(620, 640, -3600), P(610, 330, -3570)}, 1.0f, 2.3f, warm, 5);
+            curve({P(860, 850, 780), P(915, 900, 100), P(925, 915, -1000), P(905, 900, -2100), P(860, 820, -2900), P(720, 690, -3480)}, 0.7f, 1.8f, warm, 4);
+            curve({P(905, 330, -430), P(915, 290, -1400), P(905, 330, -2370)}, 0.6f, 1.6f, warm, 4);
+            curve({P(700, 1080, 560), P(640, 1310, 60), P(620, 1370, -520), P(640, 1335, -1040), P(790, 1010, -1830), P(850, 960, -900), P(840, 985, 200), P(700, 1080, 560)}, 0.5f, 1.4f, warm, 4);
+        }
+        for (const float3& c : {make_float3(735, 985, 760), make_float3(575, 1395, 60), make_float3(575, 1430, -1080), make_float3(800, 985, -2130)})
+            curve({make_float3(-c.x, c.y, c.z), make_float3(0, c.y + 22.0f, c.z + (c.z > -500 ? 40.0f : -60.0f)), c}, 0.55f, 1.5f, warm, 5);
+        curve({make_float3(-620, 640, -3600), make_float3(0, 660, -3740), make_float3(620, 640, -3600)}, 0.7f, 1.8f, warm, 6);
+        curve({make_float3(-800, 700, 890), make_float3(0, 720, 960), make_float3(800, 700, 890)}, 0.7f, 1.8f, warm, 6);
+        for (int k = 0; k < 4; ++k) {
+            const float x = (k & 1) ? 905.0f : -905.0f, z = (k & 2) ? -2800.0f : 0.0f;
+            const bool driven = !(k & 2);
+            const float ang = wheelAngle, on = driven ? 1.0f : 0.5f;
+            for (const float r : {330.0f, 222.0f})
+                for (int i = 0; i < 28; ++i) {
+                    const float a = 0.2243995f * i, b = 0.2243995f * (i + 1);
+                    seg(make_float3(x, 330 + r * std::cos(a), z + r * std::sin(a)), make_float3(x, 330 + r * std::cos(b), z + r * std::sin(b)), on * (r > 300 ? 1.1f : 0.6f), driven ? 2.6f : 1.8f, warm);
+                }
+            for (int i = 0; i < 5; ++i) {
+                const float a = 1.2566371f * i - (driven ? ang : 0.0f);
+                seg(make_float3(x, 330 + 40 * std::cos(a), z + 40 * std::sin(a)), make_float3(x, 330 + 222 * std::cos(a), z + 222 * std::sin(a)), on * 0.9f, driven ? 2.6f : 1.6f, warm);
+            }
+        }
+        // the way the torque goes: down from the motor to the axle, out to the driven wheels
+        for (int side = -1; side <= 1; side += 2) {
+            seg(make_float3(side * 235.0f, 330, 0), make_float3(side * 905.0f, 330, 0), 1.0f, 2.6f, cool);
+            for (int i = 0; i < 3; ++i) {
+                // marks running outwards, as fast as the shaft turns
+                float f = std::fmod(wheelAngle * 0.55f + i / 3.0f, 1.0f);
+                if (f < 0) f += 1.0f;
+                const float x = 235.0f + 640.0f * f;
+                seg(make_float3(side * x, 330, 0), make_float3(side * (x + 34.0f), 330, 0), 3.2f, 4.5f, cool);
+            }
+        }
+    }
+    R.setLines(out);
+}
+
 void MotorApp::bakeRoom() { R.bakeRoom(cfg.i("room.passes", 5)); }
 
 void MotorApp::pose(float u, float angle, bool jump) {
-    const float t = seq.twist(u);
     for (size_t i = 0; i < insts.size(); ++i) {
         MotorInstance& x = insts[i];
         const MotorPartInfo& p = parts[size_t(instPart[i])];
@@ -221,8 +303,7 @@ void MotorApp::pose(float u, float angle, bool jump) {
             bool hidden = false;
             x.now = mulMat(toWorld_, seq.place(p, instCopy[i], u, angle, hidden));
             x.hidden = hidden;
-            const float a = keyA_[size_t(x.part)], b = keyB_[size_t(x.part)];
-            if (b > a) x.key = std::clamp((t - a) / (b - a), 0.0f, 1.0f) * float(std::max(0, R.keysOf(x.part) - 1));
+            if (R.keysOf(x.part) > 1) x.key = seq.shape(instPart[i], u) * float(R.keysOf(x.part) - 1);
         }
         if (jump) {
             x.last = x.now;
@@ -311,6 +392,7 @@ void MotorApp::render(float dt) {
         const float rad = 0.45f * std::sqrt(-2.0f * std::log(std::max(a, 1e-6f))), ang = 6.2831853f * b;
         p.jitter = make_float2(std::clamp(rad * std::cos(ang), -1.5f, 1.5f), std::clamp(rad * std::sin(ang), -1.5f, 1.5f));
     }
+    drawCar();
     R.render();
     prevEye_ = p.eye;
     prevU_ = p.U;
@@ -346,8 +428,6 @@ void MotorApp::release() {
     parts.clear();
     instPart.clear();
     instCopy.clear();
-    keyA_.clear();
-    keyB_.clear();
 }
 
 // --------------------------------------------------------------------------------------------------- command line

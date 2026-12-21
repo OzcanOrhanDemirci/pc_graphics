@@ -25,7 +25,7 @@ from numba import njit, prange, types
 
 nb.set_num_threads(min(10, nb.get_num_threads()))
 B = 16                                      # cells along a block's edge
-SAFE = 1.55                                 # how far a blended field may be from a true distance
+SAFE = 2.3                                  # how steep a field may get where several blends pile up (1: a true distance)
 
 T0 = time.time()
 
@@ -347,7 +347,12 @@ def mesh_field(f, lo, hi, h, name="", chunk=256):
     V, T = V[:nv].copy(), T[:nt].copy()
     N = np.empty_like(V)
     err = project(f, V, N, 5, 0.6 * h, 0.004)
-    assert open_edges(T, nv) == 0, (name, "the surface is not closed")
+    if open_edges(T, nv):
+        a, b = T[:, [0, 1, 2]].ravel().astype(np.int64), T[:, [1, 2, 0]].ravel().astype(np.int64)
+        lost = ~np.isin(a * nv + b, b * nv + a)
+        cell, cnt = np.unique(np.round(V[a[lost]] / 10).astype(int) * 10, axis=0, return_counts=True)
+        o = np.argsort(-cnt)[:20]
+        raise AssertionError(f"{name}: the surface is not closed at {[(cell[i].tolist(), int(cnt[i])) for i in o]}")
     log(name, f"field meshed at {h} mm: {len(blocks)} blocks, {nv} vertices, {nt} triangles, off the surface by {err:.5f} mm at most")
     return V, N, T
 
@@ -777,8 +782,10 @@ def rounded_rect(hx, hy, r, cx=0.0, cy=0.0, tol=0.004):
 class Cutters:
     """The tools a machining centre would use on one part. Everything is collected and subtracted in one go."""
 
-    def __init__(self, book, material):
+    def __init__(self, book, material, mirror=False):
         self.book, self.mat, self.solids = book, material, []
+        self.mirror = mirror                                    # the part is modelled mirrored in z and turned back at the
+                                                                # end, so its threads are cut left-handed here
 
     # -- the raw move
     def _add(self, arrays):
@@ -909,6 +916,9 @@ class Cutters:
         T.append(np.stack([i_low + jn, i_low + j, np.full(seg, i_tip)], 1)); tg.append(np.full(seg, t_dri))
         T.append(np.stack([i_up + j, i_up + jn, np.full(seg, i_cap)], 1)); tg.append(np.full(seg, t_csk))
         T, tg = np.concatenate(T), np.concatenate(tg)
+        if self.mirror:
+            Vv[:, 1] *= -1
+            T = T[:, ::-1]
         F = frame(axis)
         V, N, T = flat_split(Vv @ F + np.asarray(o, float), T, 28.0, tg)
         self._add((V, N, T, tg))
@@ -1035,11 +1045,87 @@ def _chains(E):
     return out
 
 
+def _runs(x, mask, closed, least):
+    """Stretches of a sampled loop where mask holds, each at least `least` points long."""
+    n = len(x)
+    if closed and mask.all():
+        return [(x, True)]
+    if not mask.any():
+        return []
+    if closed:
+        s = int(np.flatnonzero(~mask)[0])
+        x, mask = np.roll(x, -s, 0), np.roll(mask, -s)
+    e = np.flatnonzero(np.diff(np.r_[0, mask.astype(int), 0]))
+    return [(x[a:b], False) for a, b in zip(e[::2], e[1::2]) if b - a >= least]
+
+
+def _tube(x, closed, sa, sb, c, step, book, ga, tag_brk, tubes, name):
+    """One stretch of an edge: a three-sided cutter along it that takes c off either face."""
+    import pmesh as P
+    for _ in range(5):                                          # onto both surfaces
+        d1, n1 = sa(x)
+        d2, n2 = sb(x)
+        cc = np.einsum("ij,ij->i", n1, n2)
+        det = np.maximum(1 - cc * cc, 0.1)
+        l1, l2 = (d1 - cc * d2) / det, (d2 - cc * d1) / det
+        st = l1[:, None] * n1 + l2[:, None] * n2
+        ln = np.linalg.norm(st, axis=1, keepdims=True)
+        x = x - st * np.minimum(1, 0.1 / np.maximum(ln, 1e-9))
+    n1, n2 = sa(x)[1], sb(x)[1]
+    cc = np.einsum("ij,ij->i", n1, n2)
+    # the edge's direction from the faces themselves (steadier than differences), turned the way the chain runs
+    tn = np.cross(n1, n2)
+    tn /= np.maximum(np.linalg.norm(tn, axis=1, keepdims=True), 1e-9)
+    run = np.roll(x, -1, 0) - np.roll(x, 1, 0) if closed else np.gradient(x, axis=0)
+    tn *= np.sign(np.einsum("ij,ij->i", tn, run))[:, None]
+    e_a, e_b = np.cross(n1, tn), np.cross(tn, n2)               # from the edge into each face
+    m = len(x)
+    ang = np.degrees(np.arccos(np.clip(cc, -1, 1)))
+    w = c * np.clip((ang - 24) / 20, 0, 1)
+    if not closed:
+        q = np.minimum(np.arange(m), np.arange(m)[::-1]) * step
+        w = w * np.clip(q / 1.0, 0, 1)
+    if w.max() < 0.02:
+        return 0
+    if tag_brk.get("t") is None:
+        tag_brk["t"] = book.add(book.s[ga].args[0], P.PLAIN, kind="free")
+    tg = tag_brk["t"]
+    dr = _unit_rows(e_a - e_b)
+    bis = _unit_rows(n1 + n2)
+    lift = (0.03 * np.clip(1 - w / 0.03, 0, 1))[:, None] * bis
+    over = 0.12
+    A = x + w[:, None] * e_a + over * dr + lift
+    Bp = x + w[:, None] * e_b - over * dr + lift
+    for q, sf in ((A, sa), (Bp, sb)):                           # both rims must stand clear of the metal
+        d, n = sf(q)
+        q += np.maximum(0.02 - d, 0)[:, None] * n
+    O = x + (0.3 + 0.6 * w[:, None]) * bis
+    Vt = np.concatenate([A, Bp, O])
+    i = np.arange(m if closed else m - 1)
+    j = (i + 1) % m
+
+    def strip(p0, p1):
+        return np.concatenate([np.stack([p0 + i, p1 + i, p1 + j], 1), np.stack([p0 + i, p1 + j, p0 + j], 1)])
+    T3 = [strip(0, m), strip(m, 2 * m), strip(2 * m, 0)]
+    if not closed:
+        T3 += [np.array([[0, 2 * m, m]]), np.array([[m - 1, 2 * m - 1, 3 * m - 1]])]
+    Tt = np.concatenate(T3)
+    if np.einsum("ij,ij->i", Vt[Tt[:, 0]], np.cross(Vt[Tt[:, 1]], Vt[Tt[:, 2]])).sum() < 0:
+        Tt = Tt[:, ::-1]
+    # the normals this cutter leaves: each face's own at its rim, turning to the other's across the chamfer
+    Nn = np.concatenate([-_unit_rows(n1 + 0.35 * bis), -_unit_rows(n2 + 0.35 * bis), bis])
+    try:
+        tubes.append(solid(Vt, Nn, Tt, np.full(len(Tt), tg), flip=True))
+        return 1
+    except ValueError as err:
+        log(name, "edge skipped", len(x), err)
+        return 0
+
+
 def break_edges(s, book, f, width=0.25, step=0.45, rule=None, name=""):
     """Takes a small chamfer off every sharp outer edge between two surfaces that have a simple form (planes, bores, the
     cast skin). The chamfer's normals turn from one face's to the other's, as a brushed edge does.
     rule(tag_a, tag_b) -> width in mm, or None for the usual one, 0 for none."""
-    import pmesh as P
     V, N, T, G = unsolid(s)
     q = np.round(V * 2e5).astype(np.int64)
     _, pid = np.unique(q, axis=0, return_inverse=True)
@@ -1087,70 +1173,15 @@ def break_edges(s, book, f, width=0.25, step=0.45, rule=None, name=""):
             sample = np.linspace(0, L[-1], n + 1)
             if closed:
                 sample = sample[:-1]
-            x = np.stack([np.interp(sample, L, p[:, i]) for i in range(3)], 1)
-            for _ in range(4):                                  # onto both surfaces
-                d1, n1 = sa(x)
-                d2, n2 = sb(x)
-                cc = np.einsum("ij,ij->i", n1, n2)
-                det = np.maximum(1 - cc * cc, 0.05)
-                l1, l2 = (d1 - cc * d2) / det, (d2 - cc * d1) / det
-                st = l1[:, None] * n1 + l2[:, None] * n2
-                ln = np.linalg.norm(st, axis=1, keepdims=True)
-                x = x - st * np.minimum(1, 0.2 / np.maximum(ln, 1e-9))
-            d1, n1 = sa(x)
-            d2, n2 = sb(x)
-            cc = np.einsum("ij,ij->i", n1, n2)
-            if closed:
-                tn = np.roll(x, -1, 0) - np.roll(x, 1, 0)
-            else:
-                tn = np.gradient(x, axis=0)
-            tn /= np.maximum(np.linalg.norm(tn, axis=1, keepdims=True), 1e-12)
-            # directions from the edge into each face, and whether the edge is an outer one
-            e_a = np.cross(n1, tn)
-            e_b = np.cross(tn, n2)
-            convex = np.einsum("ij,ij->i", e_a, n2)              # below 0: the face falls away from the other's normal
-            if np.median(convex) > -0.05:
-                continue
-            ang = np.degrees(np.arccos(np.clip(cc, -1, 1)))
-            w = c * np.clip((ang - 18) / 25, 0, 1) * np.clip(-convex / 0.3, 0, 1)
-            if w.max() < 0.02:
-                continue
-            if tag_brk.get("t") is None:
-                tag_brk["t"] = book.add(book.s[ga].args[0], P.PLAIN, kind="free")
-            tg = tag_brk["t"]
-            dr = e_a - e_b
-            dr /= np.maximum(np.linalg.norm(dr, axis=1, keepdims=True), 1e-9)
-            bis = n1 + n2
-            bis /= np.maximum(np.linalg.norm(bis, axis=1, keepdims=True), 1e-9)
-            lift = np.where(w > 0.01, 0.0, 0.03)[:, None] * bis
-            over = 0.12
-            A = x + w[:, None] * e_a + over * dr + lift
-            Bp = x + w[:, None] * e_b - over * dr + lift
-            O = x + (0.35 + 0.6 * w[:, None]) * bis
-            m_ = len(x)
-            if not closed:                                       # run past the ends
-                for arr in (A, Bp, O):
-                    arr[0] -= tn[0] * 0.4
-                    arr[-1] += tn[-1] * 0.4
-            Vt = np.concatenate([A, Bp, O])
-            i = np.arange(m_ if closed else m_ - 1)
-            j = (i + 1) % m_
-            def strip(p0, p1):
-                return np.concatenate([np.stack([p0 + i, p1 + i, p1 + j], 1), np.stack([p0 + i, p1 + j, p0 + j], 1)])
-            T3 = [strip(0, m_), strip(m_, 2 * m_), strip(2 * m_, 0)]
-            if not closed:
-                T3 += [np.array([[0, 2 * m_, m_]]), np.array([[m_ - 1, 2 * m_ - 1, 3 * m_ - 1]])]
-            Tt = np.concatenate(T3)
-            vol = np.einsum("ij,ij->i", Vt[Tt[:, 0]], np.cross(Vt[Tt[:, 1]], Vt[Tt[:, 2]])).sum()
-            if vol < 0:
-                Tt = Tt[:, ::-1]
-            # outward normals of the cutter: on the chamfer minus the brushed edge's own
-            Nn = np.concatenate([-_unit_rows(n1 + 0.35 * bis), -_unit_rows(n2 + 0.35 * bis), bis])
-            try:
-                tubes.append(solid(Vt, Nn, Tt, np.full(len(Tt), tg), flip=True))
-                made += 1
-            except ValueError as err:
-                log(name, "edge skipped", ga, gb, len(x), err)
+            x0 = np.stack([np.interp(sample, L, p[:, i]) for i in range(3)], 1)
+            # only where the two faces really meet at an edge: where they run into each other smoothly there is nothing
+            # to break. Such stretches split the loop into runs.
+            n1, n2 = sa(x0)[1], sb(x0)[1]
+            t0 = np.roll(x0, -1, 0) - np.roll(x0, 1, 0) if closed else np.gradient(x0, axis=0)
+            t0 /= np.maximum(np.linalg.norm(t0, axis=1, keepdims=True), 1e-12)
+            sharp = (np.einsum("ij,ij->i", n1, n2) < 0.9) & (np.einsum("ij,ij->i", np.cross(n1, t0), n2) < -0.2)
+            for x, whole in _runs(x0, sharp, closed, max(4, int(1.2 / step))):
+                made += _tube(x, whole, sa, sb, c, step, book, ga, tag_brk, tubes, name)
     if not tubes:
         return s
     out = s - Manifold.batch_boolean(tubes, OpType.Add)
@@ -1163,13 +1194,15 @@ def _unit_rows(a):
 
 
 # ------------------------------------------------------------------------------------------------ into the mesh file
-def to_part(part, s, book, f, cast_tags):
+def to_part(part, s, book, f, cast_tags, mirror=False):
     """Writes the solid into a pmesh.Part: one face for each surface; the cast skin's normals fresh from the field."""
     V, N, T, G = unsolid(s)
     ids = {}
     for g in np.unique(G):
         sf = book.s[g]
         m, p, o, a, x, pr = sf.args
+        if mirror:
+            o, a, x = (np.asarray(q, float) * (1, 1, -1) for q in (o, a, x))
         ids[g] = part.face(m, p, o, a, x, pr)
     cast = np.isin(G, list(cast_tags))
     cv = np.unique(T[cast])
@@ -1184,5 +1217,8 @@ def to_part(part, s, book, f, cast_tags):
     # drop triangles without area
     area = np.linalg.norm(np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]), axis=1) / 2
     keep = area > 1e-10
-    part.add(V, N, T[keep], lut[G[keep]])
+    T, G = T[keep], G[keep]
+    if mirror:
+        V, N, T = V * (1, 1, -1), N * (1, 1, -1), T[:, ::-1]
+    part.add(V, N, T, lut[G])
     return part

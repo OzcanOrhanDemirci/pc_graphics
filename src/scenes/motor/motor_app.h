@@ -39,6 +39,7 @@ public:
     float rpm = 18000.0f;                  // the stress is shown at this speed
     Json fieldInfo, stressInfo, checks;
     void loadPhysics();
+    void drawCar();                        // the car round the motor, in lines of light
     std::vector<int> instPart, instCopy;   // of each instance: its part, its number among the copies
     float exposureEv = 0.0f;
     float wheelAngle = 0.0f;               // the car's wheels, turned with the motor through its gears
@@ -63,7 +64,6 @@ public:
 
 private:
     Mat34 toWorld_ = identity34();
-    std::vector<float> keyA_, keyB_;         // per part: when in the twist it turns
     unsigned int frame_ = 0;
     bool havePrev_ = false;
     float3 prevEye_{0, 0, 0}, prevU_{0, 0, 0}, prevV_{0, 0, 0}, prevW_{0, 0, 1};

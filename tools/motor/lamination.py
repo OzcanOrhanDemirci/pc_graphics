@@ -22,7 +22,7 @@ The rotor is ours to choose, its numbers are in ROTOR. How they were chosen: fie
 bridges and the post at 1.2 x 18,000 rpm); docs/motor/dogrulama.json holds the checks of both.
 """
 from functools import lru_cache
-from math import acos, atan2, ceil, cos, degrees, hypot, pi, radians, sin
+from math import acos, asin, atan2, ceil, cos, degrees, hypot, pi, radians, sin, sqrt
 
 import numpy as np
 from shapely import affinity
@@ -49,13 +49,14 @@ ROTOR = dict(
     mag_s=3.8,           # from there along the leg to the magnet's inner end
     glue=0.10,           # adhesive on each broad face: the pocket is 0.2 thicker than the magnet
     end_play=0.15,       # between the magnet's outer end and the shoulder that holds it
-    shoulder=1.3,        # height of the shoulder in the pocket's inner wall: the spin pushes the magnet against it
-    relief_r=0.60,       # round relief at the shoulder's foot, so that the magnet's edge stands free
+    shoulder=1.7,        # height of the shoulder in the pocket's inner wall: the spin pushes the magnet against it
+    step_w=1.4,          # the shoulder's top, along the leg
+    relief_r=0.45,       # round relief at the shoulder's foot, so that the magnet's edge stands free
     post=2.2,            # the centre post between the two pockets: carries the pole piece in tension
     bridge=1.2,          # the outer bridges under the air gap: thickness of steel left at the rim
     bar_phi0=14.6,       # the bridge begins here, degrees from the d axis: the edge of the pole piece
     bar_phi1=18.8,       # and ends here: the barrier's far wall (the q axis is at 22.5)
-    bar_r=1.30,          # corner radii of the outer barrier (the bridge's ends)
+    bar_r=2.40,          # radius of the outer barrier's round head (the bridge's ends)
     post_r=1.60,         # corner radii of the inner barrier (the post's ends)
     edge_r=0.35,         # the sheet's own outward corners inside a pocket (the shoulder)
     hole_ri=32.5,        # lightening hole on every q axis: its inner and outer arcs
@@ -208,20 +209,23 @@ def _pocket0(tol):
     nb = -nt + r["shoulder"]                           # the outer barrier's inner wall: the shoulder's top
     seat = _leg_poly([(e0, -nt), (e1, -nt), (e1, nt), (e0, nt)])
 
-    # the barrier at the rim: from the magnet's end out to the bridge's inner arc between bar_phi0 and bar_phi1
-    rb, far = Ro - r["bridge"], Ro + 6.0
-    p0, p1 = radians(r["bar_phi0"]), radians(r["bar_phi1"])
-    lip = _leg(e1 + 1.0, nb)                           # the shoulder's top is a millimetre long
-    top = _leg(e1, nt)
-    wall0 = (rb * cos(p0), rb * sin(p0))
-    wall1 = (rb * cos(p1), rb * sin(p1))
-    ext = lambda a, b: (b[0] + (b[0] - a[0]) / hypot(b[0] - a[0], b[1] - a[1]) * (far - rb),
-                        b[1] + (b[1] - a[1]) / hypot(b[0] - a[0], b[1] - a[1]) * (far - rb))
-    outer = Polygon([_leg(e1 - 3, nb), lip, wall1, ext(lip, wall1), ext(top, wall0), wall0, top, _leg(e1 - 3, nt)])
-    assert outer.is_valid
-    outer = outer.intersection(_circle(rb, tol))
-    # its corners are rounded together with the seat's full height, so that the radius may be as large as the seat allows
-    outer = outer.intersection(_round_out(unary_union([outer, seat]), r["bar_r"], tol))
+    # the barrier at the rim: a drop, from the magnet's end to a round head under the bridge between bar_phi0 and bar_phi1.
+    # The rounder the head, the more the bridge thickens towards its two ends, where the pole piece bends it
+    rb = Ro - r["bridge"]
+    p0, p1, rh = radians(r["bar_phi0"]), radians(r["bar_phi1"]), r["bar_r"]
+    d = min(asin(rh / (rb - rh)), 0.5 * (p1 - p0))
+    rh = (rb - rh) * sin(d) if d < asin(rh / (rb - rh)) else rh
+    head = [Point((rb - rh) * cos(t), (rb - rh) * sin(t)).buffer(rh, quad_segs=_qs(rh, tol)) for t in (p0 + d, p1 - d)]
+    # the magnet's stop is a solid step: its face at the magnet's end, its top step_w long, its flank tangent to the head
+    lip, top = np.array(_leg(e1 + r["step_w"], nb)), _leg(e1, nt)
+    c = np.array([(rb - rh) * cos(p1 - d), (rb - rh) * sin(p1 - d)]) - lip
+    turn = atan2(c[1], c[0]) + asin(min(rh / hypot(*c), 1.0))
+    foot = lip + sqrt(max(c @ c - rh * rh, 0.0)) * np.array([cos(turn), sin(turn)])
+    far = [tuple(foot + 9.0 * np.array([-sin(radians(r["tilt"])) - 1.0, 0.6])), _leg(e1, -nt - 9.0)]
+    drop = unary_union([unary_union([*head, LineString([_leg(e1, nb), top])]).convex_hull,
+                        _leg_poly([(e1 - 1, nb), (e1 + r["step_w"], nb), (e1, nt), (e1 - 1, nt)]), Polygon([lip, foot, top])])
+    drop = drop.difference(Polygon([_leg(e1, nb), tuple(lip), tuple(foot), *far]))
+    outer = unary_union([drop, *head, unary_union(head).convex_hull])
 
     # the barrier at the post: its wall is parallel to the d axis, half the post away from it. No shoulder here: the
     # spin pushes the magnet outwards, and a relief at the post's foot would sit where the sheet is stressed most

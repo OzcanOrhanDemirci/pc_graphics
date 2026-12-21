@@ -82,8 +82,8 @@ GEAR = dict(z=D.SHIELD_DE_Z[1], pilot_d=200.0, pilot_depth=4.0, land_d=239.0, pc
 Z_DE_HUB = 122.0
 # the NDE shield's outside
 RES_FACE_Z = D.RESOLVER_COVER_Z[1]             # -124
-RES = dict(pcd=118.0, screws=6, a0=30.0, pocket_d=97.0, clamp_pcd=88.0, clamp_a=(90.0, 210.0, 330.0),
-           groove_id=101.0, groove_w=2.7, groove_depth=1.5, cord=2.0, wire_hole=8.0, wire_a=270.0, land_d=131.0)
+RES = dict(pcd=120.0, screws=6, a0=30.0, pocket_d=97.0, clamp_pcd=88.0, clamp_a=(90.0, 210.0, 330.0),
+           groove_id=101.0, groove_w=2.7, groove_depth=1.5, cord=2.0, wire_hole=8.0, wire_a=270.0, land_d=134.0)
 LV_OPEN = dict(y=-27.0, w=26.0, h=14.0, r=3.0, z=-140.0, screw_dx=19.0)       # the resolver's connector, in the cover
 
 
@@ -170,7 +170,7 @@ def interfaces():
             "gearbox_face": dict(z=GEAR["z"], land_d=[GEAR["pilot_d"], GEAR["land_d"]], pilot_d=GEAR["pilot_d"],
                                  pilot_fit="H7", pilot_depth=GEAR["pilot_depth"],
                                  screws=holes([polar(GEAR["pcd"] / 2, GEAR["a0"] + k * 360.0 / GEAR["screws"], GEAR["z"])
-                                               for k in range(GEAR["screws"])], (0, 0, 1), dict(M8, drill=17.5, depth=14.0)),
+                                               for k in range(GEAR["screws"])], (0, 0, 1), dict(M8, drill=14.5, depth=12.0)),
                                  dowels=dict(points=[polar(GEAR["pcd"] / 2, a, GEAR["z"]) for a in GEAR["dowels"]],
                                              d=GEAR["dowel_d"], fit="H7", depth=GEAR["dowel_depth"])),
             "bolt_seat_z": Z_DE_SEAT,
@@ -194,7 +194,7 @@ def interfaces():
             "bolt_seat_z": Z_NDE_SEAT,
         },
         "resolver_cover": {
-            "z": [D.RESOLVER_COVER_Z[0], D.RESOLVER_COVER_Z[1]], "inside_r": 50.0, "inside_z": D.RESOLVER_COVER_Z[0] + 3.5,
+            "z": [D.RESOLVER_COVER_Z[0], D.RESOLVER_COVER_Z[1]], "inside_r": 48.5, "inside_z": D.RESOLVER_COVER_Z[0] + 3.5,
             "connector_opening": dict(centre=[0.0, LV_OPEN["y"], LV_OPEN["z"]], outward=[0, 0, -1], width_x=LV_OPEN["w"],
                                       height_y=LV_OPEN["h"], corner_r=LV_OPEN["r"], face_z=LV_OPEN["z"],
                                       screws=holes([(s * LV_OPEN["screw_dx"], LV_OPEN["y"], LV_OPEN["z"]) for s in (-1, 1)],
@@ -380,23 +380,23 @@ def f_housing(x, y, z):
         d = boss(d, x, y, z, VENT["x"], VENT["z"], 10.8, VENT["y"], 3.5)
         q = math.hypot(x, z - EYE["z"])
         w = max(q - 12.5 - (EYE["y"] - y) * TD, y - EYE["y"] - ALLOW)
-        w = union(w, meet(abs(z - EYE["z"]) - 2.0 - (141.0 - y) * TD, (y - 141.0 + (abs(x) - 12.0) * 0.52) / 1.127, 1.5), 3.0)
-        w = union(w, meet(abs(x) - 2.0 - (141.0 - y) * TD, (y - 141.0 + (abs(z - EYE["z"]) - 12.0) * 0.62) / 1.177, 1.5), 3.0)
+        w = union(w, meet(abs(z - EYE["z"]) - 2.0 - (141.0 - y) * TD, max((y - 141.0 + (abs(x) - 12.0) * 0.74) / 1.244, abs(x) - 60.0), 1.5), 3.0)
+        w = union(w, meet(abs(x) - 2.0 - (141.0 - y) * TD, max((y - 141.0 + (abs(z - EYE["z"]) - 12.0) * 0.62) / 1.177, abs(z - EYE["z"]) - 45.0), 1.5), 3.0)
         d = union(d, w, 4.0)
     if y > 85.0 and z < -10.0:
         grow = (Y_LID - y) * TD
         b = box_outline(x, z, grow)
-        q = max(box2(x, z + Z_END + ALLOW - PAD_HZ, PAD_X, PAD_HZ, 5.0) - (y - 172.0) * 0.0, 138.0 - y)
+        q = meet(box2(x, z + Z_END + ALLOW - PAD_HZ, PAD_X, PAD_HZ, 5.0), 138.0 - y - (z + Z_END) * TD, 1.0)
         b = union(b, q, 1.2)
         # stiffening ribs down its sides
         w = 1e3
         for k in range(3):
             w = min(w, abs(z + 92.0 - 20.0 * k) - 1.5)
-        w = max(w - grow * 0.5, abs(x) - BX - 3.0 - grow, 50.0 - abs(x))
+        w = max(meet(w - grow * 0.5, abs(x) - BX - 3.0 - grow, 1.1), 50.0 - abs(x))
         q = 1e3
         for k in range(3):
             q = min(q, abs(x - 37.0 * (k - 1)) - 1.5)
-        q = max(q - grow * 0.5, z - BZ1 - 3.0 - grow, -46.0 - z)
+        q = max(meet(q - grow * 0.5, z - BZ1 - 3.0 - grow, 1.1), -46.0 - z)
         w = meet(min(w, q), (y - 161.0 + 1.3 * max(abs(x) - BX, z - BZ1)) / 1.64, 1.2)
         b = union(b, w, 2.5)
         d = union(d, max(b, y - Y_LID - ALLOW), 4.0)
@@ -408,16 +408,17 @@ def f_housing(x, y, z):
         for k in range(4):
             q = min(q, box2(x - LANDS[k, 0], z - BLK_M, LANDS[k, 1], BLK_H, 3.0))
         d = union(d, max(q - (Y_BLOCK - y) * TD, y - Y_BLOCK - ALLOW), 3.0)
-        w = max(box2(x, z - WZM, WINDOW["x"][1], WHZ, WINDOW["r"]) - (y - 120.0) * TDI, y - 134.0)
+        w = max(box2(x, z - WZM, WINDOW["x"][1], WHZ, WINDOW["r"]) - (y - 120.0) * TDI, y - 134.0, 92.0 - y)
         d = cut(d, w, 1.5)
     if y < -40.0:
         d = boss(d, x, -y, z, DRAIN["x"], DRAIN["z"], 10.0, -DRAIN["y"], 3.5)
         ax, w = abs(x), -y
         dep = 150.0 - w
         q = max(math.hypot(ax - FEET_X, az - FEET_Z) - 14.0 - dep * TD, w - 150.0 - ALLOW, 60.0 - w)
-        web = meet(max(abs(ax - FEET_X) - 2.7 - dep * TD, az - FEET_Z), (w - 113.0 - 0.0115 * z * z) * 0.8, 1.8)
+        web = meet(max(abs(ax - FEET_X) - 2.7 - dep * TD, az - FEET_Z), max((w - 113.0 - 0.0115 * z * z) * 0.8, w - 143.0), 1.8)
         q = union(q, max(web, 60.0 - w), 4.0)
         pl = max((w - 125.5 - (ax - 14.0) * 0.46) / 1.101, (ax - 90.0) * 0.9774 + (w - 146.0) * 0.2130)
+        pl = max(pl, w - 143.0)
         gu = meet(abs(az - FEET_Z) - 2.4 + pl * TD, pl, 1.8)
         q = union(q, max(gu, 40.0 - w), 4.0)
         d = union(d, q, 5.0)
@@ -453,7 +454,7 @@ def outline_shield(x, y):
 
 
 SI = Z_END - 0.6                               # the inner face of the shields' web (s = |z|)
-SO = 119.0                                     # and its outer face
+SO = 118.2                                     # and its outer face
 
 
 @K.helper
@@ -462,13 +463,13 @@ def shield_common(x, y, s, r, r_web):
     o = outline_shield(x, y)
     top = s - 122.6
     pad = meet(ringdots(x, y, R_PCD, D.SHIELD_BOLT_ANGLE0, D.SHIELD_BOLTS) - 9.6 + (s - 122.6) * TD, s - Z_DE_SEAT - ALLOW, 0.4)
-    rim = meet(o + (s - Z_END) * TD, union(top, pad, 1.2), 1.4)
-    rim = max(rim, r_web - (s - SO) * TD - r)
+    rim = meet(o + (s - Z_END) * TD, union(top, pad, 0.7), 1.4)
+    rim = meet(rim, r_web - (s - SO) * TD - r, 1.2)
     web = max(s - SO, r - 118.0)
     d = union(web, rim, 2.5)
     # the inner face; the spigot stands out of it
     inner = SI - s
-    sp = max(r - 121.3, 113.0 + (Z_END - s) * TD - r, Z_END - D.SPIGOT_L - ALLOW - s)
+    sp = max(r - 121.3, 113.0 + (s - Z_END) * TD - r, Z_END - D.SPIGOT_L - ALLOW - s)
     face = max(Z_END - ALLOW - s, 119.0 - r)
     inner = min(inner, face)
     return d, inner, sp
@@ -484,28 +485,28 @@ def f_shield_de(x, y, s):
     u, v = fold(x, y, D.SHIELD_BOLT_ANGLE0, 36.0)
     # hub and ribs outside
     hub = max(r - 37.6 - (Z_DE_HUB - s) * TD, s - Z_DE_HUB - ALLOW)
-    top = s - 121.0 - (v - 37.0) * 0.062
-    rib = max(meet(abs(u) - 1.9 + top * TD, top, 1.3), v - 104.0, 20.0 - v)
-    d = union(d, union(hub, rib, 3.0), 3.0)
+    top = s - 121.8
+    rib = max(meet(abs(u) - 1.8 + top * TD, top, 1.2), v - 104.0, 20.0 - v)
+    d = union(d, union(hub, rib, 3.0), 2.5)
     # the drain: oil that passes the gearbox's own seal finds its way out below
     if y < 0:
-        d = cut(d, max(abs(x) - 4.0 - (s - 123.0) * TD, 123.0 - s, 90.0 - r), 1.2)
+        d = cut(d, max(meet(abs(x) - 4.0 - (s - 123.0) * TD, 123.0 - s, 1.5), 90.0 - r), 1.2)
     d = max(d, inner)
     # inside: hub, ten webs set between the outer ribs, bosses of the gearbox's screws and dowels
     tube = max(r - 43.8 - (s - 90.0) * TD, D.SHIELD_DE_Z[0] - ALLOW - s)
     u2, v2 = fold(x, y, D.SHIELD_BOLT_ANGLE0 + 18.0, 36.0)
     slope = (94.0 + (v2 - 43.0) * 0.86 - s) / 1.319
-    gus = max(meet(abs(u2) - 1.6 - (s - 94.0) * TD, slope, 1.2), 20.0 - v2)
+    gus = max(meet(abs(u2) - 1.6 - (s - 94.0) * TD, slope, 1.2), 40.0 - v2)
     # the land is cored out from inside between the bosses
-    core = max(abs(r - 107.0) - 4.6 + (s - SI) * TD, s - 120.3)
+    core = meet(abs(r - 107.0) - 4.6 + (s - SI) * TD, s - 120.3, 1.8)
     b = ringdots(x, y, GEAR["pcd"] / 2, GEAR["a0"], GEAR["screws"]) - 7.6
     b2 = min(ringdots(x, y, GEAR["pcd"] / 2, GEAR["dowels"][0], 2) - 6.6, abs(u2) - 1.7)
     core = cut(core, min(b, b2) - (s - 104.0) * TD, 2.0)
     d = cut(d, core, 1.5)
     ins = union(union(tube, gus, 3.0), sp, 2.0)
-    ins = union(ins, max(b - (s - 104.0) * TD, 105.2 - s), 2.0)
-    ins = union(ins, max(ringdots(x, y, GEAR["pcd"] / 2, GEAR["dowels"][0], 2) - 6.6 - (s - 104.0) * TD, 112.0 - s), 2.0)
-    return union(d, max(ins, s - 118.0), 3.0)
+    ins = union(ins, max(b - (s - 104.0) * TD, 106.7 - s), 2.0)
+    ins = union(ins, meet(ringdots(x, y, GEAR["pcd"] / 2, GEAR["dowels"][0], 2) - 6.6 - (s - 104.0) * TD, 112.0 - s, 1.0), 2.0)
+    return union(d, max(ins, s - SI - 1.0), 3.0)
 
 
 @K.field
@@ -522,7 +523,7 @@ def f_shield_nde(x, y, s):
     d = union(d, union(union(hub, rib, 3.0), ring, 2.5), 3.0)
     d = max(d, inner)
     # inside: the bearing's hub, webs, and the thick boss cored out between its screw bosses
-    core = max(abs(r - 52.0) - 9.6 + (s - SI) * TD, s - 117.6)
+    core = meet(abs(r - 52.0) - 9.6 + (s - SI) * TD, s - 117.6, 2.0)
     b5 = ringdots(x, y, RES["pcd"] / 2, RES["a0"], RES["screws"]) - 5.4 - (s - 108.0) * TD
     b4 = ringdots(x, y, RES["clamp_pcd"] / 2, RES["clamp_a"][0], 3) - 4.8 - (s - 108.0) * TD
     bw = math.hypot(x, y + RES["clamp_pcd"] / 2) - 6.6 - (s - 108.0) * TD
@@ -531,11 +532,11 @@ def f_shield_nde(x, y, s):
     tube = max(r - 38.8 - (s - 90.0) * TD, -D.SHIELD_NDE_Z[1] - ALLOW - s)
     u2, v2 = fold(x, y, D.SHIELD_BOLT_ANGLE0 + 18.0, 36.0)
     slope = (94.0 + (v2 - 38.0) * 0.72 - s) / 1.232
-    gus = max(meet(abs(u2) - 1.6 - (s - 94.0) * TD, slope, 1.2), 20.0 - v2)
+    gus = max(meet(abs(u2) - 1.6 - (s - 94.0) * TD, slope, 1.2), 35.0 - v2)
     ins = union(union(tube, gus, 3.0), sp, 2.0)
-    ins = union(ins, max(b5, 108.6 - s), 2.0)
-    ins = union(ins, max(b4, 109.8 - s), 2.0)
-    return union(d, max(ins, s - 117.0), 3.0)
+    ins = union(ins, meet(b5, 108.6 - s, 1.0), 2.0)
+    ins = union(ins, meet(b4, 109.8 - s, 1.0), 2.0)
+    return union(d, max(ins, s - SI - 1.0), 3.0)
 
 
 @K.field
@@ -543,17 +544,17 @@ def f_resolver_cover(x, y, s):
     r = math.sqrt(x * x + y * y)
     zc = -RES_FACE_Z
     dots = ringdots(x, y, RES["pcd"] / 2, RES["a0"], RES["screws"])
-    o = union(r - 57.5, dots - 6.6, 4.0) + (s - zc) * TD
+    o = union(r - 56.5, dots - 6.6, 4.0) + (s - zc) * TD
     seat = meet(dots - 6.0 + (s - 127.0) * TD, s - zc - 4.0 - ALLOW, 0.4)
     fl = meet(o, union(s - zc - 3.9, max(seat, r - 200.0), 1.0), 1.2)
-    dome = meet(r - 53.6 + (s - zc) * 0.055, s - 139.0, 7.0)
+    dome = meet(r - 52.2 + (s - zc) * 0.055, s - 139.0, 7.0)
     d = union(fl, dome, 3.0)
     # shallow ribs across the front, and the connector's pad
     q = box2(x, y - LV_OPEN["y"], 25.5, 10.8, 5.0) + (s - 139.0) * TD
-    d = union(d, max(q, s + LV_OPEN["z"] - 0.9, 130.0 - s), 2.0)
-    cav = meet(r - 50.0 + (s - zc) * 0.03, s - 135.4, 5.0)
+    d = union(d, max(q, s + LV_OPEN["z"] - 0.9, 136.0 - s), 2.0)
+    cav = meet(r - 48.7 + (s - zc) * 0.03, s - 135.4, 5.0)
     bosses = min(math.hypot(x - LV_OPEN["screw_dx"], y - LV_OPEN["y"]), math.hypot(x + LV_OPEN["screw_dx"], y - LV_OPEN["y"])) - 4.4
-    cav = cut(cav, max(bosses - (s - 130.0) * TD, 130.3 - s), 1.5)
+    cav = cut(cav, meet(bosses - (s - 130.0) * TD, 130.3 - s, 0.8), 1.5)
     d = cut(d, cav, 0.6)
     d = cut(d, box2(x, y - LV_OPEN["y"], LV_OPEN["w"] / 2, LV_OPEN["h"] / 2, LV_OPEN["r"]) - (s - 138.0) * TD, 0.5)
     return max(d, zc - ALLOW - s)
@@ -567,12 +568,12 @@ def f_terminal_cover(x, y, z):
     t = Y_LID + LID_T
     q = box2(x, z + Z_END + ALLOW - PAD_HZ, PAD_X, PAD_HZ, 5.0)
     o = union(box_outline(x, z, 0.0), q, 1.2) + 0.25 + (y - Y_LID) * TD
-    o = max(o, -Z_END + 0.3 - z)
+    o = meet(o, -Z_END + 0.3 - z, 1.0)
     c = 1e3
     for i in range(8):
         c = min(c, math.hypot(x - LID[i, 0], z - LID[i, 1]))
     seat = meet(c - 5.6 + (y - t) * TD, y - t - ALLOW, 0.3)
-    d = meet(o, union(y - t + 0.8, seat, 1.0), 1.3)
+    d = meet(o, union(y - t + 1.3, seat, 0.6), 1.3)
     # the raised field and its ribs
     fld = meet(box2(x, z - CZM + 0.5, 50.0, 25.5, 6.0) + (y - 179.0) * TD, y - 179.0, 1.5)
     d = union(d, fld, 2.0)
@@ -585,5 +586,252 @@ def f_terminal_cover(x, y, z):
     hol = meet(box2(x, z - CZM + 0.5, 46.0, 21.5, 5.0) + (y - Y_LID) * TD, y - 174.6, 2.5)
     d = cut(d, hol, 0.8)
     g = abs(box_cavity(x, z, 0.0) - GASKET_OFF) - GASKET_W / 2 + (y - Y_LID) * TD
-    d = cut(d, max(g, y - Y_LID - GASKET_D), 0.25)
+    d = cut(d, meet(g, y - Y_LID - GASKET_D, 0.4), 0.3)
     return max(d, Y_LID - ALLOW - y)
+
+
+# ------------------------------------------------------------------------------------------------ the machining
+RHO = 2.68                                     # g/cm3, die-cast AlSi10Mg
+SKIN = (P.AL_CAST, P.BLASTED)
+
+
+def _start(name, f, lo, hi, h, tol, ndev, mirror=False):
+    V, N, T = K.mesh_field(f, lo, hi, h, name)
+    V, N, T = K.decimate(f, V, N, T, tol, ndev, h=h, name=name)
+    book = K.Book()
+    cast = book.add(*SKIN, params=(0.22, 5.0), kind="cast")
+    body = K.solid(V, N, T, np.full(len(T), cast), False)
+    return body, book, K.Cutters(book, P.AL_CAST, mirror), cast
+
+
+def _finish(name, body, book, cutters, f, cast, meta, width=0.25, rule=None, step=0.45):
+    s = body - cutters.union()
+    K.log(name, f"machined: {s.num_tri()} triangles")
+    s = K.break_edges(s, book, f, width, step, rule, name)
+    bits = s.decompose()
+    if len(bits) > 1:
+        bits.sort(key=lambda b: -b.volume())
+        K.log(name, "loose bits thrown away:", [round(b.volume(), 3) for b in bits[1:6]], len(bits) - 1)
+        assert bits[1].volume() < 5.0, "a real piece has come loose"
+        s = bits[0]
+    part = P.Part(name, *meta.pop("names"))
+    K.to_part(part, s, book, f, [cast], cutters.mirror)
+    info = part.save(mass_g=round(part.volume() * RHO / 1000.0, 1), density=RHO, group="housing",
+                     material=dict(tr="EN AC-AlSi10Mg(Fe), basınçlı döküm", en="EN AC-AlSi10Mg(Fe), high-pressure die casting"), **meta)
+    K.log(name, f"{info['triangles']} triangles, {len(part.faces)} faces, {info['volume_mm3'] * RHO / 1e6:.3f} kg, "
+          f"inverted {info['inverted']}, lo {info['lo']}, hi {info['hi']}")
+    return info
+
+
+def _shield_holes(c, z0):
+    """What every shield gets: ten seats and holes for the housing's screws."""
+    for a in BOLT_ANGLES:
+        p = polar(R_PCD, a, Z_DE_SEAT)
+        c.spotface(p, (0, 0, 1), 10.1, 5.0, 0.12, 3.2)
+        c.through(p, (0, 0, 1), SHIELD_HOLE / 2, D.SHIELD_T)
+
+
+def _spigot(c, r_in):
+    """The flange's face and the spigot, turned in one clamping."""
+    t = c._turned
+    o, z = (0, 0, 0), (0, 0, 1)
+    face = t((0, 0, Z_END), z, 0.16, 0.8, 1.6, 1, kind="plane", data=((0, 0, Z_END), (0, 0, -1)))
+    rel, cyl = t(o, z, 0.08, 0.4, 1.6, 0), t(o, z, 0.12, 0.8, 1.6, 0)
+    tip = t((0, 0, Z_END - D.SPIGOT_L), z, 0.16, 0.8, 3.2, 1, kind="plane", data=((0, 0, Z_END - D.SPIGOT_L), (0, 0, -1)))
+    r, zt = D.SPIGOT_D / 2, Z_END - D.SPIGOT_L
+    c.turned([(r_in, zt - 6, tip), (150, zt - 6, tip), (150, Z_END, face), (r + 0.7, Z_END, rel), (r + 0.6, Z_END + 0.25, rel),
+              (r - 0.1, Z_END + 0.25, rel), (r - 0.25, Z_END, rel), (r - 0.25, Z_END - 0.8, rel), (r, Z_END - 1.2, cyl),
+              (r, zt + 1.4, rel), (r - 0.4, zt, tip), (r_in, zt, tip)])
+
+
+def housing(h=0.3, tol=0.007, ndev=2.0):
+    f = f_housing
+    body, book, c, cast = _start("housing", f, (-142, -153, -117), (142, 175, 117), h, tol, ndev)
+    x, y, z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    for e in (1, -1):
+        c.face((0, 0, e * Z_END), (0, 0, e), 190.0, 5.0, 40.0, 1.2, 1.6, path_r=R_PCD - 1.0)
+        for a in BOLT_ANGLES:
+            c.tapped(polar(R_PCD, a, e * Z_END), (0, 0, e), M8)
+    main = c._turned((0, 0, 0), z, 0.12, 0.8, 1.6, 0, bored=True, kind="cyl", data=((0, 0, 0), z, R_BORE))
+    lead = c._turned((0, 0, 0), z, 0.1, 0.8, 1.6, 0, bored=True)
+    ll = 0.8 / math.tan(math.radians(20))
+    ro = R_BORE + 0.8 + 3 * math.tan(math.radians(20))
+    c.turned([(0, -Z_END - 3, lead), (ro, -Z_END - 3, lead), (R_BORE, -Z_END + ll, main), (R_BORE, Z_END - ll, lead),
+              (ro, Z_END + 3, lead), (0, Z_END + 3, lead)])
+    # the terminal box
+    c.plane(K.rounded_rect(80, 60, 5), (0, Y_LID, -78.0), y, 6.0, x, 31.5, 1.0, 50.0, 1.6, xdir=x)
+    for px, pz in LID_BOLTS:
+        c.tapped((px, Y_LID, pz), y, M5)
+    c.plane(K.rounded_rect(52.6, 14.4, 3), (0, Y_BLOCK, BLK_M), y, 5.0, x, 10.0, 0.4, 15.0, 1.6, xdir=x)
+    for px, pz in BLOCK_SCREWS:
+        c.tapped((px, Y_BLOCK, pz), y, dict(M5, drill=10.0, depth=8.0))
+    for px in GLAND_X:
+        c.bore((px, GLAND_Y, Z_GLAND), (0, 0, -1), GLAND_D / 2, 13.0, 0.55, 1.5, feed=0.12)
+    for px, py in GLAND_SCREWS:
+        c.tapped((px, py, Z_GLAND), (0, 0, -1), M6)
+    # coolant ports
+    for e, q in ((-1, D.COOLANT_PORTS[0]), (1, D.COOLANT_PORTS[1])):
+        o = (e * X_PORT, Y_PORT, q["z"])
+        c.spotface(o, (e, 0, 0), 21.0, 4.0, 0.14, 1.6)
+        c.tapped(o, (e, 0, 0), G12, major=20.955, seg=96)
+        c.bore(o, (e, 0, 0), PORT_BORE / 2, 31.0, 0.0, drilled=True, feed=0.2, ra=3.2, brk=0.7)
+    # feet
+    c.plane(K.rounded_rect(94, 80, 5), (0, Y_FEET, 0), (0, -1, 0), 5.0, x, 40.0, 1.2, 60.0, 3.2, xdir=z)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            c.tapped((sx * FEET_X, Y_FEET, sz * FEET_Z), (0, -1, 0), M10)
+    o = (EYE["x"], EYE["y"], EYE["z"])
+    c.spotface(o, y, 17.0, 5.0, 0.14, 3.2)
+    c.tapped(o, y, dict(M10, drill=20.0, depth=17.0))
+    o = (VENT["x"], VENT["y"], VENT["z"])
+    c.spotface(o, y, 13.5, 4.0, 0.12, 1.6)
+    c.tapped(o, y, dict(thread="M12x1.5", pitch=1.5, core=10.5, minor=10.376, drill=18.0, depth=10.0, csk=13.0))
+    o = (DRAIN["x"], DRAIN["y"], DRAIN["z"])
+    c.spotface(o, (0, -1, 0), 13.0, 4.0, 0.12, 1.6)
+    c.tapped(o, (0, -1, 0), dict(thread="M10x1", pitch=1.0, core=9.0, minor=8.917, drill=18.0, depth=10.0, csk=10.8))
+    o = (EARTH["x"], EARTH["y"], EARTH["z"])
+    c.spotface(o, x, 13.0, 4.0, 0.12, 1.6)
+    c.tapped(o, x, dict(M8, drill=15.0, depth=12.0))
+    # the sensors' connector
+    o = (LVPORT["x"], LVPORT["y"], LVPORT["z"])
+    c.plane(K.rounded_rect(24, 13, 3), o, (-1, 0, 0), 4.0, y, 16.0, 0.5, 24.0, 1.6, xdir=y)
+    c.bore(o, (-1, 0, 0), LVPORT["d"] / 2, 27.0, 0.6, feed=0.1)
+    for e in (-1, 1):
+        c.tapped((o[0], o[1] + e * LVPORT["screw_dy"], o[2]), (-1, 0, 0), dict(M5, drill=10.0, depth=8.0))
+    # the stator's locking screws
+    for a in D.STATOR_LOCK["angles"]:
+        n = polar(1.0, a, 0.0)
+        o = polar(R_LOCK_FACE, a, LOCK_Z)
+        c.spotface(o, n, 14.5, 5.0, 0.12, 1.6)
+        c.tapped(o, n, dict(M10, drill=17.0, depth=15.0))
+    # pads of the first clamping
+    for e in (-1, 1):
+        c.plane(K.rounded_rect(17, 12, 3), (e * 131.0, 0, 0), (e, 0, 0), 4.0, y, 16.0, 0.5, 22.0, 3.2, xdir=y)
+    return _finish("housing", body, book, c, f, cast, dict(
+        names=("Gövde", "Housing"),
+        process=dict(tr="Basınçlı döküm (dört maça sürgüsü), kumlama, tek bağlamada işleme", en="High-pressure die cast (four slides), shot blasted, machined"),
+        fit=dict(tr="Stator kovanı 240 H8/f7 içinde kayar, iki o-ring sızdırmaz; kapaklar 20 adet M8 (24 Nm)", en="The stator's sleeve slides in 240 H8/f7 on two o-rings; the shields sit on twenty M8 (24 Nm)"),
+        note=dict(tr="Su ceketinin dış duvarı ve motorun taşıyıcısı. Kaburgalar cıvata göbeklerinden gömlek boyunca kafes gibi yürür; yan yüzleri ışınsal değil, onları oluşturan kalıp sürgüsünün çekiş yönüne paraleldir.",
+                  en="The water jacket's outer wall and the motor's backbone. The ribs run from the bolt bosses round the jacket like a truss; their flanks are not radial but lie along the pull of the die slide that forms them.")))
+
+
+def shield_de(h=0.3, tol=0.007, ndev=2.0):
+    f = f_shield_de
+    body, book, c, cast = _start("shield_de", f, (-141, -141, 86), (141, 141, 129), h, tol, ndev)
+    z = (0, 0, 1)
+    t = c._turned
+    _spigot(c, 102.6)
+    def cone(dr, dz):                          # a chamfer's direction for the lathe marks
+        L = math.hypot(dr, dz)
+        return dz / L, dr / L
+    seat = t((0, 0, 0), z, 0.08, 0.8, 0.8, 0, bored=True, kind="cyl", data=((0, 0, 0), z, 36.0))
+    fine = t((0, 0, 0), z, 0.08, 0.4, 1.6, 0, bored=True)
+    face = lambda zz, up, ra=1.6: t((0, 0, zz), z, 0.12, 0.8, ra, 1, kind="plane", data=((0, 0, zz), (0, 0, up)))
+    end, sh, stop, front = face(90.0, -1, 3.2), face(108.0, -1, 0.8), face(111.0, 1), face(Z_DE_HUB, 1)
+    seal = t((0, 0, 0), z, 0.08, 0.8, 1.6, 0, bored=True, kind="cyl", data=((0, 0, 0), z, 25.0))
+    lead = t((0, 0, 0), z, 0.08, 0.8, 1.6, 2, *cone(0.7, 2.0), bored=True)
+    c.turned([(0, 84, end), (50, 84, end), (50, 90, end), (36.7, 90, lead), (36, 91.8, seat), (36, 106.9, fine), (36.25, 107.3, fine),
+              (36.25, 108.2, fine), (35.2, 108.2, fine), (34.9, 108.0, sh), (23.4, 108.0, fine), (23, 108.4, fine), (23, 110.6, fine), (23.4, 111, stop),
+              (24.7, 111.0, fine), (25, 111.3, seal), (25, 120.0, lead), (25.7, Z_DE_HUB, front), (39.6, Z_DE_HUB, front), (39.6, 130, front), (0, 130, front)])
+    # the gearbox's land: pilot and face
+    rp, zg = GEAR["pilot_d"] / 2, GEAR["z"]
+    pilot = t((0, 0, 0), z, 0.1, 0.8, 1.6, 0, bored=True, kind="cyl", data=((0, 0, 0), z, rp))
+    land = face(zg, 1)
+    c.turned([(94, zg - 4, fine), (rp - 0.5, zg - 4, fine), (rp, zg - 3.5, pilot), (rp, zg - 0.6, fine), (rp + 0.6, zg, land),
+              (120.0, zg, land), (120.0, zg + 5, land), (94, zg + 5, land)])
+    for k in range(GEAR["screws"]):
+        c.tapped(polar(GEAR["pcd"] / 2, GEAR["a0"] + k * 360.0 / GEAR["screws"], zg), z, dict(M8, drill=14.5, depth=12.0))
+    for a in GEAR["dowels"]:
+        c.bore(polar(GEAR["pcd"] / 2, a, zg), z, GEAR["dowel_d"] / 2, GEAR["dowel_depth"], 0.6, bottom="drill", feed=0.3, ra=0.8)
+    _shield_holes(c, 0)
+    return _finish("shield_de", body, book, c, f, cast, dict(
+        names=("Tahrik tarafı kapağı", "Drive-end shield"),
+        process=dict(tr="Basınçlı döküm, kumlama, yatak ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing seat and spigot turned in one clamping"),
+        fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm); 6207 dış bileziği 72 H7 içinde", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm); the 6207's outer ring in 72 H7"),
+        note=dict(tr="Şanzımanın bağlandığı yüz: 200 H7 merkezleme, altı M8, iki pim. Yatağın dış bileziğini bu kapağın omzu tutar; rotorun eksenel konumu buradan ölçülür. Alttaki yarık, şanzımandan sızan yağa çıkış verir.",
+                  en="The face the gearbox bolts to: a 200 H7 pilot, six M8, two dowels. This shield's shoulder holds the bearing's outer ring, so the rotor's axial position is measured from here. The slot at the bottom lets oil that leaks from the gearbox out.")))
+
+
+def shield_nde(h=0.3, tol=0.007, ndev=2.0):
+    f = f_shield_nde
+    body, book, c, cast = _start("shield_nde", f, (-141, -141, 86), (141, 141, 127), h, tol, ndev, mirror=True)
+    z = (0, 0, 1)
+    t = c._turned
+    _spigot(c, 111.0)
+    seat = t((0, 0, 0), z, 0.08, 0.8, 0.8, 0, bored=True, kind="cyl", data=((0, 0, 0), z, 31.0))
+    fine = t((0, 0, 0), z, 0.08, 0.4, 1.6, 0, bored=True)
+    face = lambda zz, up, ra=1.6: t((0, 0, zz), z, 0.12, 0.8, ra, 1, kind="plane", data=((0, 0, zz), (0, 0, up)))
+    zs, zr, zk, zc = -D.WAVE_SPRING["z0"], -D.RESOLVER["z1"], -D.RESOLVER["z0"], -RES_FACE_Z
+    end, sh, rs, ck, cov = face(90.0, -1, 3.2), face(zs, -1), face(zr, 1), face(zk, 1), face(zc, 1)
+    lead = t((0, 0, 0), z, 0.08, 0.8, 1.6, 2, 0.944, 0.33, bored=True)
+    res = t((0, 0, 0), z, 0.08, 0.8, 1.6, 0, bored=True, kind="cyl", data=((0, 0, 0), z, 40.0))
+    rp, gi, go, gd = RES["pocket_d"] / 2, RES["groove_id"] / 2, RES["groove_id"] / 2 + RES["groove_w"], RES["groove_depth"]
+    c.turned([(0, 84, end), (45, 84, end), (45, 90, end), (31.7, 90, lead), (31, 91.8, seat), (31, zs - 0.4, fine), (30.6, zs, sh),
+              (23.5, zs, fine), (23, zs + 0.5, fine), (23, zr - 0.5, fine), (23.5, zr, rs), (39.7, zr, fine), (39.7, zr + 0.0, fine), (40.25, zr + 0.35, fine),
+              (40.25, zr + 0.9, fine), (40, zr + 1.2, res), (40, zk - 0.8, fine), (40.4, zk, ck), (rp - 0.3, zk, fine), (rp, zk + 0.3, fine), (rp, zc - 0.4, fine),
+              (rp + 0.4, zc, cov), (gi - 0.12, zc, fine), (gi, zc - 0.12, fine), (gi, zc - gd + 0.2, fine), (gi + 0.2, zc - gd, fine), (go - 0.2, zc - gd, fine),
+              (go, zc - gd + 0.2, fine), (go, zc - 0.12, fine), (go + 0.12, zc, cov), (72, zc, cov), (72, 129, cov), (0, 129, cov)])
+    for k in range(RES["screws"]):
+        c.tapped(polar(RES["pcd"] / 2, RES["a0"] + k * 360.0 / RES["screws"], zc), z, dict(M5, drill=13.0, depth=10.0))
+    for a in RES["clamp_a"]:
+        c.tapped(polar(RES["clamp_pcd"] / 2, a, zk), z, M4)
+    c.bore(polar(RES["clamp_pcd"] / 2, RES["wire_a"], zk), z, RES["wire_hole"] / 2, 20.0, 0.6, drilled=True, feed=0.18, ra=3.2)
+    _shield_holes(c, 0)
+    return _finish("shield_nde", body, book, c, f, cast, dict(
+        names=("Tahrik karşısı kapağı", "Non-drive-end shield"),
+        process=dict(tr="Basınçlı döküm, kumlama, yatak, resolver ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing, resolver and spigot diameters turned in one clamping"),
+        fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm); 6206 dış bileziği 62 H7 içinde kayar", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm); the 6206's outer ring slides in 62 H7"),
+        note=dict(tr="Dalgalı yay bu kapağın omzuna dayanır ve iki yatağa ön yük verir; mil ısınıp uzadıkça bu taraftaki yatak yuvasında kayar. Dıştaki 80 H7 yuva resolver statorunu mile eş merkezli tutar.",
+                  en="The wave spring rests on this shield's shoulder and preloads both bearings; as the shaft warms and grows, the bearing slides in its seat at this end. The 80 H7 seat outside holds the resolver's stator concentric with the shaft.")))
+
+
+def resolver_cover(h=0.25, tol=0.006, ndev=2.0):
+    f = f_resolver_cover
+    body, book, c, cast = _start("resolver_cover", f, (-69, -69, 121), (69, 69, 143), h, tol, ndev, mirror=True)
+    z = (0, 0, 1)
+    zc = -RES_FACE_Z
+    t = c._turned((0, 0, zc), z, 0.16, 0.8, 1.6, 1, kind="plane", data=((0, 0, zc), (0, 0, -1)))
+    c.turned([(0, zc - 5, t), (75, zc - 5, t), (75, zc, t), (0, zc, t)])
+    for k in range(RES["screws"]):
+        p = polar(RES["pcd"] / 2, RES["a0"] + k * 360.0 / RES["screws"], zc + 4.0)
+        c.spotface(p, z, 6.7, 4.0, 0.1, 3.2)
+        c.through(p, z, 2.75, 4.0, 0.3, 0.3)
+    o = (0, LV_OPEN["y"], -LV_OPEN["z"])
+    c.plane(K.rounded_rect(28, 13, 3), o, z, 3.0, (1, 0, 0), 16.0, 0.5, 24.0, 1.6, xdir=(1, 0, 0))
+    for e in (-1, 1):
+        c.tapped((e * LV_OPEN["screw_dx"], o[1], o[2]), z, dict(M4, drill=8.0, depth=6.5))
+    return _finish("resolver_cover", body, book, c, f, cast, dict(
+        names=("Resolver kapağı", "Resolver cover"),
+        process=dict(tr="Basınçlı döküm, oturma yüzü tornalama", en="High-pressure die cast, seating face turned"),
+        fit=dict(tr="Altı M5 (5 Nm), 100 x 2 o-ring", en="Six M5 (5 Nm), 100 x 2 o-ring"),
+        note=dict(tr="Konum algılayıcısını tozdan ve sudan korur; alüminyum gövde, sincap kafes gibi dönen manyetik alanlara karşı da ekrandır.",
+                  en="Keeps dust and water off the position sensor; being aluminium it also screens it from stray alternating fields.")), width=0.2)
+
+
+def terminal_cover(h=0.25, tol=0.006, ndev=2.0):
+    f = f_terminal_cover
+    body, book, c, cast = _start("terminal_cover", f, (-65, 169, -117), (65, 183, -31), h, tol, ndev)
+    x, y = (1, 0, 0), (0, 1, 0)
+    c.plane(K.rounded_rect(75, 55, 5), (0, Y_LID, -73.0), (0, -1, 0), 5.0, x, 31.5, 1.0, 50.0, 1.6, xdir=x)
+    for px, pz in LID_BOLTS:
+        p = (px, Y_LID + LID_T, pz)
+        c.spotface(p, y, 6.3, 4.0, 0.1, 3.2)
+        c.through(p, y, 2.75, LID_T, 0.3, 0.3)
+    return _finish("terminal_cover", body, book, c, f, cast, dict(
+        names=("Klemens kapağı", "Terminal cover"),
+        process=dict(tr="Basınçlı döküm, oturma yüzü frezeleme", en="High-pressure die cast, seating face milled"),
+        fit=dict(tr="Sekiz M5 (5,5 Nm), oluğunda kalıplanmış conta", en="Eight M5 (5.5 Nm), moulded gasket in its groove"),
+        note=dict(tr="Altındaki üç bağlantı 800 V taşır: araçta kapak açılmadan önce yüksek gerilim kesilir ve boşalması beklenir.",
+                  en="The three joints under it carry 800 V: in a car the high voltage is switched off and left to discharge before this lid is opened.")), width=0.2)
+
+
+PARTS = dict(housing=housing, shield_de=shield_de, shield_nde=shield_nde, resolver_cover=resolver_cover, terminal_cover=terminal_cover)
+
+if __name__ == "__main__":
+    interfaces()
+    if "--interfaces" in sys.argv:
+        print("interfaces.json written")
+        sys.exit()
+    draft = "--draft" in sys.argv
+    for name in [a for a in sys.argv[1:] if not a.startswith("-")] or list(PARTS):
+        PARTS[name](**(dict(h=0.55, tol=0.02, ndev=4.0) if draft else {}))

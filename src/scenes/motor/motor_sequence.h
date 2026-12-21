@@ -20,16 +20,14 @@ class MotorSequence {
 public:
     std::vector<SeqStage> stages;
     std::vector<SeqView> views;
-    float twistFrom = 0.0f, twistTo = 0.0f;      // when the winding untwists
 
     bool load(const std::string& path, std::string& err);
     float end() const { return float(stages.size()); }
     // copy c of part p at u, turned by `angle` (radians) if it is one of the rotor's: the motor's own space.
     // hidden: not there at this u
     Mat34 place(const MotorPartInfo& p, int c, float u, float angle, bool& hidden) const;
-    float twist(float u) const;                  // 0 as welded .. 1 straight
-    // when in the twist's course this part's own turn comes (the pairs of layers one after another)
-    void keyWindow(const std::string& id, float& a, float& b) const;
+    // a part that changes its shape (a wire untwisting, a liner's cuffs closing): how far it has, 0 .. 1
+    float shape(int part, float u) const;
     void view(float u, float3& eye, float3& at) const;
     void link(const std::vector<MotorPartInfo>& parts);   // which moves concern which part
 
@@ -54,5 +52,6 @@ private:
     std::vector<std::vector<int>> of_;           // part -> its moves
     std::vector<float> turn_;                    // part -> its share of the rotor's turning
     std::vector<std::vector<int>> hideOf_;
+    std::vector<int> keyOf_;                     // part -> its rule in keys_, or -1
     std::vector<std::string> ids_;
 };

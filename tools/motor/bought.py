@@ -23,7 +23,7 @@ import dims as D
 from cores import comma, num
 from machined import (CALC, OURS, RHO_ALU, RHO_STEEL, STD, C, Finish, R, Shape, bar, divisions, edge_break, emit, fillet_levels,
                       helicoid, nut_load, orient, outline, overlap, sink, solid, tapped, turn)
-from pmesh import (BLACK_OXIDE, CAST, CERAMIC, COATED, COPPER, CUT_EDGE, DRILLED, ESTEEL, GEN, GROUND, HV_ORANGE, MOULDED,
+from pmesh import (BLACK_OXIDE, CAST, CERAMIC, COATED, COPPER, CUT_EDGE, DRILLED, ESTEEL, FACE_MILLED, GEN, GROUND, HV_ORANGE, MOULDED,
                    PA66_GF, PAINT_YELLOW, PLAIN, PLATED, POLISHED, PPS, ROLLED_THREAD, RUBBER_BLACK, RUBBER_GREEN, SHEET_FACE,
                    SHEET_STACK, STAINLESS, STEEL, STEEL_BEARING, TIN, TURNED, WIRE, ZINC_FLAKE, Part, rot_z)
 
@@ -82,14 +82,16 @@ def letters(text, size, weight="bold"):
     from shapely import affinity
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
-    path = TextPath((0, 0), text, size=size / 0.73, prop=FontProperties(family="DejaVu Sans", weight=weight))
-    rings = [Polygon(q) for q in path.to_polygons() if len(q) > 3]
+    big = 300.0                                         # drawn large, so that its curves are sampled finely
+    path = TextPath((0, 0), text, size=big, prop=FontProperties(family="DejaVu Sans", weight=weight))
+    k = size / 0.73 / big
+    rings = [Polygon(np.asarray(q) * k) for q in path.to_polygons() if len(q) > 3]
     out = None
     for r in rings:                                     # outlines minus their holes: even-odd
         r = r.buffer(0)
         out = r if out is None else out.symmetric_difference(r)
     x0, y0, x1, y1 = out.bounds
-    return affinity.translate(unary_union(out), -(x0 + x1) / 2, -(y0 + y1) / 2)
+    return affinity.translate(unary_union(out), -(x0 + x1) / 2, -(y0 + y1) / 2).simplify(0.001)
 
 
 def slab(part, poly, z0, z1, f_side, f_top, f_bottom):
@@ -579,6 +581,1131 @@ def lock_screw():
     return p, body
 
 
+# ================================================================================================ the resolver
+RES = dict(sheet=0.5, rotor_sheets=16, stator_sheets=10, gap_far=4.3, yoke=33.0, tooth=2.0, shoe=2.8, shoe_h=1.2,
+           former=0.5, build=1.3, wire=0.20, coil=(24.35, 32.45), pins=6, pin_y=-31.0)
+
+
+def resolver_profile(n=1440):
+    """The rotor's outline: the air gap's permeance is a constant plus one cosine per pole pair, so 1/gap is what is
+    shaped, and the voltage the teeth pick up follows sine and cosine."""
+    r = D.RESOLVER
+    Rs, near = r["stator_id"] / 2, (r["stator_id"] - r["rotor_od"]) / 2
+    a, b = 1 / near, 1 / RES["gap_far"]
+    t = np.linspace(0, 2 * pi, n, endpoint=False)
+    gap = 1 / ((a + b) / 2 + (a - b) / 2 * np.cos(r["pole_pairs"] * t))
+    return t, Rs - gap
+
+
+def resolver_rotor():
+    from cores import sheet_solid
+    from shapely.geometry import Point, Polygon, box
+    r = D.RESOLVER
+    p = Part("resolver_rotor", tr="Rezolver rotoru", en="Resolver rotor")
+    t, rr = resolver_profile()
+    zc = 0.5 * (r["z0"] + r["z1"])
+    h = RES["sheet"] * RES["rotor_sheets"] / 2
+    ri = r["rotor_id"] / 2
+    bore = Point(0, 0).buffer(ri, 90)
+    key = box(-2.45, 10.0, 2.45, ri + 1.0)              # its nose in the shaft's slot (5 wide)
+    hole = bore.difference(key)
+    relief = [Point(sx * (2.45 + 0.35), sqrt(ri * ri - 2.8 ** 2) + 0.05).buffer(0.40, 16) for sx in (-1, 1)]
+    from shapely.ops import unary_union
+    hole = unary_union([hole, *relief])
+    poly = Polygon(np.stack([rr * np.cos(t), rr * np.sin(t)], 1)).difference(hole)
+    top = p.face(ESTEEL, SHEET_FACE, origin=(0, 0, zc + h), axis=(0, 0, 1))
+    bot = p.face(ESTEEL, SHEET_FACE, origin=(0, 0, zc - h), axis=(0, 0, -1))
+    side = p.face(ESTEEL, SHEET_STACK, origin=(0, 0, zc - h), params=(RES["sheet"], 10.0))
+    sheet_solid(p, poly, zc - h, zc + h, lambda x, y: np.full(len(x), side), top, bot)
+    v_stack = p.volume()
+    S = Finish(STEEL, TURNED, 0.10, 0.4, 1.6)
+    za, zb = D.SHAFT[1][1], -124.3                      # the shaft's shoulder; 0.3 proud of the seat's end, so that the nut clamps
+    rings = []
+    for z0, z1 in ((zc + h, za), (zb, zc - h)):
+        rings.append(turn(p, outline([(16.6, z1, C(0.4), S), (16.6, z0, C(0.4), S), (ri + 0.01, z0, C(0.4), S), (ri + 0.01, z1, C(0.4), S)]), 160))
+        emit(p, rings[-1])
+    v = p.volume() - v_stack
+    near = (r["stator_id"] - r["rotor_od"]) / 2
+    p.save(group="sensor", density=7.65, mass_g=round(v_stack * 0.97 * 7.65e-3 + v * RHO_STEEL / 1000, 1),
+           material=dict(tr="M270-50A elektrik sacı, çelik ara halkalar", en="M270-50A electrical steel, steel spacers"),
+           process=dict(tr="0,5 mm sacdan kesilir, 16 sac paketlenir", en="Punched from 0.5 mm sheet, 16 sheets stacked"),
+           fit=dict(tr="Mile kayar (Ø26), içteki dili milin kanalına girer; somunla omza sıkılır", en="Slides on the shaft (26 mm), its inner key sits in the shaft's slot; the nut clamps it to the shoulder"),
+           note=dict(tr="Sargısı, mıknatısı, elektroniği yoktur: yalnız biçimiyle konuşur. Dört lobu dört kutup çiftine karşılıktır; mil bir tur atınca sinyal dört kez döner.",
+                     en="It has no winding, magnet or electronics: its shape alone does the talking. Four lobes for four pole pairs: the signal goes round four times in one turn of the shaft."),
+           data=[num("Lob sayısı", "Lobes", r["pole_pairs"], CALC, "kutup çifti sayısı", "number of pole pairs"), num("En dar hava aralığı", "Smallest air gap", f"{near:g} mm", OURS),
+                 num("En geniş hava aralığı", "Largest air gap", f"{RES['gap_far']} mm", OURS), num("Sac", "Sheet", "0.5 mm", STD, "EN 10106, M270-50A")])
+    return p, rings
+
+
+def box_solid(part, x, y, z, f, r=0.3, e=0.15):
+    """A small moulded block: x, y, z ranges, rounded upright edges, top and bottom edges broken."""
+    shp = Shape.rounded([(x[0], y[0]), (x[1], y[0]), (x[1], y[1]), (x[0], y[1])], r)
+    if e <= 0:
+        return sink(shp, [(0.0, z[1], f), (0.0, z[0], f)], f)
+    return sink(shp, [(-e, z[1], f), (0.0, z[1] - e, f), (0.0, z[0] + e, f), (-e, z[0], f)], f)
+
+
+def coil_turns(part, f_wire, f_core, seed=1):
+    """One tooth's coil on the +x tooth: a solid block for the inner layers, the outer layer turn by turn."""
+    a0, b0 = RES["tooth"] + RES["former"], RES["sheet"] * RES["stator_sheets"] / 2 + RES["former"]
+    w = RES["wire"]
+    r0, r1 = RES["coil"]
+    build = RES["build"]
+    rng = np.random.default_rng(seed)
+    n = int((r1 - r0) / (w * 1.02))
+    rc = 0.55 + build                                   # corner radius of the outermost layer
+    ha, hb = a0 + build - w / 2, b0 + build - w / 2
+    shp = Shape.rounded([(-ha, -hb), (ha, -hb), (ha, hb), (-ha, hb)], rc - w / 2, tol=0.02)
+    k, q = len(shp.p), 6
+    ph = np.linspace(0, 2 * pi, q, endpoint=False)
+    VV, NN, TT, UV, base = [], [], [], [], 0
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.r_[shp.p, shp.p[:1]], axis=0), axis=1))]
+    i, j = np.meshgrid(np.arange(k), np.arange(q), indexing="ij")
+    A = (i * q + j).ravel()
+    B = (((i + 1) % k) * q + j).ravel()
+    A1 = (i * q + (j + 1) % q).ravel()
+    B1 = (((i + 1) % k) * q + (j + 1) % q).ravel()
+    T0 = np.concatenate([np.stack([A, B, B1], 1), np.stack([A, B1, A1], 1)])
+    for t in range(n):
+        x0 = r0 + (t + 0.5) * w * 1.02 + rng.normal(0, 0.012)
+        lift = rng.normal(0, 0.012)
+        slope = w * 1.02 * (s[:-1] / s[-1] - 0.5)        # the wire climbs by its own width in a turn
+        off = np.cos(ph)[None, :] * w / 2 + lift
+        yz = shp.p[:, None, :] + shp.n[:, None, :] * off[..., None]
+        X = x0 + slope[:, None] + np.sin(ph)[None, :] * w / 2
+        V = np.stack([X, yz[..., 0], yz[..., 1]], 2).reshape(-1, 3)
+        N = np.stack([np.broadcast_to(np.sin(ph), (k, q)), shp.n[:, None, 0] * np.cos(ph)[None], shp.n[:, None, 1] * np.cos(ph)[None]], 2).reshape(-1, 3)
+        VV.append(V), NN.append(N), TT.append(orient(V, N, T0) + base)
+        UV.append(np.stack([np.repeat(s[:-1], q), np.tile(ph * w / 2, k)], 1))
+        base += len(V)
+    c = Shape.rounded([(-ha, -hb), (ha, -hb), (ha, hb), (-ha, hb)], rc - w / 2)
+    block = sink(Shape(c.p, c.n), [(-0.02, r1, f_core), (-0.02, r0, f_core)], f_core)
+    # local (y, z, x): the sink's axis is the tooth's radial axis
+    block = block.transform(np.array([[0, 0, 1.0, 0], [1.0, 0, 0, 0], [0, 1.0, 0, 0]]))
+    return (np.concatenate(VV), np.concatenate(NN), np.concatenate(TT), np.concatenate(UV)), block
+
+
+def resolver_stator():
+    from cores import sheet_solid
+    from shapely import affinity
+    from shapely.geometry import Point, box
+    from shapely.ops import unary_union
+    r = D.RESOLVER
+    p = Part("resolver_stator", tr="Rezolver statoru", en="Resolver stator")
+    n = r["teeth"]
+    Ri, Ro = r["stator_id"] / 2, r["stator_od"] / 2 - 0.02
+    zc = 0.5 * (r["z0"] + r["z1"])
+    h = RES["sheet"] * RES["stator_sheets"] / 2
+    disc = lambda a: Point(0, 0).buffer(a, 180)
+    yoke = disc(Ro).difference(disc(RES["yoke"]))
+    tooth = box(Ri - 1, -RES["tooth"], RES["yoke"] + 1, RES["tooth"])
+    shoe = box(Ri - 1, -RES["shoe"], Ri + RES["shoe_h"], RES["shoe"])
+    one = unary_union([tooth, shoe])
+    lam = unary_union([yoke] + [affinity.rotate(one, 360.0 / n * k, origin=(0, 0)) for k in range(n)]).difference(disc(Ri))
+    lam = lam.buffer(0.5, 12).buffer(-0.5, 12)           # rounded roots
+    top = p.face(ESTEEL, SHEET_FACE, origin=(0, 0, zc + h), axis=(0, 0, 1))
+    bot = p.face(ESTEEL, SHEET_FACE, origin=(0, 0, zc - h), axis=(0, 0, -1))
+    side = p.face(ESTEEL, SHEET_STACK, origin=(0, 0, zc - h), params=(RES["sheet"], 10.0))
+    sheet_solid(p, lam, zc - h, zc + h, lambda x, y: np.full(len(x), side), top, bot, rounds=(Ro, Ri))
+    v_steel = p.volume()
+    # the insulating former: a skin on both faces, a rim the clamps press on, low walls that keep the coils in
+    M = Finish(PA66_GF, MOULDED, 0.25, 3.0)
+    fm = M.on(p)
+    zr = (r["z1"] - 0.04, r["z0"] - 0.05)               # the rim's two faces: 0.05 proud of the clamp face, so that it is held
+    fr = 0.03
+    parts = []
+    skin = unary_union([disc(36.5).difference(disc(RES["yoke"] - 0.5))] + [affinity.rotate(box(Ri + 0.4, -RES["tooth"] - RES["former"], RES["yoke"] + 1, RES["tooth"] + RES["former"]), 360.0 / n * k, origin=(0, 0)) for k in range(n)]).buffer(0.4, 8).buffer(-0.4, 8)
+    for s, zf in ((1, zc + h), (-1, zc - h)):
+        a, b = sorted((zf, zf + s * RES["former"]))
+        parts.append(slab(p, skin, a, b, fm, fm, fm))
+        za, zb = sorted((zf + s * 0.1, zr[0] if s > 0 else zr[1]))
+        parts.append(turn(p, outline([(Ro - 0.05, zb, R(0.5), M), (Ro - 0.05, za, None, M), (36.0, za, None, M), (36.0, zb, R(0.4), M)]), 256))
+        hb = zc + s * (h + RES["former"] + RES["build"] - 0.15)
+        a, b = sorted((zf + s * 0.2, hb))
+        parts.append(turn(p, outline([(33.55, b, R(0.25) if s > 0 else None, M), (33.55, a, R(0.25) if s < 0 else None, M), (32.65, a, R(0.25) if s < 0 else None, M), (32.65, b, R(0.25) if s > 0 else None, M)]), 200))
+        for k in range(n):
+            parts.append(box_solid(p, (Ri + 1.35, Ri + 2.2), (-3.6, 3.6), (a, b), fm, 0.35, 0.15).rotate((0, 0, 360.0 / n * k)))
+    # the terminal: a bridge over the lowest coils with six pins, onto which the cover's connector is pushed
+    yb = RES["pin_y"]
+    parts.append(box_solid(p, (-9.6, 9.6), (yb - 7.2, yb + 2.4), (zr[1] - 3.4, zr[1] - 0.2), fm, 0.8, 0.3))
+    parts.append(box_solid(p, (-9.6, 9.6), (yb - 7.2, yb - 5.2), (zr[1] - 1.0, zr[1] + 0.8), fm, 0.4, 0.0))
+    former = mf.Manifold.batch_boolean(parts, mf.OpType.Add)
+    # keep the rim clear of the housing's bore
+    former = former ^ bar(p, Ro - 0.05, -140.0, -100.0, fm, 256)
+    ft = p.face(TIN, PLATED, params=(0.2,))
+    pins = [box_solid(p, (x - 0.32, x + 0.32), (yb - 0.32, yb + 0.32), (zr[1] - 9.4, zr[1] - 2.0), ft, 0.12, 0.10) for x in pin_x()]
+    emit(p, former + mf.Manifold.batch_boolean(pins, mf.OpType.Add))
+    v_former = p.volume() - v_steel
+    fw = p.face(COPPER, WIRE, params=(RES["wire"],))
+    from pmesh import COPPER_WIRE
+    fw = p.face(COPPER_WIRE, WIRE, params=(RES["wire"],))
+    fc = p.face(COPPER_WIRE, PLAIN)
+    v_cu = 0.0
+    for k in range(n):
+        (V, N, T, UV), block = coil_turns(p, fw, fc, seed=k)
+        a = radians(360.0 / n * k)
+        M3 = np.array([[cos(a), -sin(a), 0], [sin(a), cos(a), 0], [0, 0, 1.0]])
+        p.add(V @ M3.T + [0, 0, zc], N @ M3.T, T, fw, UV)
+        emit(p, (block - bar(p, 0.1, 0, 1, fc, 8)).rotate((0, 0, degrees(a))).translate((0, 0, zc)))
+        a0, b0 = RES["tooth"] + RES["former"], h + RES["former"]
+        A = (4 * (a0 + RES["build"]) * (b0 + RES["build"]) - 4 * a0 * b0)
+        v_cu += A * (RES["coil"][1] - RES["coil"][0]) * 0.55
+    mass = v_steel * 0.97 * 7.65e-3 + v_former * 1.4e-3 + v_cu * 8.96e-3
+    p.save(group="sensor", density=7.0, mass_g=round(mass, 1),
+           material=dict(tr="M270-50A elektrik sacı, emaye bakır tel, PBT makara", en="M270-50A electrical steel, enamelled copper wire, PBT former"),
+           process=dict(tr="0,5 mm sacdan 10 sac; makara üstüne kalıplanır, 14 dişe tel sarılır", en="Ten 0.5 mm sheets; the former is moulded on, wire is wound on the 14 teeth"),
+           fit=dict(tr="NDE kapağının Ø80 H7 yuvasına oturur, üç M4 vidanın pullarıyla kenarından bastırılır; çevrilerek ayarlanabilir", en="Sits in the NDE shield's 80 H7 seat, held at its rim by the washers of three M4 screws; can be turned for adjustment"),
+           note=dict(tr="Bir sargı 10 kHz ile uyarılır; rotorun lobları geçtikçe sinüs ve kosinüs sargılarına düşen gerilim değişir. Sürücü bu ikisinin oranından mıknatısların açısını okur.",
+                     en="One winding is fed with 10 kHz; as the rotor's lobes pass, the voltage in the sine and cosine windings changes. From the ratio of the two the inverter reads the magnets' angle."),
+           data=[num("Diş sayısı", "Teeth", n, OURS), num("Uyarma", "Excitation", "7 V, 10 kHz", OURS), num("Bir turda sinyal", "Signal periods in a turn", r["pole_pairs"], CALC, "rotorun lob sayısı", "the rotor's lobes"),
+                 num("Tel", "Wire", f"Ø{RES['wire']} mm", OURS)])
+    return p, former
+
+
+def pin_x():
+    return (np.arange(RES["pins"]) - (RES["pins"] - 1) / 2) * 2.5
+
+
+def cap_screw(p, d, P, L, dk, k, s, t, Z, th, thread_from=0.8, grip_r=0.35):
+    """ISO 4762: a cylinder head with a hexagon socket; seat at z = 0, shank to -L."""
+    m = 72
+    fz = Z.on(p)
+    rs = d / 2 - 0.04
+    head = turn(p, outline([(dk / 2, k, R(0.06 * d + 0.15), Z), (dk / 2, 0.0, C(0.12), Z), (rs + grip_r, 0.0, None, Z), (rs, -grip_r, None, Z), (rs, -L, C(0.75 * P), Z), (0.0, -L, None, None), (0.0, k, None, Z)]), m)
+    return head - hex_socket(p, s, k, t, fz, m) - runout_cutter(p, float(d), P, -L, -max(thread_from, grip_r + 0.1), m, th)
+
+
+def resolver_screw():
+    I = interfaces().get("shield_nde", {}).get("resolver_stator_seat", {}).get("clamps")
+    pts = I["points"] if I else [[44 * cos(radians(a)), 44 * sin(radians(a)), D.RESOLVER["z0"]] for a in (90, 210, 330)]
+    p = Part("resolver_screw", tr="Rezolver vidası ve pulu", en="Resolver screw with washer")
+    Z = Finish(ZINC_FLAKE, COATED, 0.05)
+    th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
+    tw = 1.0
+    w = turn(p, outline([(6.0, tw, C(0.2), Z), (6.0, 0.0, C(0.2), Z), (2.2, 0.0, C(0.15), Z), (2.2, tw, C(0.15), Z)]), 128).translate((0, 0, 0.05))
+    b = cap_screw(p, 4, 0.7, 10.0, 7.0, 4.0, 3.0, 2.0, Z, th).translate((0, 0, tw + 0.05))
+    emit(p, w), emit(p, b)
+    ang = turned_by_hand(len(pts), 9, spread=30)
+    p.save(instances=[stand(q, (0, 0, -1), a) for q, a in zip(pts, ang)], group="fasteners", density=RHO_STEEL, mass_g=round(p.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
+           fit=dict(tr="M4×10, 2,5 Nm (varsayım); pulu statorun kenarına 2 mm biner", en="M4×10, 2.5 Nm (assumption); its washer reaches 2 mm over the stator's rim"),
+           note=dict(tr="Gevşetilince stator yuvasında döner: açı ayarı sürücüyle ölçülerek yapılır, sonra sıkılır.", en="Loosened, the stator turns in its seat: its angle is set while the inverter measures, then it is tightened."),
+           data=[num("Vida", "Screw", "M4×10 – 8.8", STD, "ISO 4762"), num("Pul", "Washer", "4.3 × 12 × 1 mm", STD, "ISO 7093-1"), num("Sıkma momenti", "Tightening torque", "2.5 Nm", OURS)])
+    return p, b
+
+
+# ================================================================================================ spring, seal, o-rings
+SPRING = dict(waves=5, t=0.50, free=3.8, gap=2.0)
+
+
+def spring_load():
+    """Preload of the single-turn wave spring at its working height (the maker's formula for a single turn with a gap,
+    f = P K Dm3 ID / (E b t3 N4 OD), K = 2.90 for five waves) and the stress in it."""
+    w, q = D.WAVE_SPRING, SPRING
+    h = w["z1"] - w["z0"]
+    b, dm, E, K = (w["D"] - w["d"]) / 2, (w["D"] + w["d"]) / 2, 206e3, 2.90
+    P = (q["free"] - h) * E * b * q["t"] ** 3 * q["waves"] ** 4 / (K * dm ** 3) * w["D"] / w["d"]
+    return dict(P=P, S=3 * pi * P * dm / (4 * b * q["t"] ** 2 * q["waves"] ** 2), h=h)
+
+
+def wave_spring():
+    w, q = D.WAVE_SPRING, SPRING
+    p = Part("wave_spring", tr="Dalgalı yay", en="Wave spring")
+    f = p.face(BLACK_OXIDE, COATED, params=(0.02,))
+    fe = p.face(BLACK_OXIDE, CUT_EDGE, params=(q["t"], 1.0))
+    t, r0, r1 = q["t"], w["d"] / 2 + 0.05, w["D"] / 2 - 0.05
+    zc, A = 0.5 * (w["z0"] + w["z1"]), (w["z1"] - w["z0"] - t) / 2
+    e = 0.18                                            # rolled wire: rounded edges
+    a = np.linspace(0, pi / 2, 6)
+    sec = []
+    for (cr, cz, s0) in ((r1 - e, t / 2 - e, 0), (r0 + e, t / 2 - e, 1), (r0 + e, -t / 2 + e, 2), (r1 - e, -t / 2 + e, 3)):
+        for u in a + s0 * pi / 2:
+            sec.append((cr + e * cos(u), cz + e * sin(u), cos(u), sin(u)))
+    sec = np.array(sec)
+    k = len(sec)
+    half = q["gap"] / (r0 + r1)
+    th = np.linspace(half, 2 * pi - half, 720)
+    z0, dz = zc + A * np.cos(q["waves"] * th), -A * q["waves"] * np.sin(q["waves"] * th)
+    c, s = np.cos(th)[:, None], np.sin(th)[:, None]
+    rr = sec[None, :, 0]
+    V = np.stack([rr * c, rr * s, z0[:, None] + sec[None, :, 1] * np.ones_like(c)], 2)
+    tilt = dz[:, None] / rr
+    N = np.stack([sec[None, :, 2] * c + sec[None, :, 3] * tilt * s, sec[None, :, 2] * s - sec[None, :, 3] * tilt * c, sec[None, :, 3] * np.ones_like(c)], 2)
+    N /= np.linalg.norm(N, axis=2, keepdims=True)
+    n = len(th)
+    i, j = np.meshgrid(np.arange(n - 1), np.arange(k), indexing="ij")
+    A_, B_ = (i * k + j).ravel(), (i * k + (j + 1) % k).ravel()
+    T = np.concatenate([np.stack([A_, B_, B_ + k], 1), np.stack([A_, B_ + k, A_ + k], 1)])
+    Vf, Nf = V.reshape(-1, 3), N.reshape(-1, 3)
+    p.add(Vf, Nf, orient(Vf, Nf, T), f)
+    tri = np.asarray(mf.triangulate([sec[:, :2]]), np.int64)
+    for i, sg in ((0, -1.0), (n - 1, 1.0)):
+        nn = np.tile([-sin(th[i]) * sg, cos(th[i]) * sg, 0], (k, 1))
+        p.add(V[i], nn, orient(V[i], nn, tri), fe)
+    L = spring_load()
+    p.save(group="bearings", density=7.85, mass_g=round(p.volume() * 7.85e-3, 2), material=dict(tr="Yay çeliği C75S, brünir", en="Spring steel C75S, black oxide"),
+           process=dict(tr="Yassı tel kenarı üstüne sarılır, dalga verilir, ısıl işlem görür", en="Flat wire coiled on edge, waves formed, heat treated"),
+           fit=dict(tr="NDE kapağının omzuyla rulmanın dış bileziği arasında, 2,2 mm'ye sıkışık durur", en="Between the NDE shield's shoulder and the bearing's outer ring, compressed to 2.2 mm"),
+           note=dict(tr="İki rulmanı da hep aynı yöne iter. Bilyalar böylece her hızda yuvarlanır, kaymaz; mil ısınıp uzadığında da yolu o açar.",
+                     en="Pushes both bearings the same way all the time, so the balls roll at any speed and never skid; when the shaft warms and grows, it gives way."),
+           data=[num("Ön yük", "Preload", f"{round(L['P'], -1):.0f} N", CALC, "tek sarımlı dalga yay formülü, 5 dalga, K = 2,90", "single-turn wave spring formula, 5 waves, K = 2.90"),
+                 num("Serbest ve çalışma yüksekliği", "Free and working height", f"{q['free']} / {L['h']:.1f} mm", OURS), num("Gerilme", "Stress", f"{round(L['S'], -1):.0f} MPa", CALC, "aynı formülden", "from the same formula"),
+                 num("Tel", "Wire", f"{(w['D'] - w['d']) / 2:g} × {t:g} mm", OURS)])
+    return p
+
+
+def seal_de():
+    """DIN 3760 type A, 35 x 50 x 8: rubber-covered steel case, lip and garter spring to the oil (+z); in its fitted
+    shape, the lip opened by the shaft."""
+    q = D.SEAL
+    z0, z1 = q["z0"], q["z1"]
+    rs = next(s[2] for s in D.SHAFT if "seal" in s[3]) / 2
+    p = Part("seal_de", tr="Mil keçesi", en="Radial shaft seal")
+    G = Finish(RUBBER_BLACK, MOULDED, 0.12, 2.0)
+    S = Finish(STEEL, PLATED, 0.4)
+    m = 256
+    ro = q["D"] / 2
+    # rubber: outside, bottom (air side), membrane, lip, spring groove, inside of the cup
+    zl = z0 + 4.3                                       # where the lip touches the shaft
+    zs, rg, gr = zl - 0.45, rs + 2.62, 0.785             # the garter spring's middle, its groove
+    c = [(ro, z1 - 0.7, R(0.4), G), (ro, z0 + 0.9, R(0.5), G), (ro - 0.55, z0, R(0.3), G), (rs + 1.35, z0, R(0.5), G),
+         (rs + 1.15, z0 + 1.7, R(0.8), G), (rs + 1.30, zl - 2.15, R(0.6), G),
+         (rs + 0.0, zl - 0.06, None, G), (rs + 0.0, zl + 0.06, None, G), (rs + 1.35, zl + 1.42, R(0.35), G), (rs + 2.75, zl + 1.42, R(0.35), G),
+         (rs + 2.75, zs + gr + 0.02, None, G)]
+    t = np.linspace(radians(90), radians(268), 21)
+    c += [(rg + gr * cos(u), zs + gr * sin(u), None, G) for u in t[:-1]]
+    c += [(rg + gr * cos(t[-1]), zs + gr * sin(t[-1]), None, G), (rs + 2.55, zs - 0.95, R(0.12), G), (rs + 2.30, z0 + 2.3, R(0.9), G), (rs + 3.2, z0 + 1.55, R(0.4), G), (ro - 1.95, z0 + 1.55, R(0.35), G), (ro - 1.95, z1 - 0.7, None, G)]
+    rubber = turn(p, outline(c), m)
+    # the steel case: an L whose upright leg stands bare inside the cup
+    k = [(ro - 0.95, z1 - 0.25, C(0.12), S), (ro - 0.95, z0 + 0.75, R(1.2), S), (rs + 3.0, z0 + 0.75, C(0.1), S), (rs + 3.0, z0 + 1.60, C(0.1), S),
+         (ro - 1.80, z0 + 1.60, R(0.5), S), (ro - 1.80, z1 - 0.25, C(0.12), S)]
+    case = turn(p, outline(k), m)
+    skin = turn(p, outline([(ro - 0.4, z1 - 0.7, None, G), (ro - 0.4, z1 - 1.4, None, G), (ro - 1.5, z1 - 1.4, None, G), (ro - 1.5, z1 - 0.7, None, G)]), m)
+    rubber = rubber - case
+    emit(p, rubber)
+    v_r = p.volume()
+    emit(p, case)
+    v_c = p.volume() - v_r
+    # the garter spring: a coil bent into a ring
+    f = p.face(STAINLESS, WIRE, params=(0.3,))
+    rw, rc, rt = 0.15, 0.62, rg
+    turns = int(2 * pi * rt / 0.335)
+    steps, sides = 14, 6
+    n = turns * steps
+    u = np.linspace(0, 2 * pi, n, endpoint=False)
+    v = u * turns
+    er = np.stack([np.cos(u), np.sin(u), 0 * u], 1)
+    et = np.stack([-np.sin(u), np.cos(u), 0 * u], 1)
+    ez = np.array([0, 0, 1.0])
+    rad = np.cos(v)[:, None] * er + np.sin(v)[:, None] * ez
+    P0 = rt * er + rc * rad + [0, 0, zs]
+    tg = np.roll(P0, -1, 0) - np.roll(P0, 1, 0)
+    tg /= np.linalg.norm(tg, axis=1, keepdims=True)
+    bi = np.cross(tg, rad)
+    bi /= np.linalg.norm(bi, axis=1, keepdims=True)
+    no = np.cross(bi, tg)
+    ph = np.linspace(0, 2 * pi, sides, endpoint=False)
+    N = np.cos(ph)[None, :, None] * no[:, None] + np.sin(ph)[None, :, None] * bi[:, None]
+    V = P0[:, None] + rw * N
+    i, j = np.meshgrid(np.arange(n), np.arange(sides), indexing="ij")
+    A, B = (i * sides + j).ravel(), (((i + 1) % n) * sides + j).ravel()
+    A1, B1 = (i * sides + (j + 1) % sides).ravel(), (((i + 1) % n) * sides + (j + 1) % sides).ravel()
+    T = np.concatenate([np.stack([A, B, B1], 1), np.stack([A, B1, A1], 1)])
+    Vf, Nf = V.reshape(-1, 3), N.reshape(-1, 3)
+    uv = np.stack([np.repeat(np.arange(n) * 2 * pi * rc / steps, sides), np.tile(ph * rw, n)], 1)
+    p.add(Vf, Nf, orient(Vf, Nf, T), f, uv)
+    v_s = p.volume() - v_r - v_c
+    speed = pi * 2 * rs / 1000 * D.MAX_RPM / 60
+    p.save(group="bearings", density=1.9, mass_g=round(v_r * 1.9e-3 + v_c * 7.85e-3 + v_s * 7.9e-3, 1),
+           material=dict(tr="FKM kauçuk, çelik gövde, paslanmaz yay", en="FKM rubber, steel case, stainless spring"),
+           process=dict(tr="Kauçuk çelik gövdenin üstüne vulkanize edilir, dudağı kesilir, yayı takılır", en="Rubber vulcanised onto the steel case, its lip trimmed, the spring put in"),
+           fit=dict(tr="Kapağın Ø50 H8 yuvasına preslenir; dudağı mile gergin oturur", en="Pressed into the shield's 50 H8 seat; its lip rides on the shaft under tension"),
+           note=dict(tr="Dişli kutusunun yağını motorun dışında tutar. Dudağı bir halka yay sıkar; milin yüzeyi izsiz taşlanır, çünkü vida gibi bir iz yağı içeri pompalardı.",
+                     en="Keeps the gearbox's oil out of the motor. A ring-shaped spring tightens its lip; the shaft under it is ground without lead, because a spiral mark would pump the oil in."),
+           data=[num("Ölçü", "Size", "35 × 50 × 8 mm", STD, "DIN 3760 / ISO 6194-1"), num("Dudaktaki hız, 18 000 dev/dk", "Speed at the lip, 18 000 rpm", f"{speed:.0f} m/s", CALC, comma(f"π × {2 * rs:g} mm × 300 dev/s; bu hızda NBR değil FKM gerekir"), f"π × {2 * rs:g} mm × 300 rev/s; this speed needs FKM, not NBR"),
+                 num("Yayın sarım sayısı", "Turns of the garter spring", turns, OURS)])
+    return p
+
+
+def oring_section(cord, height, n=20):
+    """A cord squeezed between two flats to `height`: flat top and bottom, half-round sides, the same area (rubber does
+    not shrink). Points and normals (x across, y along the squeeze), counter-clockwise."""
+    flat = (pi / 4 * cord ** 2 - pi / 4 * height ** 2) / height
+    r = height / 2
+    a = np.linspace(-pi / 2, pi / 2, n)
+    right = np.stack([flat / 2 + r * np.cos(a), r * np.sin(a)], 1)
+    left = -right
+    return np.concatenate([right, left]), np.concatenate([np.stack([np.cos(a), np.sin(a)], 1), -np.stack([np.cos(a), np.sin(a)], 1)]), flat + height
+
+
+def oring_mesh(p, f, rm, zc, cord, height, radial_squeeze=True, m=360):
+    """A ring of the squeezed cord: rm its middle radius, zc its middle plane."""
+    P, N, w = oring_section(cord, height)
+    k = len(P)
+    if radial_squeeze:
+        rz, nn = np.stack([rm + P[:, 1], zc + P[:, 0]], 1), np.stack([N[:, 1], N[:, 0]], 1)
+    else:
+        rz, nn = np.stack([rm + P[:, 0], zc + P[:, 1]], 1), N
+    t = np.linspace(0, 2 * pi, m, endpoint=False)
+    c, s = np.cos(t), np.sin(t)
+    V = np.stack([np.outer(c, rz[:, 0]), np.outer(s, rz[:, 0]), np.tile(rz[:, 1], (m, 1))], 2).reshape(-1, 3)
+    NN = np.stack([np.outer(c, nn[:, 0]), np.outer(s, nn[:, 0]), np.tile(nn[:, 1], (m, 1))], 2).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(m), np.arange(k), indexing="ij")
+    A, B = (i * k + j).ravel(), (((i + 1) % m) * k + j).ravel()
+    A1, B1 = (i * k + (j + 1) % k).ravel(), (((i + 1) % m) * k + (j + 1) % k).ravel()
+    T = np.concatenate([np.stack([A, B, B1], 1), np.stack([A, B1, A1], 1)])
+    p.add(V, NN, orient(V, NN, T), f)
+    return w
+
+
+ORING_META = dict(material=dict(tr="HNBR 70 Shore A", en="HNBR 70 Shore A"), process=dict(tr="Kalıpta vulkanize edilir", en="Compression moulded"))
+
+
+def orings():
+    out = []
+    # on the sleeve: squeezed between the groove's floor and the housing's bore
+    from machined import SLEEVE
+    for relaxed in (False, True):
+        p = Part("oring_sleeve" + ("_free" if relaxed else ""), tr="Kılıf o-ringi" + (" (serbest)" if relaxed else ""), en="Sleeve o-ring" + (" (relaxed)" if relaxed else ""))
+        f = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
+        r0, r1 = SLEEVE["groove_d"] / 2, D.HOUSING_ID / 2
+        h = r1 - r0
+        cord = D.ORING_CORD
+        w = oring_mesh(p, f, r0 + (cord if relaxed else h) / 2, D.ORING_Z[1], cord, cord - 1e-6 if relaxed else h, True, 440)
+        p.save(instances=[rot_z(0), rot_z(0, D.ORING_Z[0] - D.ORING_Z[1])], group="housing", density=1.25, mass_g=round(p.volume() * 1.25e-3, 1), **ORING_META,
+               fit=dict(tr=comma(f"Kanalda {h:.2f} mm'ye ezilir; kanal genişliği {SLEEVE['groove_w']:g} mm"), en=f"Squeezed to {h:.2f} mm in its groove; the groove is {SLEEVE['groove_w']:g} mm wide"),
+               note=dict(tr="Suyu kanalın iki ucunda tutar. Gövdeye takarken önce giren o-ring su deliğinin ağzından geçer; o ağzın kenarı bu yüzden yuvarlatılmıştır." if not relaxed else "Takılmadan önceki yuvarlak kesit.",
+                         en="Keeps the coolant in at both ends of the channel. While the sleeve goes in, the first o-ring passes the mouth of a coolant port, which is why that mouth's edge is rounded." if not relaxed else "Its round section before it is fitted."),
+               data=[num("Kordon", "Cord", f"{cord:g} mm", OURS), num("Ezilme", "Squeeze", f"{100 * (1 - h / cord):.0f} %", CALC, comma(f"1 − {h:.2f} / {cord:g}"), f"1 − {h:.2f} / {cord:g}"),
+                     num("Kanalın doluluğu", "Fill of the groove", f"{100 * pi / 4 * cord ** 2 / (h * SLEEVE['groove_w']):.0f} %", CALC, "kordon kesiti / kanal kesiti", "section of the cord / section of the groove")])
+        out.append(p)
+    g = interfaces().get("shield_nde", {}).get("cover_face", {})
+    if g:
+        q, z = g["oring_groove"], g["z"]
+        p = Part("oring_resolver", tr="Rezolver kapağı o-ringi", en="Resolver cover o-ring")
+        f = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
+        h, cord = q["depth"], q["cord"]
+        P, N, w = oring_section(cord, h)
+        rm = q["inner_d"] / 2 + w / 2 + 0.02              # it lies on the groove's inner wall
+        oring_mesh(p, f, rm, z + h / 2, cord, h, False, 360)
+        p.save(group="sensor", density=1.25, mass_g=round(p.volume() * 1.25e-3, 2), **ORING_META,
+               fit=dict(tr=comma(f"Yüz kanalında {h:g} mm'ye ezilir, 100 × 2"), en=f"Squeezed to {h:g} mm in a face groove, 100 × 2"),
+               note=dict(tr="Rezolveri sudan ve tozdan ayırır.", en="Keeps water and dust away from the resolver."),
+               data=[num("Kordon", "Cord", f"{cord:g} mm", OURS), num("Ezilme", "Squeeze", f"{100 * (1 - h / cord):.0f} %", CALC, comma(f"1 − {h:g} / {cord:g}"), f"1 − {h:g} / {cord:g}")])
+        out.append(p)
+    g = interfaces().get("terminal_cover", {}).get("gasket", {})
+    if g.get("path_xz"):
+        out.append(terminal_gasket(g, interfaces()["terminal_cover"]["underside_y"]))
+    return out
+
+
+def terminal_gasket(g, y0):
+    """The lid's moulded cord: the squeezed section swept round the groove's centre line, in the lid's plane."""
+    p = Part("oring_terminal", tr="Terminal kapağı contası", en="Terminal lid gasket")
+    f = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
+    q = np.asarray(g["path_xz"], float)
+    if np.linalg.norm(q[0] - q[-1]) < 1e-6:
+        q = q[:-1]
+    from shapely.geometry import Polygon
+    from shapely.geometry.polygon import orient as so
+    q = np.asarray(so(Polygon(q), 1.0).exterior.coords)[:-1]
+    e = np.roll(q, -1, 0) - np.roll(q, 1, 0)
+    e /= np.linalg.norm(e, axis=1, keepdims=True)
+    n = np.stack([e[:, 1], -e[:, 0]], 1)
+    h, cord = g["groove_depth"], g["cord"]
+    wide = g["groove_w"] - 0.06
+    # confined in the groove: the cord fills its width, so its corners round less than a free one's
+    A = min(pi / 4 * cord ** 2, 0.97 * h * wide)
+    r = sqrt(max((h * wide - A) / (4 - pi), 0.02))
+    r = min(r, 0.48 * h)
+    sec = Shape.rounded([(-wide / 2, -h / 2), (wide / 2, -h / 2), (wide / 2, h / 2), (-wide / 2, h / 2)], r)
+    k, m = len(sec.p), len(q)
+    X = q[:, None, 0] + n[:, None, 0] * sec.p[None, :, 0]
+    Zz = q[:, None, 1] + n[:, None, 1] * sec.p[None, :, 0]
+    Yy = np.broadcast_to(y0 + h / 2 + sec.p[None, :, 1], X.shape)
+    V = np.stack([X, Yy, Zz], 2).reshape(-1, 3)
+    N = np.stack([n[:, None, 0] * sec.n[None, :, 0], np.broadcast_to(sec.n[None, :, 1], X.shape), n[:, None, 1] * sec.n[None, :, 0]], 2).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(m), np.arange(k), indexing="ij")
+    a, b = (i * k + j).ravel(), (((i + 1) % m) * k + j).ravel()
+    a1, b1 = (i * k + (j + 1) % k).ravel(), (((i + 1) % m) * k + (j + 1) % k).ravel()
+    T = np.concatenate([np.stack([a, b, b1], 1), np.stack([a, b1, a1], 1)])
+    p.add(V, N, orient(V, N, T), f)
+    p.save(group="terminals", density=1.25, mass_g=round(p.volume() * 1.25e-3, 2), **ORING_META,
+           fit=dict(tr=comma(f"Kapağın oluğunda {h:g} mm'ye ezilir"), en=f"Squeezed to {h:g} mm in the lid's groove"),
+           note=dict(tr="Yüksek gerilimin durduğu kutuyu suya karşı kapatır; vidalar contanın dışında kalır, delikleri sızdırmaz.",
+                     en="Closes the box that holds the high voltage against water; the screws stay outside it, so their holes cannot leak."),
+           data=[num("Kordon", "Cord", f"{cord:g} mm", OURS), num("Ezilme", "Squeeze", f"{100 * (1 - h / cord):.0f} %", CALC, comma(f"1 − {h:g} / {cord:g}"), f"1 − {h:g} / {cord:g}")])
+    return p
+
+
+# ================================================================================================ covers' screws, dowels, ports
+def cover_bolts():
+    """The resolver cover's six M5 flange bolts and the terminal lid's eight M5 cap screws, on the holes castings.py cut."""
+    I = interfaces()
+    out = []
+    g = I.get("shield_nde", {}).get("cover_face", {}).get("screws")
+    if g:
+        p, body, q = flange_bolt("bolt_resolver", 5, 12.0, "Rezolver kapağının cıvatası", "Bolt of the resolver cover", mark="8.8", thread_from=1.2)
+        pts = [(x, y, g["head_seat_z"]) for x, y, _ in g["points"]]
+        F = bolt_numbers(5, 0.8, 5.0, 0.12, 8.0)
+        p.save(instances=[stand(c, g["outward"], a) for c, a in zip(pts, turned_by_hand(len(pts), 12))], group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+               material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
+               fit=dict(tr="M5×12, 5 Nm", en="M5×12, 5 Nm"), note=dict(tr="Kapağı o-ringin üstüne kapatır; altısı da aynı momentle, karşılıklı sıkılır.", en="Closes the cover onto its o-ring; all six are tightened alike, crosswise."),
+               data=[num("Cıvata", "Bolt", "M5×12 – 8.8", STD, "EN 1662, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "5 Nm", OURS), num("Ön yükleme", "Preload", f"{F / 1000:.1f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)")])
+        out.append(p)
+    g = I.get("housing", {}).get("terminal_box", {}).get("lid_screws")
+    if g:
+        p = Part("bolt_terminal", tr="Terminal kapağının vidası", en="Screw of the terminal lid")
+        Z = Finish(ZINC_FLAKE, COATED, 0.05)
+        th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
+        body = cap_screw(p, 5, 0.8, 16.0, 8.5, 5.0, 4.0, 2.5, Z, th, thread_from=1.0)
+        emit(p, body)
+        y = g["head_seat_y"]
+        F = bolt_numbers(5, 0.8, 5.5, 0.12, 6.9)
+        p.save(instances=[stand((c[0], y, c[2]), g["outward"], a) for c, a in zip(g["points"], turned_by_hand(len(g["points"]), 13, spread=30))], group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+               material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
+               fit=dict(tr="M5×16, 5,5 Nm", en="M5×16, 5.5 Nm"), note=dict(tr="Yüksek gerilim kutusunu kapatır. Kapak açılınca sürücü bunu bir güvenlik hattından görür ve gerilimi keser.", en="Closes the high-voltage box. When the lid is opened the inverter sees it through an interlock line and cuts the voltage."),
+               data=[num("Vida", "Screw", "M5×16 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "5.5 Nm", OURS), num("Ön yükleme", "Preload", f"{F / 1000:.1f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)")])
+        out.append(p)
+    g = I.get("shield_de", {}).get("gearbox_face", {}).get("dowels")
+    if g:
+        p = Part("dowel_de", tr="Merkezleme pimi", en="Dowel pin")
+        G = Finish(STEEL, GROUND, 0.0, 0.4, 4.0)
+        E = Finish(STEEL, TURNED, 0.05, 0.4, 0.8)
+        r, L = g["d"] / 2, 20.0
+        body = turn(p, outline([(r - 0.55, L, R(0.5), E), (r, L - 1.6, R(1.0), G), (r, 1.4, R(0.6), E), (r - 0.45, 0.0, R(0.3), E), (0.0, 0.0, None, None), (0.0, L, None, E)]), 96)
+        emit(p, body)
+        z = g["points"][0][2] - g["depth"] + 0.3
+        p.save(instances=[stand((c[0], c[1], z), (0, 0, 1)) for c in g["points"]], group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+               material=dict(tr="Çelik, sertleştirilmiş", en="Steel, hardened"), process=dict(tr="Taşlanır", en="Ground"), fit=dict(tr="Kapağa preslenir, Ø8 m6/H7", en="Pressed into the shield, 8 m6/H7"),
+               note=dict(tr="Dişli kutusunu motora göre döndürmeden, hep aynı yere oturtur; momenti cıvatalar değil bu iki pim karşılar.", en="Two of them seat the gearbox in the same place every time and take the torque instead of its bolts."),
+               data=[num("Pim", "Pin", "8 m6 × 20", STD, "ISO 8734")])
+        out.append(p)
+    return out
+
+
+def coolant_port():
+    """A hose nipple with a hexagon collar, screwed into its spot face on an o-ring: seat at z = 0, hose end up."""
+    I = interfaces().get("housing", {}).get("coolant_ports")
+    p = Part("coolant_port", tr="Su bağlantısı", en="Coolant port")
+    from pmesh import AL_WROUGHT
+    T = Finish(AL_WROUGHT, TURNED, 0.12, 0.4, 1.6)
+    B = Finish(AL_WROUGHT, DRILLED, 0.15, 3.2)
+    ft = T.on(p)
+    th = p.face(AL_WROUGHT, ROLLED_THREAD)
+    m = 128
+    rb, rh, rt = 7.25, 9.55, 10.4775                     # bore, hose tube, thread G 1/2 (20.955)
+    s, hx = 27.0, 9.0
+    c = [(rh - 0.7, 41.0, R(0.4), T), (rh, 39.6, R(0.8), T), (rh, 36.6, R(1.6), T), (rh + 1.25, 35.0, R(1.3), T), (rh + 1.25, 33.6, R(0.8), T), (rh, 32.6, R(0.8), T),
+         (rh, hx, R(1.2), T), (rh + 1.5, hx, None, T), (rh + 1.5, 1.0, None, T), (13.4, 1.0, None, T), (13.4, 0.0, R(0.3), T),
+         (rt - 1.35, 0.0, None, T), (rt - 1.35, -2.6, R(0.5), T), (rt, -3.4, None, T), (rt, -13.0, C(1.3), T), (rb, -13.0, C(0.5), B), (rb, 41.0, C(0.6), T)]
+    body = turn(p, outline(c), m)
+    ang = np.radians(np.arange(6) * 60 + 30)
+    hr = s / 2 / cos(pi / 6)
+    hexa = Shape.rounded(np.stack([hr * np.cos(ang), hr * np.sin(ang)], 1), 0.4)
+    prism = sink(hexa, [(0.0, hx, ft), (0.0, 0.8, ft)], ft)
+    rc = s / 2 - 0.1
+    dome = turn(p, outline([(rc, hx, R(0.2), T), (rc + 3.5, hx - 3.5 * tan(radians(25)), None, T), (rc + 3.5, 0.8 + 0.0, None, T), (rb + 0.5, 0.8, None, T), (rb + 0.5, hx, None, T)]), m)
+    body = body + (prism ^ dome)
+    # the o-ring's groove round the thread's root, open to the spot face
+    body = body - turn(p, outline([(12.45, 1.75, R(0.3), T), (12.45, -0.5, None, T), (rt - 1.0, -0.5, None, T), (rt - 1.0, 1.75, R(0.3), T)]), m) + turn(p, outline([(rt - 1.35 + 0.01, 1.9, None, T), (rt - 1.35 + 0.01, -0.2, None, T), (rb + 0.4, -0.2, None, T), (rb + 0.4, 1.9, None, T)]), m)
+    body = body - runout_cutter(p, 20.955, 1.814, -13.0, -2.2, m, th)
+    emit(p, body)
+    v = p.volume()
+    f = p.face(RUBBER_BLACK, MOULDED, params=(0.08, 1.5))
+    oring_mesh(p, f, 0.5 * (12.45 + rt - 1.35) + 0.1, 0.80, 2.4, 1.72, False, 160)
+    w = p.volume() - v
+    from machined import coolant
+    k = coolant()
+    I = I or [dict(point=[-133, -53, -52], outward=[-1, 0, 0]), dict(point=[133, -53, 52], outward=[1, 0, 0])]
+    p.save(instances=[stand(q["point"], q["outward"], a) for q, a in zip(I, (8, 23))], group="housing", density=RHO_ALU, mass_g=round(v * RHO_ALU / 1000 + w * 1.4e-3, 1),
+           material=dict(tr="EN AW-6082 T6", en="EN AW-6082 T6"), process=dict(tr="Altıköşe çubuktan tornalanır", en="Turned from hexagon bar"),
+           fit=dict(tr="G1/2 dişle gövdeye vidalanır, 45 Nm (varsayım); yakasının altındaki o-ring sızdırmaz", en="Screws into the housing with a G1/2 thread, 45 Nm (assumption); an o-ring under its collar seals"),
+           note=dict(tr="İç çapı 19 mm olan hortum üzerine geçer, boncuğun arkasından kelepçeyle sıkılır. İkisi aynıdır: biri giriş, öbürü çıkış.", en="A 19 mm hose slips over it and is clamped behind the bead. Both are alike: one is the inlet, the other the outlet."),
+           data=[num("Diş", "Thread", "G1/2", STD, "ISO 228-1"), num("Debi", "Flow", f"{k['flow']:.0f} l/min", OURS), num("Hortumdaki su hızı", "Speed in the port", f"{k['flow'] / 60000 / (pi * (rb / 1000) ** 2):.1f} m/s", CALC, "debi / delik kesiti", "flow / bore section"),
+                 num("Su 1 kW ısıyı alınca ısınır", "The coolant warms per kW", f"{k['dT_per_kW']:.1f} K", CALC, "8 l/dk, 50/50 su-glikol", "8 l/min, 50/50 water-glycol")])
+    return p, body
+
+
+# ================================================================================================ the terminal box
+# From the winding's lug a turned copper post rises through the housing's window inside a plastic sleeve; the bar on its
+# top runs to the terminal's stud. One long M6 clamps bar, post and lug. Every bare part at the window stands in a well
+# of the terminal block, so that no bare metal has less than 8 mm to the housing over the plastic's surface.
+LINK = dict(t=3.0, y=136.0, post_d=12.0, post_bore=6.6, end_r=6.2, pad_r=9.0, bend=80.0, r=3.5, flat=6.3, coat=0.5)
+TB = dict(seat=147.2, body_z=(-80.5, -59.0), x=50.0, wall=1.1, well_r=6.5, rim=152.0, stud_top=164.5, barrier=160.0)
+LUG_T = 3.5                   # the cable lug's palm
+PH = (("U", -1), ("V", 0), ("W", 1))
+
+
+def link_current(rms=500.0):
+    """How the links were sized: the copper's own temperature rise with no heat leaving it, at the peak current."""
+    A = 2 * LINK["end_r"] * LINK["t"]
+    J = rms / A
+    rate = 1.95e-8 * (J * 1e6) ** 2 / (385 * 8960)        # copper at 60 C: resistivity / (specific heat x density)
+    return dict(A=A, J=J, K_per_s=rate, K_10s=10 * rate, post=pi / 4 * (LINK["post_d"] ** 2 - LINK["post_bore"] ** 2))
+
+
+def slice_mesh(V, N, T, F, cuts):
+    """Cuts triangles at the planes x = c (the bend lines' grid), normals interpolated: what a flat piece needs before
+    it is folded."""
+    VV, NN, TT, FF, n = [], [], [], [], 0
+    for t, f in zip(T, F):
+        P, Q = V[t], N[t]
+        lo, hi = P[:, 0].min(), P[:, 0].max()
+        inner = [c for c in cuts if lo + 1e-9 < c < hi - 1e-9]
+        polys = [(P, Q)]
+        for c in inner:
+            nxt = []
+            for p, q in polys:
+                d = p[:, 0] - c
+                if d.min() >= -1e-12 or d.max() <= 1e-12:
+                    nxt.append((p, q))
+                    continue
+                L, M = ([], []), ([], [])
+                m = len(p)
+                for i in range(m):
+                    j = (i + 1) % m
+                    side = (d[i] <= 0, d[i] >= 0)
+                    for s_, box_ in ((0, L), (1, M)):
+                        if side[s_]:
+                            box_[0].append(p[i]), box_[1].append(q[i])
+                    if d[i] * d[j] < 0:
+                        a, b = (i, j) if tuple(p[i]) < tuple(p[j]) else (j, i)      # the same point from both sides
+                        w = d[a] / (d[a] - d[b])
+                        x, y = p[a] + w * (p[b] - p[a]), q[a] + w * (q[b] - q[a])
+                        x[0] = c
+                        for box_ in (L, M):
+                            box_[0].append(x), box_[1].append(y)
+                for box_ in (L, M):
+                    if len(box_[0]) >= 3:
+                        nxt.append((np.array(box_[0]), np.array(box_[1])))
+            polys = nxt
+        for p, q in polys:
+            k = len(p)
+            VV.append(p), NN.append(q)
+            for i in range(1, k - 1):
+                TT.append((n, n + i, n + i + 1)), FF.append(f)
+            n += k
+    N = np.concatenate(NN)
+    return np.concatenate(VV), N / np.linalg.norm(N, axis=1, keepdims=True), np.array(TT), np.array(FF)
+
+
+def link_path():
+    """The bar's middle line in the (z, y) plane as a function of the flat length u from the post's axis."""
+    q = LINK
+    b, r = radians(q["bend"]), q["r"]
+    y0, y1 = q["y"] + q["t"] / 2, TB["seat"] + q["t"] / 2
+    L = (y1 - y0 - 2 * r * (1 - cos(b))) / sin(b)
+    s = [q["flat"], q["flat"] + r * b, q["flat"] + r * b + L, q["flat"] + 2 * r * b + L]
+    z1 = D.LEAD_Z + q["flat"]
+    run = 2 * r * sin(b) + L * cos(b)
+    u_pad = s[3] + (D.TERMINAL_Z - (z1 + run))
+
+    def at(u):
+        """(z, y, angle of the bar) for arrays of u."""
+        u = np.asarray(u, float)
+        a = np.clip((u - s[0]) / r, 0, b) - np.clip((u - s[2]) / r, 0, b)
+        z, y = D.LEAD_Z + np.minimum(u, s[0]), np.full_like(u, y0)
+        p = np.clip(u - s[0], 0, r * b) / r
+        z, y = z + r * np.sin(p), y + r * (1 - np.cos(p))
+        l = np.clip(u - s[1], 0, L)
+        z, y = z + l * cos(b), y + l * sin(b)
+        p2 = np.clip(u - s[2], 0, r * b) / r
+        z, y = z + r * (np.sin(b) - np.sin(b - p2)), y + r * (np.cos(b - p2) - np.cos(b))
+        z = z + np.maximum(u - s[3], 0)
+        return z, y, a
+    return at, s, u_pad
+
+
+def folded(part, poly, thick, face, holes=(), edge=0.3):
+    """A flat outline (u, v) of sheet, its edges broken, bent along the link's path; v is x of the machine."""
+    at, s, _ = link_path()
+    shp = Shape.of(poly)
+    h = thick / 2
+    m = sink(shp, [(-edge, h, face), (0.0, h - edge, face), (0.0, -h + edge, face), (-edge, -h, face)], face)
+    for (u, v, r) in holes:
+        m = m - sink(Shape.circle(r).moved(u, v), [(edge * 0.8, h + 1e-6, face), (0.0, h - 0.8 * edge, face), (0.0, -h + 0.8 * edge, face), (edge * 0.8, -h - 1e-6, face)], face)
+    g = m.to_mesh64()
+    P, T = np.asarray(g.vert_properties), np.asarray(g.tri_verts).astype(int)
+    cuts = np.concatenate([np.linspace(s[0], s[1], 17), np.linspace(s[2], s[3], 17)])
+    V, N, T, F = slice_mesh(P[:, :3], P[:, 3:6], T, np.full(len(T), face), cuts)
+    z, y, a = at(V[:, 0])
+    c, q = np.cos(a), np.sin(a)
+    W = np.stack([V[:, 1], y + c * V[:, 2], z - q * V[:, 2]], 1)                 # u -> along the path, thickness -> its normal
+    M = np.stack([N[:, 1], q * N[:, 0] + c * N[:, 2], c * N[:, 0] - q * N[:, 2]], 1)
+    return solid(W, M, orient(W, M, T), F)
+
+
+def upright(m, x, y, z):
+    """A solid modelled on +z set upright: its z becomes the machine's y."""
+    return m.transform(np.array([[1.0, 0, 0, x], [0, 0, 1.0, y], [0, -1.0, 0, z]]))
+
+
+def link_outline(side):
+    from shapely.geometry import LineString, Point
+    at, s, up = link_path()
+    v1 = D.TERMINAL_X[side + 1] - D.LEAD_X[side + 1]
+    e, p = LINK["end_r"], LINK["pad_r"]
+    a, b = (LINK["flat"] - 0.5, 0.0), (s[3] + 1.0, v1)
+    body = LineString([(0, 0), a, b, (up, v1)]).buffer(e, quad_segs=48, join_style="round")
+    pad = Point(up, v1).buffer(p, 64).union(LineString([(s[3] + 3.0, v1), (up, v1)]).buffer(p, cap_style="flat"))
+    poly = body.union(pad)
+    return poly.buffer(3.0, quad_segs=32).buffer(-5.0, quad_segs=32).buffer(2.0, quad_segs=32).simplify(0.0005), (up, v1)
+
+
+def phase_link():
+    from shapely import affinity
+    from shapely.geometry import box
+    p = Part("phase_link", tr="Faz bağlantıları", en="Phase links")
+    ft = p.face(TIN, PLATED, params=(0.4,))
+    fo = p.face(HV_ORANGE, COATED, params=(0.15,))
+    Tn = Finish(TIN, TURNED, 0.10, 0.4, 1.6)
+    q = LINK
+    at, s, up = link_path()
+    B = []
+    v_cu = 0.0
+    for name, k in PH:
+        poly, (u1, v1) = link_outline(k)
+        x0 = D.LEAD_X[k + 1]
+        bar_ = folded(p, poly, q["t"], ft, holes=((0.0, 0.0, q["post_bore"] / 2), (u1, v1, 4.2)))
+        post = turn(p, outline([(q["post_d"] / 2, q["y"] + 0.4, None, Tn), (q["post_d"] / 2, D.LEAD_Y, C(0.4), Tn), (q["post_bore"] / 2, D.LEAD_Y, C(0.3), Tn), (q["post_bore"] / 2, q["y"] + 0.4, None, Tn)]), 96)
+        body = bar_ + upright(post, 0, 0, D.LEAD_Z)
+        body = body.translate((x0, 0, 0))
+        emit(p, body)
+        v_cu += body.volume()
+        skin = poly.buffer(q["coat"], quad_segs=24).intersection(box(q["flat"] + 1.0, -60, s[3] + 0.6, 60)).buffer(-0.6, 12).buffer(0.6, 12)
+        coat = folded(p, skin, q["t"] + 2 * q["coat"], fo, edge=0.4).translate((x0, 0, 0))
+        emit(p, coat - body)
+        B.append(body)
+    c = link_current()
+    F = bolt_numbers(6, 1.0, 9.0, 0.12, 8.0)
+    p.save(group="terminals", density=8.96, mass_g=round(v_cu * 8.96e-3, 1),
+           material=dict(tr="Cu-ETP bakır, kalaylı; ortası turuncu epoksi kaplı", en="Cu-ETP copper, tinned; orange epoxy between the ends"),
+           process=dict(tr="Bara sacdan kesilip bükülür, tornalanmış bakır burca kaynatılır, kalaylanır, ortası kaplanır", en="The bar is cut and bent from sheet, joined to a turned copper post, tinned, and coated between its ends"),
+           fit=dict(tr="Altta M6×35 cıvata barayı, burcu ve sargının pabucunu birlikte sıkar (9 Nm, varsayım); üstte M8 saplama", en="Below, one M6×35 clamps bar, post and the winding's lug together (9 Nm, assumption); above, an M8 stud"),
+           note=dict(tr="Üç fazın akımını sargıdan kablolara taşır. Ayrı parçadır, çünkü sargının ucu gövdeden dışarı çıksaydı stator gövdeden sökülemezdi.",
+                     en="Carry the three phase currents from the winding to the cables. They are separate parts because a lead that stuck out of the housing would keep the stator from ever coming out."),
+           data=[num("Bara kesiti", "Section of the bar", f"{c['A']:.0f} mm²", CALC, comma(f"{2 * q['end_r']:g} × {q['t']:g} mm"), f"{2 * q['end_r']:g} × {q['t']:g} mm"),
+                 num("Akım yoğunluğu, 500 A", "Current density at 500 A rms", f"{c['J']:.1f} A/mm²", CALC, "500 A / kesit", "500 A / section"),
+                 num("Tepe akımda ısınma hızı", "Warming at the peak current", f"{c['K_per_s']:.1f} K/s", CALC, "ısı hiç kaçmazsa: ρJ²/(c·γ); 10 saniyelik tepe için boyutlandı", "if no heat escaped: ρJ²/(c·γ); sized for a ten-second peak"),
+                 num("Burcun kesiti", "Section of the post", f"{c['post']:.0f} mm²", CALC, "Ø12 dış, Ø6,6 delik", "12 outside, 6.6 bore"),
+                 num("Temas kuvveti", "Contact force", f"{F / 1000:.0f} kN", CALC, "M6, 9 Nm, sürtünme 0,12 (varsayım)", "M6, 9 Nm, friction 0.12 (assumed)")])
+    return p, B
+
+
+def link_bolt():
+    p = Part("link_bolt", tr="Faz bağlantısının cıvatası", en="Bolt of a phase link")
+    Z = Finish(ZINC_FLAKE, COATED, 0.05)
+    th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
+    body = cap_screw(p, 6, 1.0, 35.0, 10.0, 6.0, 5.0, 3.0, Z, th, thread_from=11.0)
+    emit(p, body)
+    y = LINK["y"] + LINK["t"]
+    p.save(instances=[stand((x, y, D.LEAD_Z), (0, 1, 0), a) for x, a in zip(D.LEAD_X, (11, 47, 28))], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
+           fit=dict(tr="M6×35, 9 Nm (varsayım); pabucun altındaki perçin somuna girer", en="M6×35, 9 Nm (assumption); into the clinch nut under the lug"),
+           note=dict(tr="Yukarıdan, gövdenin penceresinden sıkılır. Başı plastik bir kuyunun içinde durur: gövdeye yüzey boyunca en az 8 mm uzaktır.",
+                     en="Tightened from above through the housing's window. Its head stands in a plastic well, at least 8 mm from the housing along the surface."),
+           data=[num("Cıvata", "Bolt", "M6×35 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "9 Nm", OURS)])
+    return p, body
+
+
+def terminal_block():
+    """PPS block with three M8 studs, barriers between the phases and, in front, three wells whose sleeves reach through
+    the housing's window round the links' posts."""
+    from shapely.geometry import Point, box
+    from shapely.ops import unary_union
+    I = interfaces().get("housing", {}).get("terminal_box", {}).get("terminal_block_pad", {})
+    y0 = I.get("face_y", 134.0)
+    scr = [(q[0], q[2]) for q in I.get("screws", {}).get("points", [[-18, 134, -72], [18, 134, -72]])]
+    p = Part("terminal_block", tr="Terminal bloğu", en="Terminal block")
+    M = Finish(PPS, MOULDED, 0.25, 3.0)
+    f = M.on(p)
+    q, t = LINK, TB
+    # in plan the block is drawn with v = -z, so that it stands upright on y after `upright`
+    P = lambda x, z: (x, -z)
+    rect = lambda x0, x1, z0, z1: box(x0, -z1, x1, -z0)
+    rnd = lambda g, r: g.buffer(-r, quad_segs=10).buffer(r, quad_segs=10)
+    soft = lambda g, r: g.buffer(r, quad_segs=10).buffer(-r, quad_segs=10)
+    up = lambda m: upright(m, 0.0, 0.0, 0.0)
+
+    def tall(g, a, b, top=0.3, foot=0.0):
+        """An upright prism of a plan shape between two heights, its top edge broken."""
+        parts = []
+        for h in getattr(g, "geoms", [g]):
+            from shapely.geometry import Polygon
+            o = sink(Shape.of(Polygon(h.exterior)), [(-top, b, f), (0.0, b - top, f), (0.0, a, f)] if top > 0 else [(0.0, b, f), (0.0, a, f)], f)
+            for r in h.interiors:
+                o = o - sink(Shape.of(Polygon(r)), [(top, b + 1e-6, f), (0.0, b - top, f), (0.0, a - 1, f)] if top > 0 else [(0.0, b + 1, f), (0.0, a - 1, f)], f)
+            parts.append(o)
+        return mf.Manifold.batch_boolean(parts, mf.OpType.Add)
+    zb = t["body_z"]
+    add, cut = [], []
+    add.append(tall(rnd(rect(-t["x"], t["x"], zb[0], zb[1]), 3.0), y0, t["seat"] - 0.2, 0.5))
+    add.append(tall(rnd(rect(-t["x"], t["x"], -84.8, zb[1]), 2.5), y0, y0 + 2.5, 0.4))
+    # the step down to the apron over the window, the apron itself
+    add.append(tall(rnd(rect(-30.0, 30.0, -86.9, -80.0), 0.5), y0 - 4.0, y0 + 2.4, 0.3) - tall(rnd(rect(-60, 60, -85.7, -50), 0.4), y0 - 9.0, y0, 0.0))
+    xs = [D.LEAD_X[k + 1] for _, k in PH]
+    wells = [Point(*P(x, D.LEAD_Z)).buffer(t["well_r"] + t["wall"], 48) for x in xs]
+    apron = soft(unary_union([*wells, rect(-29.6, 29.6, D.LEAD_Z, -86.0)]), 2.0)
+    add.append(tall(rnd(apron, 0.5), y0 - 4.0, y0 - 1.0, 0.0))
+    for x in xs:
+        c = Point(*P(x, D.LEAD_Z))
+        w = c.buffer(t["well_r"] + t["wall"], 48).difference(c.buffer(t["well_r"], 48))
+        w = w.difference(rect(x - 30, x + 30, D.LEAD_Z + 2.0, 0))                    # open towards the terminals
+        add.append(tall(rnd(w, 0.5), y0 - 2.0, t["rim"], 0.3))
+        add.append(up_tube(p, M, x, D.LEAD_Z, 7.5, q["post_d"] / 2 + 0.2, D.LEAD_Y + 1.5, y0 - 1.0))
+        cut.append(tall(c.buffer(q["post_d"] / 2 + 0.2, 48), D.LEAD_Y, y0 + 1.0, 0.0))
+    # barriers: a tower over each fixing screw and a wall through it
+    for x, z in scr:
+        tower = Point(*P(x, z)).buffer(6.6, 48)
+        wall = rect(x - 1.1, x + 1.1, -90.0, zb[1] + 0.6)
+        add.append(tall(soft(rnd(unary_union([tower, wall]), 0.5), 1.0), y0 + 1.0, t["barrier"], 0.4))
+        cut.append(tall(Point(*P(x, z)).buffer(4.6, 40), y0 + 5.0, t["barrier"] + 5, 0.0))
+        cut.append(tall(Point(*P(x, z)).buffer(2.75, 32), y0 - 5, y0 + 6.0, 0.0))
+    # hollowed from below between the lands, round the studs' inserts
+    for x in D.TERMINAL_X:
+        h = rnd(rect(x - 7.5 if abs(x) > 1 else -9.0, x + 5.0 if x > 1 else (x + 7.5 if x < -1 else 9.0), -78.0, -61.5), 1.0).difference(Point(*P(x, D.TERMINAL_Z)).buffer(5.6, 40))
+        h = rnd(h, 0.6)
+        for g in getattr(h, "geoms", [h]):
+            if g.area > 3:
+                cut.append(tall(g, y0 - 1, y0 + 8.0, 0.4))
+    body = mf.Manifold.batch_boolean(add, mf.OpType.Add) - mf.Manifold.batch_boolean(cut, mf.OpType.Add)
+    # studs with a collar the links are clamped on
+    S = Finish(TIN, TURNED, 0.10, 0.4, 1.6)
+    th = p.face(TIN, ROLLED_THREAD)
+    ys, top = t["seat"], t["stud_top"]
+    st = turn(p, outline([(4.0, top, C(0.95), S), (4.0, ys, None, S), (8.5, ys, C(0.25), S), (8.5, ys - 1.7, None, S), (5.0, ys - 1.7, None, S), (5.0, y0 + 1.0, C(0.4), S), (0.0, y0 + 1.0, None, None), (0.0, top, None, S)]), 96)
+    st = st - (bar(p, 8.0, ys + 1.0, top + 1, th, 96, r_in=2.9) - helicoid(8.0, 1.25, ys - 5, top + 5, 96, th))
+    studs = mf.Manifold.batch_boolean([st.translate((x, -D.TERMINAL_Z, 0)) for x in D.TERMINAL_X], mf.OpType.Add)
+    body, studs = up(body - studs), up(studs)
+    emit(p, body)
+    v = p.volume()
+    emit(p, studs)
+    w = p.volume() - v
+    # letters of the phases on the front of the seats
+    F = bolt_numbers(8, 1.25, 20.0, 0.12, 13.0)
+    p.save(group="terminals", density=1.65, mass_g=round(v * 1.65e-3 + w * 8.5e-3, 1),
+           material=dict(tr="PPS-GF40, pirinç saplamalar (kalaylı)", en="PPS-GF40, brass studs (tinned)"), process=dict(tr="Saplamaların üstüne enjeksiyonla kalıplanır", en="Injection moulded over the studs"),
+           fit=dict(tr="Gövdedeki dört işlenmiş yüzeye oturur, iki M5 vidayla bağlanır", en="Stands on four milled lands in the housing, held by two M5 screws"),
+           note=dict(tr="Üç fazı birbirinden ve gövdeden ayırır. Öndeki kuyular pencereden aşağı uzanıp bakır burçları sarar; aralardaki duvarlar kaçak akımın yüzeyde alacağı yolu uzatır.",
+                     en="Keeps the three phases apart from each other and from the housing. The wells in front reach down through the window round the copper posts; the walls between lengthen the way a leakage current would have to take over the surface."),
+           data=[num("Çıplak metalden gövdeye yüzey yolu", "Creepage from bare metal to the housing", "≥ 8 mm", OURS, "800 V için istenen; kuyuların kenarı üstünden", "asked for at 800 V; over the wells' rims"),
+                 num("Saplama", "Stud", "M8", STD, "ISO 68-1"), num("Somun momenti", "Torque on the nut", "20 Nm", OURS), num("Temas kuvveti", "Contact force", f"{F / 1000:.0f} kN", CALC, "20 Nm, sürtünme 0,12 (varsayım)", "20 Nm, friction 0.12 (assumed)")])
+    return p, body, studs
+
+
+def up_tube(p, M, x, z, ro, ri, y0, y1):
+    """An upright tube in the block's own frame (plan: x, -z; height along z)."""
+    m = turn(p, outline([(ro, y1, None, M), (ro, y0, R(0.3), M), (ri, y0, R(0.3), M), (ri, y1, None, M)]), 96)
+    return m.translate((x, -z, 0))
+
+
+def terminal_nut():
+    p = Part("terminal_nut", tr="Terminal somunu", en="Terminal nut")
+    Z = Finish(ZINC_FLAKE, COATED, 0.05)
+    f, th = Z.on(p), p.face(ZINC_FLAKE, ROLLED_THREAD)
+    s, dc, h, cf = 13.0, 17.6, 8.0, 1.1
+    m = 96
+    r1 = 4.0 - 0.5413 * 1.25
+    slope = tan(radians(24))
+    top = cf + (dc / 2 - 5.5) * slope
+    fl = turn(p, outline([(5.5, top, None, Z), (dc / 2, cf, R(0.45), Z), (dc / 2, 0.2, R(0.2), Z), (dc / 2 - 1.2, 0.0, None, Z), (4.3, 0.0, None, Z), (r1, 0.45, None, Z), (r1, top, None, Z)]), m)
+    ang = np.radians(np.arange(6) * 60 + 30)
+    hr = s / 2 / cos(pi / 6)
+    hexa = sink(Shape.rounded(np.stack([hr * np.cos(ang), hr * np.sin(ang)], 1), 0.35), [(0.0, h, f), (0.0, 0.4, f)], f)
+    rc = s / 2 - 0.05
+    dome = turn(p, outline([(rc, h, R(0.2), Z), (rc + 3, h - 3 * tan(radians(28)), None, Z), (rc + 3, 0.4, None, Z), (r1 - 0.3, 0.4, None, Z), (r1 - 0.3, h, None, Z)]), m)
+    bore = turn(p, outline([(4.5, h + 0.2, None, f), (r1, h - (4.3 - r1), None, f), (r1, 4.3 - r1, None, f), (4.5, -0.2, None, f), (0.0, -0.2, None, None), (0.0, h + 0.2, None, f)]), m)
+    seat = TB["seat"] + LINK["t"] + LUG_T
+    # the same helix as the stud's
+    ph = (TB["seat"] - 5) - seat
+    k = int(ceil((ph + 3) / 1.25))
+    body = (fl + (hexa ^ dome)) - bore - helicoid(8.08, 1.25, ph - k * 1.25, h + 2, m, th, crest_over=0.0)
+    emit(p, body)
+    p.save(instances=[stand((x, seat, D.TERMINAL_Z), (0, 1, 0), 0.0) for x in D.TERMINAL_X], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik sınıf 8, çinko lamel kaplama", en="Steel class 8, zinc flake"), process=dict(tr="Soğuk şekillendirilir, diş çekilir", en="Cold formed, tapped"),
+           fit=dict(tr="M8, 20 Nm (varsayım); kablo pabucunu ve barayı saplamanın yakasına sıkar", en="M8, 20 Nm (assumption); clamps the cable lug and the bar on the stud's collar"),
+           note=dict(tr="Üç faz bağlantısının sökülen ucu. Gevşek kalırsa birkaç yüz amper bu temasta ısı üretir; bu yüzden momenti tutanağa geçer.", en="The end of each phase that is undone. Left loose, a few hundred amperes would heat this contact, which is why its torque is put on record."),
+           data=[num("Somun", "Nut", "M8, 8", STD, "EN 1661, ISO 898-2"), num("Sıkma momenti", "Tightening torque", "20 Nm", OURS)])
+    return p, body
+
+
+def terminal_screw():
+    p = Part("terminal_screw", tr="Terminal bloğunun vidası", en="Screw of the terminal block")
+    Z = Finish(ZINC_FLAKE, COATED, 0.05)
+    th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
+    body = cap_screw(p, 5, 0.8, 12.0, 8.5, 5.0, 4.0, 2.5, Z, th, thread_from=1.0)
+    emit(p, body)
+    I = interfaces().get("housing", {}).get("terminal_box", {}).get("terminal_block_pad", {})
+    pts = I.get("screws", {}).get("points", [[-18, 134, -72], [18, 134, -72]])
+    p.save(instances=[stand((c[0], c[1] + 5.0, c[2]), (0, 1, 0), a) for c, a in zip(pts, (14, 40))], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
+           fit=dict(tr="M5×12, 3 Nm (varsayım)", en="M5×12, 3 Nm (assumption)"), note=dict(tr="Başı bölme duvarının kulesinin dibindedir; faz uçlarına yüzey boyunca uzak kalır.", en="Its head lies at the bottom of the barrier's tower, far from the phases along the surface."),
+           data=[num("Vida", "Screw", "M5×12 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "3 Nm", OURS)])
+    return p, body
+
+
+# ================================================================================================ the high-voltage cables
+# 50 mm2 screened single core: radii of conductor, insulation, braid, jacket; where each layer ends on both sides (z)
+CABLE = dict(area=50.0, rc=4.95, ri=6.35, rb=6.95, rj=8.40, strand=0.41, jacket=(-190.0, -107.0), braid=(-195.0, -108.5), core=(-199.5, -101.5), wire=(-205.0, -85.5),
+             barrel=(-101.0, -84.0), ro=6.75, palm_w=19.0)
+PLATE = dict(t=6.0, x=60.0, y=(140.0, 171.0), collar_r=13.2, collar=9.0, bore_r=8.75, spigot=(-106.6, -114.0))
+
+
+def tube_along(P0, tang, rw, sides, f, part, up=None, uv0=0.0):
+    """Round wires along polylines: P0 (wires, points, 3). Appended to the part, open ended (the ends are capped)."""
+    W, K, _ = P0.shape
+    t = np.gradient(P0, axis=1)
+    t /= np.linalg.norm(t, axis=2, keepdims=True)
+    ref = np.where(abs(t[..., 2:3]) < 0.9, np.array([0, 0, 1.0]), np.array([1.0, 0, 0])) if up is None else up
+    b = np.cross(t, ref)
+    b /= np.linalg.norm(b, axis=2, keepdims=True)
+    n = np.cross(b, t)
+    ph = np.linspace(0, 2 * pi, sides, endpoint=False)
+    N = np.cos(ph)[None, None, :, None] * n[:, :, None] + np.sin(ph)[None, None, :, None] * b[:, :, None]
+    V = P0[:, :, None] + rw * N
+    w, i, j = np.meshgrid(np.arange(W), np.arange(K - 1), np.arange(sides), indexing="ij")
+    base = w * K * sides
+    A, B = base + i * sides + j, base + (i + 1) * sides + j
+    A1, B1 = base + i * sides + (j + 1) % sides, base + (i + 1) * sides + (j + 1) % sides
+    T = np.concatenate([np.stack([A.ravel(), B.ravel(), B1.ravel()], 1), np.stack([A.ravel(), B1.ravel(), A1.ravel()], 1)])
+    Vf, Nf = V.reshape(-1, 3), N.reshape(-1, 3)
+    part.add(Vf, Nf, orient(Vf, Nf, T), f, np.zeros((len(Vf), 2)))
+    # caps
+    for e, sg in ((0, -1.0), (K - 1, 1.0)):
+        c = P0[:, e]
+        ring = V[:, e]
+        VV = np.concatenate([ring, c[:, None]], 1).reshape(-1, 3)
+        NN = np.repeat(t[:, e] * sg, sides + 1, 0)
+        w, j = np.meshgrid(np.arange(W), np.arange(sides), indexing="ij")
+        q = w * (sides + 1)
+        T = np.stack([(q + j).ravel(), (q + (j + 1) % sides).ravel(), (q + sides).ravel()], 1)
+        part.add(VV, NN, orient(VV, NN, T), f)
+
+
+def hv_cable():
+    """One cable along z about its own axis (x = y = 0): conductor of separate wires, insulation, braid, jacket, and the
+    crimped lug whose palm lies at y = TERMINAL seat; placed three times."""
+    q = CABLE
+    p = Part("hv_cable", tr="Yüksek gerilim kablosu", en="High-voltage cable")
+    y_axis = interfaces().get("housing", {}).get("hv_glands", {}).get("points", [[0, 155.0, 0]])[0][1]
+    J = Finish(HV_ORANGE, MOULDED, 0.12, 2.0)
+    m = 160
+    def layer(ro, ri, z0, z1, F, e=0.1):
+        return turn(p, outline([(ro, z1, C(e), F), (ro, z0, C(e), F), (ri, z0, None, F), (ri, z1, None, F)]), m)
+    emit(p, layer(q["rj"], q["rb"], *q["jacket"], J, 0.12))
+    Ins = Finish(HV_ORANGE, MOULDED, 0.08, 1.0)
+    emit(p, layer(q["ri"], q["rc"], *q["core"], Ins, 0.10))
+    # print on the jacket
+    fk = p.face(RUBBER_BLACK, PLAIN)
+    g = letters("HV 50 mm² 1000 V", 2.4, "normal")
+    ink = []
+    for poly in getattr(g, "geoms", [g]):
+        ink.append(slab(p, poly, 6.0, 9.0, fk, fk, fk))
+    ink = mf.Manifold.batch_boolean(ink, mf.OpType.Add).rotate((0, 0, 90)).rotate((-90, 0, 0))            # reads along z, on the upper side
+    ring = turn(p, outline([(q["rj"] + 0.012, -100, None, fk), (q["rj"] + 0.012, -200, None, fk), (q["rj"] - 0.10, -200, None, fk), (q["rj"] - 0.10, -100, None, fk)]), m)
+    emit(p, ink.translate((0, 0, -155.0)) ^ ring)
+    # the braid: 16 bands a way, six wires a band, over and under
+    ft = p.face(TIN, WIRE, params=(0.15,))
+    rw, bands, wires = 0.075, 16, 6
+    rm, pitch = 0.5 * (q["ri"] + q["rb"]) + 0.02, 34.0
+    for (z0, z1) in ((q["braid"][0], q["jacket"][0] + 0.8), (q["jacket"][1] - 0.8, q["braid"][1])):
+        if z1 - z0 < 0.5:
+            continue
+        z = np.linspace(z0, z1, max(8, int((z1 - z0) / 0.12)))
+        for way in (1, -1):
+            k, w = np.meshgrid(np.arange(bands), np.arange(wires), indexing="ij")
+            a0 = (2 * pi / bands * k + (w - (wires - 1) / 2) * 0.17 / rm).ravel()
+            a = a0[:, None] + way * 2 * pi * (z - z0)[None] / pitch
+            lift = 0.155 * np.cos(bands * 0.5 * (2 * way * 2 * pi * (z - z0)[None] / pitch + (2 * pi / bands * k).ravel()[:, None]) + (0 if way > 0 else pi))
+            r = rm + lift
+            tube_along(np.stack([r * np.cos(a), r * np.sin(a), np.broadcast_to(z, a.shape)], 2), None, rw, 5, ft, p)
+    # the conductor's wires, packed in rings and laid up with a twist: seen where the insulation is cut back
+    fc = p.face(COPPER, WIRE, params=(q["strand"],))
+    rs = q["strand"] / 2
+    pts = [(0.0, 0.0)]
+    k = 1
+    while k * 2 * rs * 0.99 + rs <= q["rc"] + 0.02:
+        n = 6 * k
+        rr = k * 2 * rs * 0.99
+        pts += [(rr * cos(2 * pi * i / n + 0.13 * k), rr * sin(2 * pi * i / n + 0.13 * k)) for i in range(n)]
+        k += 1
+    pts = np.array(pts)
+    rng = np.random.default_rng(2)
+    for (z0, z1), lay in (((q["wire"][0], q["core"][0] + 0.6), 95.0),):
+        z = np.linspace(z0, z1, 9)
+        rad, ang = np.hypot(*pts.T), np.arctan2(pts[:, 1], pts[:, 0])
+        a = ang[:, None] + 2 * pi * (z - z0)[None] / lay
+        P0 = np.stack([rad[:, None] * np.cos(a), rad[:, None] * np.sin(a), np.broadcast_to(z, a.shape)], 2)
+        P0[:, 0, 2] += rng.uniform(-0.05, 0.05, len(pts))
+        tube_along(P0, None, rs, 8, fc, p)
+    # what is hidden: the conductor as a bar between the visible ends
+    H = Finish(COPPER, PLAIN)
+    emit(p, turn(p, outline([(q["rc"] - 0.02, q["wire"][1], None, H), (q["rc"] - 0.02, q["core"][0] + 0.5, None, H), (0.0, q["core"][0] + 0.5, None, None), (0.0, q["wire"][1], None, H)]), 64))
+    # the lug: barrel with two hexagon crimps, flattened into a palm
+    ftp = p.face(TIN, PLATED, params=(0.3,))
+    Lt = Finish(TIN, TURNED, 0.10, 0.4, 1.6)
+    z0, z1 = q["barrel"]
+    barrel = turn(p, outline([(q["ro"], z1, None, ftp), (q["ro"], z0, C(0.4), ftp), (q["rc"] + 0.05, z0, C(0.4), ftp), (q["rc"] + 0.05, z1 - 1.5, None, ftp), (0.0, z1 - 1.5, None, None), (0.0, z1, None, ftp)]), 128)
+    ang = np.radians(np.arange(6) * 60 + 30)
+    af = 2 * q["ro"] - 1.0
+    hr = af / 2 / cos(pi / 6)
+    for zc in (z0 + 4.4, z0 + 11.2):
+        hexa = sink(Shape.rounded(np.stack([hr * np.cos(ang), hr * np.sin(ang)], 1), 0.5), [(0.9, 2.9, ftp), (0.0, 2.3, ftp), (0.0, -2.3, ftp), (0.9, -2.9, ftp)], ftp).translate((0, 0, zc))
+        band = turn(p, outline([(9.0, zc + 2.85, None, ftp), (9.0, zc - 2.85, None, ftp), (q["rc"] + 0.3, zc - 2.85, None, ftp), (q["rc"] + 0.3, zc + 2.85, None, ftp)]), 128)
+        barrel = barrel - (band - hexa)
+    seat = TB["seat"] + LINK["t"]
+    yp = seat + LUG_T / 2 - y_axis                       # the palm's middle plane under the cable's axis
+    loft = lug_loft(p, ftp, q["ro"], z1, D.TERMINAL_Z - 5.6, q["palm_w"] / 2, LUG_T / 2, yp)
+    from shapely.geometry import Point, box
+    w = q["palm_w"] / 2
+    zc = D.TERMINAL_Z
+    plan = Point(0, -zc).buffer(w, 64).union(box(-w, -zc, w, -(zc - 5.62)))
+    palm = sink(Shape.of(plan), [(-0.5, LUG_T / 2, ftp), (0.0, LUG_T / 2 - 0.5, ftp), (0.0, -LUG_T / 2 + 0.5, ftp), (-0.5, -LUG_T / 2, ftp)], ftp)
+    palm = upright(palm, 0, yp, 0)
+    hole = upright(sink(Shape.circle(4.2), [(0.4, LUG_T / 2 + 1e-6, ftp), (0.0, LUG_T / 2 - 0.4, ftp), (0.0, -LUG_T / 2 + 0.4, ftp), (0.4, -LUG_T / 2 - 1e-6, ftp)], ftp), 0, yp, zc)
+    lug = (barrel + loft + palm) - hole
+    peep = sink(Shape.circle(1.2), [(0.25, q["ro"] + 0.05, ftp), (0.0, q["ro"] - 0.25, ftp), (0.0, 3.5, ftp)], ftp)
+    lug = lug - upright(peep, 0, 0, z1 - 3.4)
+    v0 = p.volume()
+    emit(p, lug)
+    v_lug = p.volume() - v0
+    # shrink sleeve over the insulation's end and the barrel's first crimp
+    Sh = Finish(HV_ORANGE, COATED, 0.2)
+    rs0, rs1 = q["ri"] + 0.45, q["ro"] + 0.45
+    sleeve_ = turn(p, outline([(rs1, z0 + 8.0, C(0.2), Sh), (rs1, z0 + 0.6, R(1.2), Sh), (rs0 + 0.2, z0 - 1.2, R(1.2), Sh), (rs0 + 0.2, -106.0, C(0.2), Sh), (q["ri"], -106.0, None, Sh), (q["ri"], z0 - 0.4, None, Sh), (q["ro"] - 0.05, z0 + 0.2, None, Sh), (q["ro"] - 0.05, z0 + 8.0, None, Sh)]), m)
+    emit(p, sleeve_)
+    J_ = 500.0 / q["area"]
+    p.save(instances=[[1, 0, 0, x, 0, 1, 0, y_axis, 0, 0, 1, 0] for x in D.TERMINAL_X], group="terminals", density=5.2,
+           mass_g=round((q["area"] * (q["wire"][1] - q["wire"][0]) * 8.96 + pi * (q["ri"] ** 2 - q["rc"] ** 2) * 98 * 1.3 + pi * (q["rj"] ** 2 - q["rb"] ** 2) * 83 * 1.3 + v_lug * 8.96 + 6.0 * 86 * 8.9) / 1000, 1),
+           material=dict(tr="50 mm² ince telli bakır, silikon yalıtım, kalaylı bakır örgü, turuncu silikon kılıf", en="50 mm² fine-strand copper, silicone insulation, tinned copper braid, orange silicone jacket"),
+           process=dict(tr="Kablo pabucu iki yerinden altıgen kalıpla sıkılır; burada kısa kesildi, katmanları görünsün diye kademeli soyuldu", en="The lug is crimped in two places with a hexagon die; cut short here and stripped in steps so that its layers show"),
+           fit=dict(tr="Pabucu M8 saplamada, barayla somunun arasında; örgüsü rakorda çepeçevre gövdeye basar", en="Its lug on the M8 stud between bar and nut; its braid is pressed to the housing all round in the gland"),
+           note=dict(tr="Bir fazın akımını taşır. Turuncu renk yüksek gerilim demektir; örgü, invertörün hızlı anahtarlamasının dışarı yaydığı paraziti içeride tutar.", en="Carries one phase. Orange means high voltage; the braid keeps in the interference that the inverter's fast switching would radiate."),
+           data=[num("İletken kesiti", "Conductor", "50 mm²", OURS), num("Renk", "Colour", "orange", STD, "ISO 6469-3"), num("Akım yoğunluğu, 500 A tepe", "Current density at the 500 A peak", f"{J_:.0f} A/mm²", CALC, "500 A / 50 mm²; birkaç saniye için", "500 A / 50 mm²; for seconds"),
+                 num("Tel sayısı ve çapı", "Strands", f"{len(pts)} × {q['strand']:g} mm", OURS), num("Dış çap", "Outside diameter", f"{2 * q['rj']:.1f} mm", OURS)])
+    return p
+
+
+def lug_loft(part, f, r, z0, z1, w, h, yp, n=18, k=128):
+    """From the round barrel at z0 to the flat palm at z1: superellipses whose half axes, height and squareness move
+    smoothly. Normals from the surface itself."""
+    s = np.linspace(0, 1, n)
+    e = s * s * (3 - 2 * s)
+    a, b, c = r + (w - r) * e, r + (h - r) * e, yp * e
+    p = 2 + 7.0 * e
+    t = np.linspace(0, 2 * pi, k, endpoint=False) + pi / k
+    ct, st = np.cos(t), np.sin(t)
+    X = np.sign(ct)[None] * np.abs(ct)[None] ** (2 / p[:, None]) * a[:, None]
+    Y = np.sign(st)[None] * np.abs(st)[None] ** (2 / p[:, None]) * b[:, None] + c[:, None]
+    Z = np.broadcast_to((z0 + (z1 - z0) * s)[:, None], X.shape)
+    P = np.stack([X, Y, Z], 2)
+    d1 = np.roll(P, -1, 1) - np.roll(P, 1, 1)
+    d0 = np.gradient(P, axis=0)
+    N = np.cross(d1, d0)
+    N /= np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-12)
+    mid = np.stack([0 * a, c, z0 + (z1 - z0) * s], 1)[:, None]
+    N *= np.sign(((P - mid) * N).sum(2, keepdims=True))
+    i, j = np.meshgrid(np.arange(n - 1), np.arange(k), indexing="ij")
+    A, B = (i * k + j).ravel(), (i * k + (j + 1) % k).ravel()
+    T = np.concatenate([np.stack([A, B, B + k], 1), np.stack([A, B + k, A + k], 1)])
+    V, M = P.reshape(-1, 3), N.reshape(-1, 3)
+    T = orient(V, M, T)
+    VV, NN, TT, base = [V], [M], [T], len(V)
+    for i, sg in ((0, -1.0), (n - 1, 1.0)):
+        q = P[i]
+        tri = np.asarray(mf.triangulate([q[:, :2]]), np.int64)
+        nn = np.tile([0, 0, sg], (k, 1))
+        VV.append(q), NN.append(nn), TT.append(orient(q, nn, tri) + base)
+        base += k
+    T = np.concatenate(TT)
+    return solid(np.concatenate(VV), np.concatenate(NN), T, np.full(len(T), f))
+
+
+def hv_gland():
+    """One milled plate that holds the three cables: spigots with o-rings in the housing's bores, rubber rings on the
+    jackets, collars outside."""
+    from shapely.geometry import Point, Polygon, box
+    from pmesh import AL_WROUGHT
+    I = interfaces().get("housing", {}).get("hv_glands", {})
+    q = PLATE
+    pts = I.get("points", [[-36, 155, -114], [0, 155, -114], [36, 155, -114]])
+    zf = I.get("face_z", -114.0)
+    bore = I.get("bore", 24.0)
+    scr = I.get("plate_screws", {}).get("points", [[-54.5, 147, -114], [54.5, 147, -114]])
+    p = Part("hv_gland", tr="Kablo rakor plakası", en="Cable gland plate")
+    T = Finish(AL_WROUGHT, TURNED, 0.12, 0.4, 1.6)
+    fw = p.face(AL_WROUGHT, PLAIN)
+    ff = p.face(AL_WROUGHT, FACE_MILLED, origin=(0, 155, zf - q["t"]), axis=(0, 0, -1), xdir=(1, 0, 0), params=(25.0, 0.6, 30.0, 1.6))
+    fb = p.face(AL_WROUGHT, FACE_MILLED, origin=(0, 155, zf), axis=(0, 0, 1), xdir=(1, 0, 0), params=(25.0, 0.6, 30.0, 1.6))
+    m = 144
+    # built looking at it from outside: local z up is the machine's -z, local x is the machine's -x
+    y0, y1 = q["y"]
+    # outline: full height round the cables, drawn in towards the screws
+    core = box(-51.5, y0, 51.5, y1)
+    ears = [Point(-c[0], c[1]).buffer(6.6, 48) for c in scr]
+    from shapely.ops import unary_union
+    hull = unary_union([core.buffer(-4, 16).buffer(4, 16), *ears])
+    hull = hull.buffer(5, quad_segs=32).buffer(-5, quad_segs=32)
+    hull = hull.intersection(box(-q["x"] - 0.9, y0, q["x"] + 0.9, y1)).buffer(-1.0, 16).buffer(1.0, 16)
+    plate = sink(Shape.of(hull), [(-0.6, q["t"], fw), (0.0, q["t"] - 0.6, fw), (0.0, 0.3, fw), (-0.3, 0.0, fw)], fb, ff)
+    add, cut, rub, oring = [plate], [], [], []
+    G = Finish(RUBBER_BLACK, MOULDED, 0.12, 2.0)
+    fo = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
+    t, co = q["t"], q["collar"]
+    rs = bore / 2 - 0.05
+    deep = zf - q["spigot"][0]                              # negative: how far the spigot reaches into the housing
+    for c in pts:
+        X, Y = -c[0], c[1]
+        body = turn(p, outline([(q["collar_r"] - 1.2, t + co, R(0.8), T), (q["collar_r"], t + co - 4.0, R(1.5), T), (q["collar_r"], t, None, T), (q["collar_r"] - 3.0, t - 1.0, None, T), (rs, -0.0 + 0.0, None, T),
+                                (rs, deep + 5.0, C(0.2), T), (rs - 1.55, deep + 5.0, R(0.3), T), (rs - 1.55, deep + 2.3, R(0.3), T), (rs, deep + 2.3, C(0.2), T), (rs, deep, C(0.8), T),
+                                (q["bore_r"], deep, C(0.4), T), (q["bore_r"], t + co, C(0.5), T)]), m)
+        add.append(body.translate((X, Y, 0)))
+        cut.append(bar(p, q["bore_r"], deep - 1, t + co + 1, fw, m).translate((X, Y, 0)))
+        rub.append(turn(p, outline([(q["bore_r"] - 0.02, t + co - 0.2, None, G), (q["bore_r"] - 0.02, t + co - 6.0, None, G), (CABLE["rj"] - 0.02, t + co - 6.0, None, G), (CABLE["rj"] - 0.02, t + co + 1.6, R(0.15), G), (CABLE["rj"] + 0.9, t + co + 1.6, R(0.5), G), (q["bore_r"] + 1.7, t + co + 0.05, R(0.3), G), (q["bore_r"] + 1.7, t + co - 0.2, None, G)]), m).translate((X, Y, 0)))
+    for c in scr:
+        X, Y = -c[0], c[1]
+        cut.append(turn(p, outline([(3.3 + 1.4, t + 1.0, None, T), (3.3, t - 0.4, None, T), (3.3, 0.4, None, T), (3.3 + 1.4, -1.0, None, T), (0.0, -1.0, None, None), (0.0, t + 1.0, None, T)]), 64).translate((X, Y, 0)))
+    metal = mf.Manifold.batch_boolean(add, mf.OpType.Add) - mf.Manifold.batch_boolean(cut, mf.OpType.Add)
+    rubber = mf.Manifold.batch_boolean(rub, mf.OpType.Add) - metal
+    turnover = lambda b: b.transform(np.array([[-1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, -1.0, zf]]))
+    emit(p, turnover(metal))
+    v = p.volume()
+    emit(p, turnover(rubber))
+    tmp = Part("_")
+    tmp.faces = [None]
+    for c in pts:
+        oring_mesh(tmp, 0, bore / 2 - 0.80, 0.0, 1.9, 1.55, True, 160)
+        V, N, _, Tt, _ = tmp.arrays()
+        tmp = Part("_")
+        tmp.faces = [None]
+        zg = zf - (deep + 3.65)
+        p.add(V * [1, 1, 1] + [c[0], c[1], zg], N, Tt, fo)
+    w = p.volume() - v
+    p.save(group="terminals", density=RHO_ALU, mass_g=round(v * RHO_ALU / 1000 + w * 1.4e-3, 1), material=dict(tr="EN AW-6082 T6, EPDM lastik halkalar", en="EN AW-6082 T6, EPDM rubber rings"),
+           process=dict(tr="Frezelenir, delikleri işlenir", en="Milled, its bores machined"),
+           fit=dict(tr="Üç bileziği gövdenin Ø24 H9 deliklerine girer, iki M6 vidayla sıkılır", en="Its three spigots enter the housing's 24 H9 bores; held by two M6 screws"),
+           note=dict(tr="Kabloları çekmeye karşı tutar, örgülerini çepeçevre gövdeye bağlar ve suyu dışarıda bırakır.", en="Holds the cables against a pull, joins their braids to the housing all round and keeps water out."),
+           data=[num("Delik geçmesi", "Fit in the housing", "24 H9", STD, "ISO 286-2"), num("O-ring", "O-ring", "20 × 1.9 mm", OURS), num("Koruma sınıfı", "Protection", "IP67", OURS, "hedef; denenmedi", "the aim; not tested")])
+    return p, turnover(metal)
+
+
+def gland_screw():
+    I = interfaces().get("housing", {}).get("hv_glands", {})
+    scr = I.get("plate_screws", {}).get("points", [[-54.5, 147, -114], [54.5, 147, -114]])
+    zf = I.get("face_z", -114.0)
+    p = Part("gland_screw", tr="Rakor plakasının vidası", en="Screw of the gland plate")
+    Z = Finish(ZINC_FLAKE, COATED, 0.05)
+    th = p.face(ZINC_FLAKE, ROLLED_THREAD, params=(1.0,))
+    body = cap_screw(p, 6, 1.0, 14.0, 10.0, 6.0, 5.0, 3.0, Z, th, thread_from=1.2)
+    emit(p, body)
+    p.save(instances=[stand((c[0], c[1], zf - PLATE["t"]), (0, 0, -1), a) for c, a in zip(scr, (9, 33))], group="terminals", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
+           material=dict(tr="Çelik 8.8, çinko lamel kaplama", en="Steel 8.8, zinc flake"), process=dict(tr="Soğuk şişirilir, dişi haddelenir", en="Cold headed, thread rolled"),
+           fit=dict(tr="M6×14, 8 Nm (varsayım)", en="M6×14, 8 Nm (assumption)"), note=dict(tr="Üç kabloyu birlikte tutan plakayı gövdeye bağlar.", en="Hold the plate that keeps all three cables."),
+           data=[num("Vida", "Screw", "M6×14 – 8.8", STD, "ISO 4762, ISO 898-1"), num("Sıkma momenti", "Tightening torque", "8 Nm", OURS)])
+    return p, body
+
+
 def say(p):
     i = p.check()
     n = json.loads((GEN / f"{p.id}.json").read_text(encoding="utf-8")).get("instances")
@@ -589,7 +1716,13 @@ def main(which=()):
     gaps = "--gaps" in which
     which = [w for w in which if not w.startswith("--")]
     todo = {"bearing_de": lambda: report_bearing("de", gaps), "bearing_nde": lambda: report_bearing("nde", gaps),
-            "bolt_de": lambda: say(shield_bolts("de")[0]), "bolt_nde": lambda: say(shield_bolts("nde")[0]), "lock_screw": lambda: say(lock_screw()[0])}
+            "bolt_de": lambda: say(shield_bolts("de")[0]), "bolt_nde": lambda: say(shield_bolts("nde")[0]), "lock_screw": lambda: say(lock_screw()[0]),
+            "resolver_rotor": lambda: say(resolver_rotor()[0]), "resolver_stator": lambda: say(resolver_stator()[0]), "resolver_screw": lambda: say(resolver_screw()[0]),
+            "wave_spring": lambda: say(wave_spring()), "seal_de": lambda: say(seal_de()), "orings": lambda: [say(p) for p in orings()],
+            "cover_bolts": lambda: [say(p) for p in cover_bolts()], "coolant_port": lambda: say(coolant_port()[0]),
+            "phase_link": lambda: say(phase_link()[0]), "link_bolt": lambda: say(link_bolt()[0]), "terminal_block": lambda: say(terminal_block()[0]),
+            "terminal_nut": lambda: say(terminal_nut()[0]), "terminal_screw": lambda: say(terminal_screw()[0]),
+            "hv_cable": lambda: say(hv_cable()), "hv_gland": lambda: say(hv_gland()[0]), "gland_screw": lambda: say(gland_screw()[0])}
     for k, f in todo.items():
         if not which or k in which:
             f()

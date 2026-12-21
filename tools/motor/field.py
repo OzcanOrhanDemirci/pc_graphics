@@ -208,12 +208,93 @@ class Motor:
         return self.M.torque_arkkio(u, self.layers)
 
 
+# ----------------------------------------------------------------------------------------------------- solving and storing
+WORK = Path("C:/dev/parca-tezgah/manyetik/states")        # solved states, outside the repository; --work <folder> moves it
+CURRENTS = (100, 200, 300, 400, 500)
+GAMMAS = tuple(range(-10, 91, 10))
+
+
+def geometry_key():
+    """What the solved states belong to: they are thrown away in the mind if the sheets change."""
+    import hashlib
+    d = dict(L.ROTOR, br=MAGNET_BR, stack=D.STACK_L, slot=[D.SLOT_W, D.SLOT_TOP_R, D.SLOT_BOTTOM_R, D.SLOT_OPEN_W, D.SLOT_LIP],
+             gap=D.AIR_GAP, wire=[D.WIRE_W, D.WIRE_H], factor=D.STACK_FACTOR)
+    return hashlib.sha1(json.dumps(d, sort_keys=True).encode()).hexdigest()[:10]
+
+
+def state_file(I, g, f=1.0):
+    return WORK / geometry_key() / f"s_{I:05.1f}_{g:+06.2f}_f{f:.2f}.npz"
+
+
+def skewed(motor, I, g, us, steps=STEPS, stop=None):
+    """Torque and linkages of the four packs: each stands SKEW[k] further while the currents belong to the rotor."""
+    T, lam = np.zeros((D.ROTOR_PACKS, steps)), np.zeros((D.ROTOR_PACKS, steps, 3))
+    for k, a in enumerate(D.SKEW):
+        u = us[int(round(a * 2)) % steps] if us is not None else None
+        for s in range(steps):
+            th = s * 15.0 / steps
+            u, r = motor.solve(th + a, I, g, theta_i=th, u0=u)
+            T[k, s], lam[k, s] = r["T"], r["lam"]
+            if stop and stop():
+                return None
+    return T, lam
+
+
+def solve_point(motor, I, g, f=1.0, packs=True, stop=None, steps=STEPS):
+    """All rotor steps of one operating point, stored. Returns the file; does nothing if it is there already."""
+    p = state_file(I, g, f)
+    if p.exists():
+        return p
+    p.parent.mkdir(parents=True, exist_ok=True)
+    us, rows, ark, co, u = [], [], [], [], None
+    for s in range(steps):
+        th = s * 15.0 / steps
+        u, r = motor.solve(th, I, g, u0=u)
+        us.append(u.astype(np.float32))
+        rows.append(r)
+        ark.append(motor.arkkio(u))
+        co.append(motor.M.coenergy(u, th, motor.load(motor.currents(th, I, g)[0])))
+        if stop and stop():
+            return None
+    d = dict(u=np.array(us), T=[r["T"] for r in rows], Tdq=[r["Tdq"] for r in rows], lam=[r["lam"] for r in rows],
+             ld=[r["ld"] for r in rows], lq=[r["lq"] for r in rows], i=[r["i"] for r in rows], arkkio=ark, coenergy=co, I=I, gamma=g)
+    if packs:
+        q = skewed(motor, I, g, us, steps, stop)
+        if q is None:
+            return None
+        d.update(Tpack=q[0], lampack=q[1])
+    t = p.with_suffix(".tmp.npz")
+    np.savez(t, **d)
+    t.replace(p)
+    return p
+
+
+def load_point(I, g, f=1.0):
+    p = state_file(I, g, f)
+    return dict(np.load(p)) if p.exists() else None
+
+
+def best_angle(motor, I, lo=20.0, hi=70.0):
+    """The current angle of the largest mean torque: three angles, a parabola, once more around its top."""
+    def mean(g):
+        u, T = None, []
+        for th in (0.0, 2.5, 5.0, 7.5, 10.0, 12.5):
+            u, r = motor.solve(th, I, g, u0=u)
+            T.append(r["T"])
+        return float(np.mean(T))
+    g = np.array([lo, 0.5 * (lo + hi), hi])
+    t = np.array([mean(x) for x in g])
+    for _ in range(3):
+        c = np.polyfit(g, t, 2)
+        n = float(np.clip(-c[1] / (2 * c[0]), lo, hi)) if c[0] < 0 else float(g[np.argmax(t)])
+        if np.abs(g - n).min() < 1.0:
+            break
+        g, t = np.r_[g, n], np.r_[t, mean(n)]
+        k = np.argsort(-t)[:3]
+        g, t = g[k], t[k]
+    return round(n, 1)
+
+
 if __name__ == "__main__":
-    t = time.time()
-    m = Motor(1.0, verbose=True)
-    u = None
-    for I, g in ((0, 0), (500, 30), (500, 40), (500, 50)):
-        t1 = time.time()
-        u, r = m.solve(3.0, I, g, u0=u)
-        print(I, g, {k: (np.round(v, 4) if not isinstance(v, int) else v) for k, v in r.items()}, "arkkio", np.round(m.arkkio(u), 3),
-              round(time.time() - t1, 2), "s")
+    import em_night
+    em_night.main(sys.argv[1:])

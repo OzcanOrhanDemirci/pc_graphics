@@ -11,13 +11,14 @@ WHAT IS ASSUMED
   * One sheet by itself, plane stress. The varnish and the neighbouring sheets carry nothing.
   * Steel: E 200 GPa, Poisson 0.29, 7600 kg/m3; it stays elastic (a peak above yield is reported as such, not
     redistributed). Magnet: E 160 GPa, Poisson 0.24, 7550 kg/m3. Values usual for these materials.
-  * The magnet is not glued as far as the strength goes: it can press on the pocket's walls and on the shoulder at its
-    outer end, never pull, and it slides without friction. Which nodes touch is found by iteration (active set).
+  * The magnet is not glued as far as the strength goes: it can press on the pole piece's wall and on the shoulder at
+    its outer end, never pull, and it slides without friction. The adhesive's 0.2 mm is a clearance on the other side.
+    Which nodes touch is found by iteration (active set).
   * The shaft is pressed in with the diametral interference FIT; it too can only press. With the speed the bore grows
     away from the shaft; the solution shows when the fit lets go.
 
 WHAT SCALES  stress and displacement of the spin alone go with the speed squared, exactly, because the magnet's contact
-has no clearance to close (the same nodes touch at every speed). The press fit's part is the other way round: constant
+closes no clearance on the way (the same nodes touch at every speed). The press fit's part is the other way round: constant
 while the shaft is in touch, gone when it lifts off. So the files carry the two parts apart, and their sum is right up
 to the speed where the fit lets go (stress.json: fit.lift_off_rpm).
 
@@ -53,7 +54,7 @@ GEN = Path(__file__).resolve().parents[2] / "assets" / "motor" / "gen"
 STEEL = dict(E=200e3, nu=0.29, rho=7600e-12)                      # N, mm, t: MPa, t/mm3
 MAGNET = dict(E=160e3, nu=0.24, rho=7550e-12)
 SHAFT = dict(E=206e3, nu=0.29, rho=7850e-12)
-FIT = 0.080                                                       # diametral interference, mm (see fit() below)
+FIT = 0.066                                                       # diametral interference, mm: the middle of H7/u6 at 48 mm
 YIELD_MIN, YIELD_TYP, TENSILE = 420.0, 450.0, 572.0               # thyssenkrupp powercore traction 027-140Y420, MPa
 YIELD_SOURCE = "thyssenkrupp Steel, powercore traction 027-140Y420, product information, August 2025, p. 2"
 
@@ -201,7 +202,7 @@ class Rotor:
             if abs(t - nt) < 2e-3:
                 self.touch_mag.append((N2[k], N1[k], tuple(nrm), 0.0))       # the pole piece's wall
             elif abs(t + nt) < 2e-3:
-                self.touch_mag.append((N2[k], N1[k], tuple(-nrm), 0.0))      # the inner wall
+                self.touch_mag.append((N2[k], N1[k], tuple(-nrm), 2 * r["glue"]))      # the inner wall, a clearance away
             elif abs(s - s1) < 2e-3:
                 self.touch_mag.append((N2[k], N1[k], tuple(leg), 0.0))       # the shoulder
         for k in set(N1) & set(N3):
@@ -270,7 +271,137 @@ class Rotor:
                     section_mm=area)
 
 
+def raster(R, u, S, n=512):
+    """[radius][angle][von Mises MPa, u_r um, u_theta um]; the second half of the 45 degrees mirrors the first."""
+    from em_export import _fill
+    from scipy.ndimage import distance_transform_edt
+    fe = R.fe
+    r0, r1 = D.ROTOR_ID / 2, D.ROTOR_OD / 2
+    r = r0 + (np.arange(n) + 0.5) / n * (r1 - r0)
+    deg = (np.arange(n) + 0.5) / n * 45.0
+    half = deg < 22.5
+    tri, a, b = np.full((n, half.sum()), -1, np.int64), np.zeros((n, half.sum())), np.zeros((n, half.sum()))
+    _fill(fe.P, fe.T, np.nonzero(fe.body == 1)[0], r, np.radians(deg[half]), tri, a, b)
+    hit = tri >= 0
+    l = 1 - a - b
+    w = np.stack([l * (2 * l - 1), a * (2 * a - 1), b * (2 * b - 1), 4 * l * a, 4 * a * b, 4 * b * l], -1)
+    U = u.reshape(-1, 2)
+    e = fe.P / np.hypot(*fe.P.T)[:, None]
+    v = np.stack([S[:, 3], (U * e).sum(1) * 1e3, (U[:, 1] * e[:, 0] - U[:, 0] * e[:, 1]) * 1e3], 1)
+    out = np.where(hit[..., None], (v[fe.T[np.maximum(tri, 0)]] * w[..., None]).sum(2), 0.0)
+    i, j = distance_transform_edt(~hit, return_distances=False, return_indices=True)
+    out = out[i, j]
+    m = out[:, ::-1].copy()
+    m[..., 2] *= -1
+    return np.concatenate([out, m], 1)
+
+
+def lift_off(R, fit, lo=6000.0, hi=40000.0):
+    """The speed at which the bore lets go of the shaft everywhere: the fit's force on the bore has gone to zero."""
+    for _ in range(12):
+        mid = 0.5 * (lo + hi)
+        if R.run(mid, fit)[2]["fit_pressure"] > 1e-3:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def export(bridge=None, post=None, f=0.8, folder=GEN):
+    """stress.bin, stress_18000.bin, stress.json."""
+    from em_export import dump
+    R = Rotor(f, 0.13)
+    fe = R.fe
+    folder.mkdir(parents=True, exist_ok=True)
+    over = D.MAX_RPM * D.OVERSPEED
+    res = {}
+    for name, rpm, fit in (("spin", D.MAX_RPM, None), ("spin_over", over, None), ("fit", 0, FIT), ("run", D.MAX_RPM, FIT), ("run_over", over, FIT)):
+        res[name] = R.run(rpm, fit)
+    x = raster(R, *res["run"][:2])
+    x.astype("<f2").tofile(folder / "stress_18000.bin")
+    keep = fe.body != 3
+    ids, inv = np.unique(np.concatenate([fe.T[keep][:, [0, 3, 5]], fe.T[keep][:, [3, 1, 4]], fe.T[keep][:, [5, 4, 2]], fe.T[keep][:, [3, 4, 5]]]),
+                         return_inverse=True)
+    reg = np.tile(fe.body[keep], 4).astype(np.uint8)
+    with open(folder / "stress.bin", "wb") as h:
+        h.write(b"ESTR" + struct.pack("<IIII", 1, len(ids), len(reg), 2))
+        h.write(fe.P[ids].astype("<f4").tobytes())
+        h.write(inv.reshape(-1, 3).astype("<u4").tobytes())
+        h.write(reg.tobytes() + b"\0" * (-len(reg) % 4))
+        for k in ("spin", "fit"):
+            u, S, _ = res[k]
+            h.write(u.reshape(-1, 2)[ids].astype("<f4").tobytes())
+            h.write(S[ids].astype("<f4").tobytes())
+    hand = R.section_forces(D.MAX_RPM)
+    lo = lift_off(R, FIT)
+    peak = lambda k: res[k][2]["peak"]
+    worst = lambda k: max(peak(k)["all"]["von_mises"], 1e-9)
+    growth = lambda k: 1e3 * res[k][2]["rim_growth"]
+    out = dict(
+        what="the rotor sheet at speed: linear-elastic plane stress, second-order finite elements, magnets in one-sided contact",
+        speed_rpm=D.MAX_RPM, overspeed_rpm=over, tip_speed_m_s=pi * D.ROTOR_OD / 1e3 * D.MAX_RPM / 60,
+        peak_MPa={k: v["von_mises"] for k, v in peak("run").items()}, peak_at_mm={k: [v["x"], v["y"]] for k, v in peak("run").items()},
+        peak_overspeed_MPa={k: v["von_mises"] for k, v in peak("run_over").items()},
+        spin_only=dict(peak_MPa={k: v["von_mises"] for k, v in peak("spin").items()}, peak_overspeed_MPa={k: v["von_mises"] for k, v in peak("spin_over").items()},
+                       note="these go with the speed squared exactly"),
+        press_fit_only=dict(peak_MPa={k: v["von_mises"] for k, v in peak("fit").items()}, pressure_MPa=res["fit"][2]["fit_pressure"]),
+        yield_MPa=dict(minimum=YIELD_MIN, typical=YIELD_TYP, tensile=TENSILE, source=YIELD_SOURCE, kind="published"),
+        safety=dict(at_max_speed=YIELD_MIN / worst("run"), at_overspeed=YIELD_MIN / worst("run_over"),
+                    bridge_at_max_speed=YIELD_MIN / peak("run")["bridge"]["von_mises"], bridge_at_overspeed=YIELD_MIN / peak("run_over")["bridge"]["von_mises"],
+                    against="the minimum yield strength, peak of the elastic field"),
+        rim_growth_um=growth("run"), rim_growth_overspeed_um=growth("run_over"), rim_growth_by_the_fit_um=growth("fit"),
+        gap_closes_pct=100 * res["run"][2]["rim_growth"] / D.AIR_GAP,
+        fit=dict(diametral_interference_um=FIT * 1e3, pressure_at_rest_MPa=res["fit"][2]["fit_pressure"], pressure_at_max_speed_MPa=res["run"][2]["fit_pressure"],
+                 pressure_at_overspeed_MPa=res["run_over"][2]["fit_pressure"], lift_off_rpm=lo,
+                 torque_capacity_at_max_speed_Nm=0.12 * res["run"][2]["fit_pressure"] * 1e6 * pi * (D.ROTOR_ID / 1e3) ** 2 / 2 * D.STACK_L / 1e3 * D.STACK_FACTOR,
+                 friction=dict(value=0.12, kind="assumed")),
+        hand_calculation=dict(**hand, text="pole piece and magnet times radius times omega squared, over half the post and the bridge's share"),
+        geometry={k: L.ROTOR[k] for k in ("bridge", "post", "bar_r", "post_r", "mag_w", "mag_t")}, mesh=R.mesh.quality(),
+        materials=dict(sheet=dict(E_GPa=STEEL["E"] / 1e3, nu=STEEL["nu"], density=7600, kind="assumed (density published)"),
+                       magnet=dict(E_GPa=MAGNET["E"] / 1e3, nu=MAGNET["nu"], density=7550, kind="assumed")),
+        raster=dict(file="stress_18000.bin", type="float16 little endian", layout=[512, 512, 3], values=["von Mises MPa", "u_r um", "u_theta um"],
+                    r_mm=[D.ROTOR_ID / 2, D.ROTOR_OD / 2], angle_deg=[0, 45], state="spin and press fit together at 18,000 rpm"),
+        kind=dict(peak_MPa="computed", peak_overspeed_MPa="computed", spin_only="computed", press_fit_only="computed", safety="computed", rim_growth_um="computed",
+                  fit="computed (interference chosen by us)", hand_calculation="computed", bridge_curve="computed", post_curve="computed"))
+    if bridge:
+        out["bridge_curve"] = [dict(bridge_mm=b["change"]["bridge"], torque_Nm=b["torque_Nm"], psi_m_Wb=b["psi_m_Wb"], stress_max_speed_MPa=b["stress_max"]["bridge"],
+                                    stress_overspeed_MPa=b["stress_over"]["bridge"], post_overspeed_MPa=b["stress_over"]["post"]) for b in bridge]
+        out["bridge_chosen_mm"] = L.ROTOR["bridge"]
+    if post:
+        out["post_curve"] = [dict(post_mm=b["change"]["post"], torque_Nm=b["torque_Nm"], psi_m_Wb=b["psi_m_Wb"], stress_max_speed_MPa=b["stress_max"]["post"],
+                                  stress_overspeed_MPa=b["stress_over"]["post"], bridge_overspeed_MPa=b["stress_over"]["bridge"]) for b in post]
+        out["post_chosen_mm"] = L.ROTOR["post"]
+    dump(folder / "stress.json", out)
+    return out
+
+
+def read(folder=GEN):
+    """stress.bin back: xy, tri, region, and (u, s) of the spin and of the fit."""
+    b = (Path(folder) / "stress.bin").read_bytes()
+    assert b[:4] == b"ESTR"
+    ver, nv, nt, parts = struct.unpack_from("<IIII", b, 4)
+    o = 20
+    xy = np.frombuffer(b, "<f4", nv * 2, o).reshape(-1, 2)
+    o += nv * 8
+    tri = np.frombuffer(b, "<u4", nt * 3, o).reshape(-1, 3)
+    o += nt * 12
+    reg = np.frombuffer(b, "u1", nt, o)
+    o += nt + (-nt % 4)
+    out = []
+    for _ in range(parts):
+        u = np.frombuffer(b, "<f4", nv * 2, o).reshape(-1, 2)
+        o += nv * 8
+        s = np.frombuffer(b, "<f4", nv * 4, o).reshape(-1, 4)
+        o += nv * 16
+        out.append((u, s))
+    return xy, tri, reg, out
+
+
 if __name__ == "__main__":
+    if "--export" in sys.argv:
+        o = export()
+        print(json.dumps({k: o[k] for k in ("peak_MPa", "peak_overspeed_MPa", "safety", "rim_growth_um", "fit", "hand_calculation")}, indent=1))
+        sys.exit()
     t = time.time()
     R = Rotor()
     print(R.mesh.quality(), round(time.time() - t, 1), "s")

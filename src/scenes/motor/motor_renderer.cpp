@@ -84,6 +84,8 @@ bool MotorRenderer::init(int width, int height, const std::string& root, std::st
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.output), n * sizeof(uchar4)));
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.pick), n * sizeof(unsigned int)));
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.value), n * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.depth), n * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&dSegs_), kMaxSegs * sizeof(MSeg)));
     CUDA_CHECK(cudaMemset(params.output, 0, n * sizeof(uchar4)));
     CUDA_CHECK(cudaMemset(params.pick, 0xFF, n * sizeof(unsigned int)));
     int lw = width / 2, lh = height / 2;
@@ -158,16 +160,16 @@ bool MotorRenderer::compile(std::string& log) {
         log = std::string("optixModuleCreate: ") + optixGetErrorString(r) + "\n" + olog;
         return false;
     }
-    const char* rg[4] = {"__raygen__render", "__raygen__room", "__raygen__final", "__raygen__probe"};
-    std::vector<OptixProgramGroupDesc> d(6);
+    const char* rg[5] = {"__raygen__render", "__raygen__room", "__raygen__final", "__raygen__probe", "__raygen__lines"};
+    std::vector<OptixProgramGroupDesc> d(7);
     for (auto& x : d) std::memset(&x, 0, sizeof(x));
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         d[size_t(i)].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
         d[size_t(i)].raygen.module = module;
         d[size_t(i)].raygen.entryFunctionName = rg[i];
     }
-    d[4].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;       // traversal only: no programs
-    d[5].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
+    d[5].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;       // traversal only: no programs
+    d[6].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
     std::vector<OptixProgramGroup> groups(d.size());
     OptixProgramGroupOptions go{};
     olen = sizeof(olog);
@@ -203,8 +205,9 @@ bool MotorRenderer::compile(std::string& log) {
     record(groups_[1], rgRoom_);
     record(groups_[2], rgFinal_);
     record(groups_[3], rgProbe_);
-    record(groups_[4], miss_);
-    record(groups_[5], hit_);
+    record(groups_[4], rgLines_);
+    record(groups_[5], miss_);
+    record(groups_[6], hit_);
     sbt_ = {};
     sbt_.missRecordBase = miss_;
     sbt_.missRecordStrideInBytes = sizeof(Record);
@@ -535,6 +538,7 @@ void MotorRenderer::render() {
         else dlssError = dlss_.error;
         f.reset = false;
     }
+    if (params.nSegs > 0) launch(rgLines_, params.width, params.height, 1);
     CUDA_CHECK(cudaEventRecord(ev_[2], s));
     if (params.bloomStrength > 0.0f) {
         launchBloom(params.hdr, width_, height_, levels_, glare_, kLevels, s);
@@ -564,6 +568,11 @@ unsigned int MotorRenderer::pickAt(int x, int y) const {
     return v;
 }
 
+void MotorRenderer::setLines(const std::vector<MSeg>& l) {
+    params.nSegs = int(std::min<size_t>(l.size(), kMaxSegs));
+    params.segs = dSegs_;
+    if (params.nSegs) CUDA_CHECK(cudaMemcpy(dSegs_, l.data(), size_t(params.nSegs) * sizeof(MSeg), cudaMemcpyHostToDevice));
+}
 float MotorRenderer::valueAt(int x, int y) const {
     float v = -1.0f;
     if (x >= 0 && y >= 0 && x < width_ && y < height_) cudaMemcpy(&v, params.value + size_t(y) * width_ + x, sizeof(v), cudaMemcpyDeviceToHost);
@@ -644,13 +653,15 @@ void MotorRenderer::release() {
     cudaFree(params.output);
     cudaFree(params.pick);
     cudaFree(params.value);
+    cudaFree(params.depth);
+    cudaFree(dSegs_);
     for (auto t : textures_) cudaDestroyTextureObject(t);
     for (auto a : arrays_) cudaFreeArray(a);
     cudaFree(params.badCount);
     cudaFree(params.probe);
     cudaFree(params.roomE);
     cudaFree(dParams_);
-    for (CUdeviceptr p : {rgRender_, rgRoom_, rgFinal_, rgProbe_, miss_, hit_}) cudaFree(reinterpret_cast<void*>(p));
+    for (CUdeviceptr p : {rgRender_, rgRoom_, rgFinal_, rgProbe_, rgLines_, miss_, hit_}) cudaFree(reinterpret_cast<void*>(p));
     if (pipeline_) optixPipelineDestroy(pipeline_);
     for (auto g : groups_) optixProgramGroupDestroy(g);
     if (module_) optixModuleDestroy(module_);

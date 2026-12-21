@@ -54,6 +54,7 @@ public:
     float valueAt(int x, int y) const;            // the quantity shown at a pixel (< 0: none)
     // a raster of half floats (three a texel) to a texture; 0: the file is missing
     cudaTextureObject_t loadRaster(const std::string& path, size_t offsetTexels, int w, int h, int layers);
+    void setLines(const std::vector<MSeg>& l);
     void probe(std::vector<float>& d);            // how near the parts are to the eye, all round it
     static float3 probeDirection(int i);
     void release();
@@ -80,7 +81,7 @@ private:
     OptixModule module_ = nullptr;
     OptixPipeline pipeline_ = nullptr;
     std::vector<OptixProgramGroup> groups_;
-    CUdeviceptr rgRender_ = 0, rgRoom_ = 0, rgFinal_ = 0, rgProbe_ = 0, miss_ = 0, hit_ = 0;
+    CUdeviceptr rgRender_ = 0, rgRoom_ = 0, rgFinal_ = 0, rgProbe_ = 0, rgLines_ = 0, miss_ = 0, hit_ = 0;
     OptixShaderBindingTable sbt_{};
     MotorParams* dParams_ = nullptr;
     cudaEvent_t ev_[4] = {};
@@ -91,6 +92,8 @@ private:
     MPart* dParts_ = nullptr;
     size_t dPartsN_ = 0;
     MMaterial* dMaterials_ = nullptr;
+    MSeg* dSegs_ = nullptr;
+    static const int kMaxSegs = 1024;
     // the instances' buffers, grown when needed
     size_t instCap_ = 0;
     OptixInstance* dInst_ = nullptr;
