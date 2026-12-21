@@ -115,19 +115,38 @@ DEV bool keptSpan(float3 o, float3 d, float& a, float& b, bool& entered) {
 // what a ray meets: the motor's parts (behind the section, when there is one) and the hall's own things
 DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
     if (!params.cut) return trace(o, d, tmin, tmax, 0xFFu);
-    Hit h = trace(o, d, tmin, tmax, 2u);
-    float a = tmin, b = h.hit ? h.t : tmax;
+    float a = tmin, b = tmax;
     bool entered;
-    if (!keptSpan(o, d, a, b, entered)) return h;
+    if (!keptSpan(o, d, a, b, entered)) return trace(o, d, tmin, tmax, 2u);
     if (!entered) {
-        const Hit k = trace(o, d, a, b, 1u);
-        return k.hit ? k : h;
+        // from the kept side: motor and hall together as far as the plane, past it the hall alone
+        const Hit k = trace(o, d, a, b, 3u);
+        return k.hit || b >= tmax ? k : trace(o, d, b, tmax, 2u);
     }
+    const Hit h = trace(o, d, tmin, tmax, 2u);
+    if (h.hit) b = fminf(b, h.t);
+    if (a >= b) return h;
     // inside a part where the ray comes in? Then the next face seen from behind comes before the next seen from the
     // front. Parts pressed together share a face, met in either order: a fit's breadth is given
     const Hit front = trace(o, d, a, b, 1u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
     Hit back = trace(o, d, a, b, 1u, OPTIX_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES);
-    if (back.hit && (!front.hit || back.t <= front.t + 0.03f)) {
+    bool in = back.hit && (!front.hit || back.t <= front.t + 0.03f);
+    if (back.hit && !in && back.inst != front.inst) {
+        // the part left first is not the one met first: either it is entered on the way there, or the ray set out inside it
+        // and only ran into what is pressed or screwed into its far side, at a glancing angle far ahead of its own wall
+        in = true;
+        float t = front.t;
+        for (int k = 0; k < 6; ++k) {
+            const Hit f = trace(o, d, t + 0.0005f, back.t, 1u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
+            if (!f.hit) break;
+            if (f.inst == back.inst) {
+                in = false;
+                break;
+            }
+            t = f.t;
+        }
+    }
+    if (in) {
         back.capT = a;
         return back;
     }
@@ -135,7 +154,11 @@ DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
 }
 // a path's next ray, the threads then sorted by what it met: gone to the studio, or on another part
 DEV Hit traceSorted(float3 o, float3 d) {
-    if (params.cut) return see(o, d, 0.0f, 1e5f);
+    if (params.cut) {
+        const Hit k = see(o, d, 0.0f, 1e5f);
+        if (params.sorting) optixReorder(k.hit ? 1u : 0u, 1);
+        return k;
+    }
     optixTraverse(params.handle, o, d, 0.0f, 1e5f, 0.0f, OptixVisibilityMask(0xFFu), OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0);
     if (params.sorting) optixReorder(optixHitObjectIsHit() ? 1u : 0u, 1);
     Hit h;
@@ -155,10 +178,11 @@ DEV bool blockedIn(float3 o, float3 d, float tmin, float tmax, unsigned int mask
 }
 DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
     if (!params.cut || mask != 0xFFu) return blockedIn(o, d, 0.0f, tmax, mask);
-    if (blockedIn(o, d, 0.0f, tmax, 2u)) return true;
     float a = 0.0f, b = tmax;
     bool entered;
-    return keptSpan(o, d, a, b, entered) && blockedIn(o, d, a, b, 1u);
+    if (!keptSpan(o, d, a, b, entered)) return blockedIn(o, d, 0.0f, tmax, 2u);
+    if (blockedIn(o, d, a, b, 3u)) return true;
+    return (a > 0.0f && blockedIn(o, d, 0.0f, a, 2u)) || (b < tmax && blockedIn(o, d, b, tmax, 2u));
 }
 DEV float3 lift(float3 p, float3 ng) {
     const float a = fmaxf(fabsf(p.x), fmaxf(fabsf(p.y), fabsf(p.z)));
@@ -645,11 +669,14 @@ DEV float3 fieldAt(int layer, float r, float phi, float deg, bool rotorFrame) {
     return lerp3(v[0], v[1], a);
 }
 // the quantity at a point of the metal, laid over the surface as light of its own; w the footprint (mm)
-DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, float& value) {
+DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int place, float& value) {   // place: 2 the cut face, 1 flush with it, 0 elsewhere
     value = -1.0f;
     if (!params.view || I.role == 0) return;
-    // the solution is a sheet's own plane: its faces and cuts carry it, not the walls of slots and holes, which are air's
-    if (I.role != 4 && fabsf(nq.z) < 0.7f) return;
+    // the solution is a sheet's own plane, the same all along its pack: a sheet's face and any cut through the steel carry
+    // it, not the walls of slots and holes, which are air's. In a section across the axis it is the cut's alone (a magnet's
+    // end lies on it): a sheet further down a hole would only smear it into the air
+    const bool flat = fabsf(nq.z) >= 0.7f;
+    if (I.role != 4 && place != 2 && (!flat || (params.cut == 1 && place == 0))) return;
     const float3 p = xfPoint(I.field, q);
     if (I.role == 4) {
         // a conductor: how much current it carries at this instant, warm one way, cold the other
@@ -675,7 +702,7 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, float& 
         // the lines of flux: level lines of A, spaced by equal flux; |grad A| is |B| itself, so a line's width is known
         const float a = f.z / params.lineStep, d = fabsf(a - floorf(a) - 0.5f) * params.lineStep / fmaxf(b, 0.02f);
         const float half = fmaxf(0.10f, 0.55f * w);
-        lineC = make_float3(1.0f, 0.97f, 0.90f) * ((1.0f - smoothstepf(half, half + fmaxf(0.9f * w, 0.03f), d)) * saturate(0.16f / w) * saturate(6.0f * b));
+        if (flat) lineC = make_float3(1.0f, 0.97f, 0.90f) * ((1.0f - smoothstepf(half, half + fmaxf(0.9f * w, 0.03f), d)) * saturate(0.16f / w) * saturate(6.0f * b));
     } else {
         if (!params.stressTex || I.role != 2) return;
         const float sector = floorf(phi / 45.0f);
@@ -736,8 +763,10 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         qoLast = qo;
         const float3 nc = xfVectorT(I.now, params.cutN);
         MFace f = P.faces[P.face[h.prim]];
-        if (f.material == M_COPPER_WIRE) f.material = M_COPPER;
-        const bool sheet = f.material == M_ESTEEL, metal = f.material <= M_STEEL_BEARING || f.material == M_COPPER || f.material == M_TIN || f.material == M_ZINC_FLAKE || f.material == M_STAINLESS;
+        // under its coating: the cut goes through the metal, whichever face the ray left by
+        if (f.material == M_COPPER_WIRE || f.material == M_TIN) f.material = M_COPPER;
+        else if (f.material == M_BLACK_OXIDE || f.material == M_ZINC_FLAKE || f.material == M_PAINT_YELLOW) f.material = M_STEEL;
+        const bool sheet = f.material == M_ESTEEL, metal = f.material <= M_STEEL_BEARING || f.material == M_COPPER || f.material == M_STAINLESS;
         f.process = sheet ? (fabsf(nc.z) > 0.9f ? P_SHEET_FACE : P_SHEET_STACK) : metal ? P_GROUND : P_PLAIN;
         f.origin = make_float3(0, 0, sheet ? -70.0f : 0.0f);
         f.axis = sheet && f.process == P_SHEET_STACK ? make_float3(0, 0, 1) : nc;
@@ -747,7 +776,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         f.seed = 77u;
         fromMaterial(s, params.materials[f.material]);
         machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
-        analysis(s, I, qo, nc, w, value);
+        analysis(s, I, qo, nc, w, 2, value);
         s.p = pw;
         s.ng = params.cutN;
         s.n = xfVector(I.now, s.n);
@@ -764,8 +793,8 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
     const MFace& f = P.faces[P.face[h.prim]];
     fromMaterial(s, params.materials[f.material]);
     machine(s, f, qo, n, dq, uv, w, detail);
-    analysis(s, I, qo, n, w, value);
     s.p = xfPoint(I.now, qo);
+    analysis(s, I, qo, n, w, params.cutD - dot(s.p, params.cutN) < 1.0f ? 1 : 0, value);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);
     s.t = xfVector(I.now, s.t);
@@ -1005,7 +1034,7 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         const float w = h.t * spread;
         float val;
         surface(h, o, dir, w, false, s, qo, ql, val);
-        L += thr * s.glow;
+        // (a part's own glow is the analysis's colour, a reading and not a light: it does not fall on its neighbours)
         d = dir;
         if (b == params.bounces - 1) {
             // cut short: what such a surface gathers on average
