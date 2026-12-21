@@ -150,7 +150,7 @@ def entry(out):
     dl = max(abs(x - y) for x, y in zip(o["ours"]["linkage_Wb"], o["linkage_Wb"])) / max(abs(x) for x in o["linkage_Wb"])
     return V.entry("independent", "Bağımsız çözücü: NGSolve", "An independent solver: NGSolve", a, b, "Nm", 100 * (a / b - 1), "computed another way",
                    f"NGSolve {o['ngsolve']}, TU Wien, https://ngsolve.org",
-                   f"Aynı anın momenti, bizim yazmadığımız açık bir çözücüde: bütün makine, {o['triangles']} üçgen. Akı bağlarında en büyük fark % {100 * dl:.2f}".replace(".", ",").replace("https://ngsolve,org", "https://ngsolve.org"),
+                   f"Aynı anın momenti, bizim yazmadığımız açık bir çözücüde: bütün makine, {o['triangles']} üçgen. Akı bağlarında en büyük fark % " + f"{100 * dl:.2f}".replace(".", ","),
                    f"The torque of the same instant in an open solver we did not write: the whole machine, {o['triangles']} triangles. Largest difference in the flux linkages {100 * dl:.2f} %",
                    operating_point=dict(I_rms_A=o["I"], gamma_deg=o["gamma"], theta_deg=o["theta"]))
 

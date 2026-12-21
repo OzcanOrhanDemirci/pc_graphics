@@ -1319,6 +1319,69 @@
    }
   },
   {
+   "id": "mesh",
+   "name": {
+    "tr": "Moment: ağ sıklığı",
+    "en": "Torque: mesh density"
+   },
+   "value": 359.898,
+   "value_kind": "computed",
+   "reference": 359.914,
+   "reference_kind": "computed another way",
+   "unit": "Nm",
+   "error_pct": -0.00433389,
+   "source": "ağ boyutu çarpanı 1.6, 1.25, 1.0, 0.8, 0.65",
+   "text": {
+    "tr": "Aynı nokta daha seyrek ve daha sık ağlarda: sayı ağdan bağımsız olmalı",
+    "en": "The same point on coarser and finer meshes: the number must not depend on the mesh"
+   },
+   "table": [
+    {
+     "size": 1.6,
+     "torque_Nm": 359.929
+    },
+    {
+     "size": 1.25,
+     "torque_Nm": 359.925
+    },
+    {
+     "size": 1.0,
+     "torque_Nm": 359.898
+    },
+    {
+     "size": 0.8,
+     "torque_Nm": 359.908
+    },
+    {
+     "size": 0.65,
+     "torque_Nm": 359.914
+    }
+   ]
+  },
+  {
+   "id": "independent",
+   "name": {
+    "tr": "Bağımsız çözücü: NGSolve",
+    "en": "An independent solver: NGSolve"
+   },
+   "value": 356.619,
+   "value_kind": "computed",
+   "reference": 356.614,
+   "reference_kind": "computed another way",
+   "unit": "Nm",
+   "error_pct": 0.00142169,
+   "source": "NGSolve 6.2.2608, TU Wien, https://ngsolve.org",
+   "text": {
+    "tr": "Aynı anın momenti, bizim yazmadığımız açık bir çözücüde: bütün makine, 235085 üçgen, Akı bağlarında en büyük fark % 0,20",
+    "en": "The torque of the same instant in an open solver we did not write: the whole machine, 235085 triangles. Largest difference in the flux linkages 0.20 %"
+   },
+   "operating_point": {
+    "I_rms_A": 500.0,
+    "gamma_deg": 53.1,
+    "theta_deg": 4.0
+   }
+  },
+  {
    "id": "hand_flux",
    "name": {
     "tr": "Mıknatıs akısı, elle",

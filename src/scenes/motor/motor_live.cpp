@@ -419,6 +419,10 @@ public:
         const theme::Scale S{o.scale};
         const int lang = app::lang() == app::Lang::TR ? 0 : 1;
         const float cx = o.view.x + 0.5f * o.view.w, bottom = o.view.y + o.view.h;
+        if (showChecks_) {
+            checks(o, S, lang);
+            return;
+        }
         if (look_) ui::circle(cx, o.view.y + 0.5f * o.view.h, S(2.2f), ui::hex(0xFFFFFF, 0.55f));
         // the step: its number, its name, one sentence on what holds the part
         const int k = stage();
@@ -434,14 +438,21 @@ public:
         // what is shown says itself: the field with the motor running, the stress at speed
         const int v = a_.R.params.view;
         if (v == 1 && a_.loadNow >= 0 && a_.loadNow < int(a_.loads.size())) {
-            const Json* f = nullptr;
-            for (const Json& r : a_.fieldInfo["files"].items)
-                if (r["name"].text() == a_.loads[size_t(a_.loadNow)].name) f = &r;
-            const double amps = f ? (*f)["current_rms_A"].number() : 0.0, nm = f ? (*f)["torque_avg_Nm"].number() : 0.0;
+            const MotorApp::Load& l = a_.loads[size_t(a_.loadNow)];
+            const double nm = l.torque, kw = a_.fieldInfo["rating"]["peak_power_kW"].number(), at = a_.fieldInfo["rating"]["peak_power_rpm"].number();
             head.clear();
             name = L("Motorun içi, çalışırken", "Inside the motor, running");
-            note = amps < 1.0 ? L("Akım yokken yalnız mıknatısların alanı. Çizgiler akının yolu; arasından hep aynı miktar geçer.", "No current: the magnets' field alone. The lines are the flux's way; the same amount passes between any two.")
-                              : L("Bakırdaki akım dönen bir alan kurar, rotorun mıknatısları onu izler: ", "The current in the copper sets up a turning field and the rotor's magnets follow it: ") + theme::num(amps, 0) + L(" A'de ", " A, ") + theme::num(nm, 0) + " Nm" + L(" (hesabımız).", " (computed).");
+            if (l.amps < 1.0f) note = L("Akım yokken yalnız mıknatısların alanı. İki çizgi arasından hep aynı miktar akı geçer.", "No current: the magnets' field alone. The same flux passes between any two lines.");
+            else if (l.rpm > 0.0f)
+                note = L("Bu hızda gerilim yetmez: akım, mıknatısın alanını zayıflatacak açıda verilir. ", "At this speed the voltage no longer suffices: the current is given at an angle that weakens the magnets' field. ") + theme::num(l.amps, 0) + " A, " + theme::num(nm, 0) + L(" Nm (hesabımız).", " Nm (computed).");
+            else {
+                note = L("Bakırdaki akım dönen bir alan kurar, rotor onu izler: ", "The current in the copper sets up a turning field and the rotor follows it: ") + theme::num(l.amps, 0) + L(" A'de ", " A, ") + theme::num(nm, 0) + " Nm";
+                if (l.name == "a500" && kw > 0.0) note += L(", en çok ", ", at most ") + theme::num(kw, 0) + " kW" + (at > 0 ? L(" (", " (at ") + theme::thousands((unsigned long long)(at)) + L(" d/dk'da)", " rpm)") : "");
+                const double mag = a_.fieldInfo["torque_shares"]["magnet_Nm"].number(), rel = a_.fieldInfo["torque_shares"]["reluctance_Nm"].number();
+                if (l.name == "a500" && mag > 0 && rel > 0)
+                    note += L(". Torkun ", ". Of the torque ") + theme::num(mag, 0) + L(" Nm'si mıknatısların, ", " Nm are the magnets' and ") + theme::num(rel, 0) + L(" Nm'si çeliğin biçiminin işi (hesabımız).", " Nm the steel's shape (computed).");
+                else note += L(" (hesabımız).", " (computed).");
+            }
         } else if (v == 2) {
             const double q = a_.R.params.stressScale;
             head.clear();
@@ -462,10 +473,6 @@ public:
         ui::text(x0 + hw, y - S(46.0f), name, ts);
         const float nw = std::min(w, ui::measure(note, ns));
         ui::textWrapped(cx - 0.5f * nw, y + S(8.0f), w, note, ns, 1.35f);
-        if (showChecks_) {
-            checks(o, S, lang);
-            return;
-        }
         card(o, S, lang);
         scale(o, S);
     }
@@ -474,24 +481,30 @@ public:
     // came out and the source; under them what was assumed
     void checks(const app::Overlay& o, const theme::Scale& S, int lang) {
         const char* lk = lang ? "en" : "tr";
-        const float w = std::min(S(1240.0f), o.view.w - S(120.0f)), pad = S(34.0f), inner = w - 2 * pad, cName = inner * 0.44f, cNum = inner * 0.155f;
+        const float w = std::min(S(1420.0f), o.view.w - S(120.0f)), pad = S(30.0f), inner = w - 2 * pad, cName = inner * 0.50f, cNum = inner * 0.125f;
         const ui::TextStyle title = theme::serif(S, 30.0f), cap = theme::caption(S, theme::faint()), name = theme::bodyStrong(S), txt = theme::small(S, ui::withAlpha(theme::text(), 0.66f)),
                             num = theme::mono(S, 18.0f), src{ui::Font::Sans, S(14.0f), theme::faint(), 0.0f, false};
         const auto fmt = [](double v) {
             const double a = std::fabs(v);
             return theme::num(v, a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3);
         };
-        const auto& rows = a_.checks["checks"].items;
+        // what was measured first, then another's solver, then exact solutions; our own second routes in a line each
+        std::vector<Json> rows = a_.checks["checks"].items;
+        const auto rank = [](const Json& r) {
+            const std::string k = r["reference_kind"].text();
+            return k.find("measur") != std::string::npos ? 0 : r["id"].text() == "independent" ? 1 : k == "exact solution" ? 2 : k == "calculated by hand" ? 3 : 4;
+        };
+        std::stable_sort(rows.begin(), rows.end(), [&](const Json& a, const Json& b) { return rank(a) < rank(b); });
         std::vector<std::string> as;
         for (const Json* j : {&a_.fieldInfo, &a_.stressInfo})
             for (const Json& a : (*j)["assumptions"][lk].items) as.push_back(a.text());
-        const auto kind = [&](const std::string& k) {
-            return k == "exact solution" ? L("kesin çözüm", "exact solution") : k == "measured" || k.find("measur") != std::string::npos ? L("ölçüm, yayımlanmış", "measured, published") : k == "published" ? L("yayımlanmış", "published") : k == "computed" || k == "computed another way" ? L("bizim ikinci yolumuz", "our second route") : k == "calculated by hand" ? L("elle hesap", "by hand") : k;
+        const auto kind = [&](const std::string& k, const std::string& r_id) {
+            return r_id == "independent" ? L("başkasının çözücüsü", "another's solver") : k == "exact solution" ? L("kesin çözüm", "exact solution") : k == "measured" || k.find("measur") != std::string::npos ? L("ölçüm, yayımlanmış", "measured, published") : k == "published" ? L("yayımlanmış", "published") : k == "computed" || k == "computed another way" ? L("bizim ikinci yolumuz", "our second route") : k == "calculated by hand" ? L("elle hesap", "by hand") : k;
         };
         float h = pad + S(76.0f);
         std::vector<float> rh;
         for (const Json& r : rows) {
-            const float a = S(26.0f) + ui::measureWrapped(cName - S(20.0f), r["text"][lk].text(), txt, 1.3f) + S(20.0f);
+            const float a = rank(r) == 4 ? S(37.0f) : S(26.0f) + ui::measureWrapped(cName - S(20.0f), r["text"][lk].text(), txt, 1.22f) + S(15.0f);
             rh.push_back(a);
             h += a;
         }
@@ -514,7 +527,8 @@ public:
             ui::rect({x + pad, yy, inner, 1.0f}, theme::hairline());
             const float t = yy + S(9.0f);
             ui::text(x + pad, t, r["name"][lk].text(), name);
-            ui::textWrapped(x + pad, t + S(26.0f), cName - S(20.0f), r["text"][lk].text(), txt, 1.3f);
+            const bool brief = rank(r) == 4;
+            if (!brief) ui::textWrapped(x + pad, t + S(26.0f), cName - S(20.0f), r["text"][lk].text(), txt, 1.22f);
             const std::string unit = r["unit"].text().empty() ? "" : " " + r["unit"].text();
             if (!r["value"].isNull()) ui::text(x1, t, fmt(r["value"].number()) + unit, num);
             if (!r["reference"].isNull()) ui::text(x2, t, fmt(r["reference"].number()) + unit, num);
@@ -525,8 +539,8 @@ public:
                 ui::text(x3 + S(26.0f), t, (app::lang() == app::Lang::TR ? "%" : "") + (e < 0.005 ? std::string("0") : theme::num(e, e < 1 ? 2 : 1)) + (app::lang() == app::Lang::TR ? "" : "%"), en);
             }
             const float sx = x4 + S(22.0f), sw = x + pad + inner - sx;
-            const float kh = ui::textWrapped(sx, t + S(2.0f), sw, kind(r["reference_kind"].text()), txt, 1.25f);
-            ui::textWrapped(sx, t + S(4.0f) + kh, sw, r["source"].text(), src, 1.25f, 2);
+            const float kh = ui::textWrapped(sx, t + S(2.0f), sw, kind(r["reference_kind"].text(), r["id"].text()), txt, 1.25f);
+            if (!brief) ui::textWrapped(sx, t + S(4.0f) + kh, sw, r["source"].text(), src, 1.25f, 2);
             yy += rh[i];
         }
         if (!as.empty()) {
@@ -566,7 +580,7 @@ public:
             ui::rect({x + w, yy - 0.5f, S(7.0f), 1.0f}, ui::hex(0xFFFFFF, 0.5f));
             ui::text(x + w + S(13.0f), yy - S(10.0f), theme::num(q, v == 1 ? 1 : 0) + (i == steps ? " " + unit : ""), tick);
         }
-        ui::text(x + w + S(13.0f), y - S(8.0f), "≥ " + theme::num(top, v == 1 ? 1 : 0), tick);
+        ui::text(x + w + S(13.0f), y - S(8.0f), "> " + theme::num(top, v == 1 ? 1 : 0), tick);
         if (v == 2) {
             // where this steel yields
             const float sy = float(a_.stressInfo["yield_MPa"]["minimum"].number()), yy = y + h * (1.0f - sy / top);
@@ -694,8 +708,8 @@ public:
                 app::Control q;
                 q.kind = app::Control::Kind::Choice;
                 q.id = "amps";
-                q.title = L("Akım", "Current");
-                for (const auto& l : a_.loads) q.items.push_back(num(l.amps, 0) + (l.amps > 0 ? " A" : ""));
+                q.title = L("Akım, A", "Current, A");
+                for (const auto& l : a_.loads) q.items.push_back(l.rpm > 0 ? theme::thousands((unsigned long long)(l.rpm)) + L(" d/dk", " rpm") : num(l.amps, 0));
                 q.active = a_.loadNow;
                 s.controls.push_back(q);
             }

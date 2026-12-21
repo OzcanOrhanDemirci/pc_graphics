@@ -35,7 +35,8 @@ CURRENTS  phases U, V, W (winding.py), positive towards +z. Rotor angle th: pole
     i_U = i_d cos e - i_q sin e = I sqrt2 cos(e + 90 deg + gamma); V 120 degrees later, W 240. A conductor carries half
     (two parallel paths). gamma is counted from the q axis towards -d (field weakening).
 
-FILES in assets/motor/gen (little endian)
+FILES in assets/motor/gen (little endian). The rasters the renderer reads, field_<name>.bin, and the readers of all of
+them are in em_export.py, field.json and the tables in em_tables.py, the losses in em_loss.py.
   field_mesh.bin   "EMSH", u32 version = 1, then twice (stator, rotor): u32 nv, u32 nt, f32 xy[nv][2] in mm (stator in the
                    machine's frame, rotor in its own: d axis on +x), u32 tri[nt][3] counter-clockwise, u8 region[nt] padded
                    to 4 bytes, u32 key[nv] (the region a vertex belongs to). Vertices are doubled where materials meet.
@@ -209,7 +210,7 @@ class Motor:
 
 
 # ----------------------------------------------------------------------------------------------------- solving and storing
-WORK = Path("C:/dev/parca-tezgah/manyetik/states")        # solved states, outside the repository; --work <folder> moves it
+WORK = ROOT / "cache" / "motor" / "states"                # solved states (git-ignored); em_night.py --work <folder> moves it
 CURRENTS = (100, 200, 300, 400, 500)
 GAMMAS = tuple(range(-10, 91, 10))
 
@@ -266,6 +267,21 @@ def solve_point(motor, I, g, f=1.0, packs=True, stop=None, steps=STEPS):
     t = p.with_suffix(".tmp.npz")
     np.savez(t, **d)
     t.replace(p)
+    return p
+
+
+def add_packs(motor, I, g, f=1.0, stop=None):
+    """The four packs' torque for a point that was solved as a single slice only."""
+    p = state_file(I, g, f)
+    d = dict(np.load(p))
+    if "Tpack" not in d:
+        q = skewed(motor, I, g, d["u"].astype(float), stop=stop)
+        if q is None:
+            return None
+        d.update(Tpack=q[0], lampack=q[1])
+        t = p.with_suffix(".tmp.npz")
+        np.savez(t, **d)
+        t.replace(p)
     return p
 
 

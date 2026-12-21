@@ -189,17 +189,24 @@ void MotorApp::loadPhysics() {
     Json::load(dir + "stress.json", stressInfo);
     Json::load(root + "/docs/motor/dogrulama.json", checks);
     const size_t layer = size_t(30) * 512 * 512;
-    for (const char* n : {"a000", "a100", "a200", "a300", "a400", "a500"}) {
+    for (const char* n : {"a000", "a100", "a200", "a300", "a400", "a500", "w120", "w180"}) {
         Load l;
         l.name = n;
-        l.amps = float(std::atof(n + 1));
+        for (const Json& r : fieldInfo["files"].items)
+            if (r["name"].text() == n) {
+                l.amps = float(r["current_rms_A"].number());
+                l.torque = float(r["torque_avg_Nm"].number());
+            }
+        if (n[0] == 'w') l.rpm = 100.0f * float(std::atof(n + 1));   // the speed it is solved for, the field weakened
         const std::string f = dir + "field_" + n + ".bin";
         if (!std::filesystem::exists(f)) continue;
         for (int k = 0; k < 3; ++k) l.tex[k] = R.loadRaster(f, layer * size_t(k), 512, 512, 30);
         if (!l.tex[0]) continue;
         loads.push_back(l);
     }
-    loadNow = int(loads.size()) - 1;
+    loadNow = 0;
+    for (size_t k = 0; k < loads.size(); ++k)
+        if (loads[k].name == "a500") loadNow = int(k);
     R.params.stressFitTex = R.loadRaster(dir + "stress_t_fit.bin", 0, 512, 512, 0);
     R.params.stressTex = R.params.stressFitTex ? R.loadRaster(dir + "stress_t_18000.bin", 0, 512, 512, 0) : 0;
     if (!R.params.stressTex) {

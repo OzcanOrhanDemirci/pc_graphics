@@ -346,6 +346,7 @@ WZM, WHZ = -96.25, 8.75                        # the window: its -z side runs on
 LANDS = np.array(BLOCK_LANDS)
 BLK_M, BLK_H = (BLOCK_Z[0] + BLOCK_Z[1]) / 2, (BLOCK_Z[1] - BLOCK_Z[0]) / 2
 PAD_X, PAD_HZ = 58.5, 14.6
+LABEL_X, LABEL_T = 18.5, 1.9                   # the laser's panel: its middle, how far it stands out of the wall
 Y_PORT = R_OUT * sin(radians(D.COOLANT_PORTS[0]["angle"]))
 LOCK_U = np.array([R_LOCK_FACE * sin(radians(a)) for a in D.STATOR_LOCK["angles"]])
 LOCK_Z = D.STATOR_LOCK["z"]
@@ -452,6 +453,9 @@ def f_housing(x, y, z):
         q = max(meet(q - grow * 0.5, z - BZ1 - 3.0 - grow, 1.1), -46.0 - z)
         w = meet(min(w, q), (y - 161.0 + 1.3 * max(abs(x) - BX, z - BZ1)) / 1.64, 1.2)
         b = union(b, w, 2.5)
+        # a flat panel for the laser, on the side that faces the gearbox
+        w = max(abs(x - LABEL_X) - 14.9 - grow * 0.3, -46.0 - z)
+        b = union(b, meet(meet(w, y - 157.5, 2.0), z - BZ1 - LABEL_T - grow, 0.8), 1.2)
         d = union(d, max(b, y - Y_LID - ALLOW), 4.0)
         # its cavity, the lands for the terminal block, the window
         shrink = (Y_LID - y) * TDI
@@ -692,6 +696,22 @@ def marks_housing(m):
     m.lines([[0, 3.0, 0, 0.2], [-2.6, 0.2, 2.6, 0.2], [-1.7, -1.2, 1.7, -1.2], [-0.8, -2.6, 0.8, -2.6]],
             ((r(38.8), 38.8, -92.5), *RIGHT), 0.55, 0.4)
     m.ring(((r(38.8), 38.8, -92.5), *RIGHT), 4.6, 0.5, 0.4)
+    # what the laser wrote on the panel: a data matrix that a scanner reads, and the same in letters
+    from shapely.geometry import MultiPolygon, box
+    dark = m.book.add(P.BLACK_OXIDE, P.PLAIN)
+    n = np.array([0.0, TD, 1.0]) / sqrt(1 + TD * TD)
+    up = np.array([0.0, 1.0, -TD]) / sqrt(1 + TD * TD)
+    y0, a = 142.6, 0.54
+    fr = (np.array([LABEL_X - 13.6, y0, BZ1 + LABEL_T + (Y_LID - y0) * TD]), np.array([1.0, 0, 0]), up, n)
+    g = K.data_matrix("PCG-14 000 101 SN261222-0001")
+    runs = []
+    for i, row in enumerate(g):
+        e = np.flatnonzero(np.diff(np.r_[0, row.astype(int), 0]))
+        runs += [box(p * a, (len(g) - 1 - i) * a + 0.004, q * a, (len(g) - i) * a - 0.004) for p, q in zip(e[::2], e[1::2])]
+    m.printed(MultiPolygon(runs), fr, dark)
+    for k, t in enumerate(("PCG-14", "000 101", "22.12.2026", "SN 0001")):
+        o = fr[0] + 12.6 * fr[1] + (8.9 - 2.95 * k) * up
+        m.printed(m.strokes_of(t, 1.85, 0.27), (o, *fr[1:]), dark)
     # where the metal came in (below, on the DE flange) and where it ran over: the stubs are sheared off, a trace stays
     for a, half, w in ((270, 25.0, 2.3), (18, 6.5, 1.7), (162, 6.5, 1.7), (198, 6.5, 1.7), (342, 6.5, 1.7)):
         n = (cos(radians(a)), sin(radians(a)), 0.0)

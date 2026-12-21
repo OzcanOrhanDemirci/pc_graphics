@@ -30,7 +30,7 @@ public:
     // the computed field: one entry an operating point (assets/motor/gen/field.json)
     struct Load {
         std::string name;
-        float amps = 0.0f, torque = 0.0f, ripple = 0.0f;
+        float amps = 0.0f, torque = 0.0f, rpm = 0.0f;   // rpm: 0 below the base speed
         cudaTextureObject_t tex[3] = {0, 0, 0};
         std::vector<float> phase[3], torqueAt;   // against the rotor's step
     };

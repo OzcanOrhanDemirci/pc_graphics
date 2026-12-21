@@ -90,7 +90,7 @@ def motor(f=1.0, change=None):
 
 
 def task(t):
-    """One job of a worker: ("point", I, g, f, packs, change), ("best", I, f, change), ("bridge", change)."""
+    """One job of a worker: ("point", I, g, f, packs, change), ("packs", I, g), ("best", I, f, change), ("bridge", change)."""
     if stop():
         return t, None
     t0 = time.time()
@@ -99,6 +99,9 @@ def task(t):
             _, I, g, f, packs, change = t
             m = motor(f, change)
             r = F.solve_point(m, I, g, f, packs, stop)
+            r = str(r) if r else None
+        elif t[0] == "packs":
+            r = F.add_packs(motor(1.0), t[1], t[2], stop=stop)
             r = str(r) if r else None
         elif t[0] == "best":
             _, I, f, change = t
@@ -211,7 +214,7 @@ def pack(only=None, raw=True):
             mark.write_text(f"{I} {g}")
         done.append((n, I, g))
         log("raster", n, I, g)
-    files = T.write_field_json(pic, done, F.GEN)
+    files = T.write_field_json(pic, done, F.GEN, store("envelope"))
     extra = {}
     if store("envelope"):
         extra = dict(envelope=store("envelope"), maps=store("maps"))
@@ -237,6 +240,18 @@ def quick():
     return pack()
 
 
+def checks(names=None):
+    """The rows of docs/motor/dogrulama.json; one that fails does not take the others with it."""
+    import verify as V
+    for n in names or V.CHECKS:
+        if stop():
+            return
+        try:
+            V.write([n], log)
+        except Exception:
+            log("check", n, "FAILED", traceback.format_exc(limit=5))
+
+
 def sweep():
     log("sweep starts, pid", os.getpid(), "geometry", F.geometry_key(), "free", [round(x) for x in free_mb()], "MB")
     with pool() as p:
@@ -257,9 +272,11 @@ def sweep():
         import em_tables as T
         m = T.Maps()
         R, _ = T.resistance()
-        env = T.envelope(m, R)
+        env = T.envelope(m, R, speeds=np.arange(0, D.MAX_RPM + 1, 100))
         store("envelope", env)
         store("maps", dict(I_rms=m.Is, gamma=m.gs, ld_Wb=m.ld.tolist(), lq_Wb=m.lq.tolist(), torque_Nm=m.T.tolist()))
+        import em_loss
+        store("losses", em_loss.losses(log))
         weak = {}
         for n, rpm in (("w120", 12000), ("w180", 18000)):
             e = min(env, key=lambda x: abs(x["rpm"] - rpm))
@@ -282,15 +299,16 @@ def sweep():
         store("post", sorted(have.values(), key=lambda x: x["change"]["post"]))
         log("chosen bridge", b0)
     if not stop():
-        pack()
+        pack(raw=False)                                       # what is asked for first is out before the long tail
         import stress as S
         S.export(store("bridge"), store("post"))
-    # 6. checks that need the solver only
-    try:
-        import verify as V
-        V.night(stop, log)
-    except Exception:
-        log("verify:", traceback.format_exc(limit=5))
+        checks()
+    # 6. every grid point with its four packs, for the tables
+    with pool() as p:
+        run([("packs", I, g) for I in F.CURRENTS for g in F.GAMMAS if "Tpack" not in (F.load_point(I, g) or {"Tpack": 0})], p, "packs of the grid")
+    if not stop():
+        pack()
+        checks(("motor",))
     log("sweep ends", "(stopped)" if stop() else "")
 
 

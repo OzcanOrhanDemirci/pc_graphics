@@ -32,12 +32,23 @@
 | Kıpırtı (`titreme.py` tanımı: zamanda ikinci fark), göz yavaş kayarken | sargı 0,0007, rotor 0,0009 (Orman'ın DLSS'li hâli 0,0033-0,0047) |
 | İnce izler | canlı kare, 258 örnekli referansla aynı yerde aynı izi gösteriyor |
 
-Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` ve `stress.json`'da. İlk sonuçlar: 500 A'de
-350 Nm, dalgalanma %3,7; rotor sacında 18.000 d/dk'da en çok 332 MPa (en düşük akma 420 MPa).
+Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` ve `stress.json`'da; hepsi bizim hesabımız:
+
+- 500 A'de 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.400 d/dk'da 230 kW, 18.000 d/dk'da 130 kW.
+- Rotor sacında 18.000 d/dk'da en çok 332 MPa (köprüde 318); çeliğin en düşük akma sınırı 420. 1,2 kat aşırı hızda 420.
+- **Ölçülmüş motorla kıyas (2004 Prius, Oak Ridge):** hiçbir şey ayarlanmadan tepe tork yedi akımda ortalama %8,9
+  yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca ortalama %1,7.
+- Bağımsız çözücü (NGSolve) aynı anda 356,61 Nm, bizimki 356,62. Malzeme ve çizim ikisinde de bizim: çözücüyü sınar.
+
+## Yabancı göz (aynı gece, sahneyi yapmayan bir akıl, mühendis gibi)
+
+Bulduğu ağır hatalar düzeltildi: gerilme hızın karesiyle bütün olarak ölçekleniyordu (sıkı geçmenin payı büyümez),
+sökümde dört yerde parça parçanın içinden geçiyordu, klemens kutusu usta sırasıyla açılmıyordu, alan ve gerilme rengi
+boşluk duvarlarına da sürülüyordu. Kartların metin ve sayı düzeltmeleri ayrı bir turda (`C:/dev/parca-tezgah/metin`).
 
 ## Ne doğrulanmadı
 
-- Ölçülmüş bir motorla kıyas (2004 Prius, Oak Ridge) henüz yok; hesap sürüyor.
-- Bağımsız bir çözücüyle kıyas yok.
-- Fareyle bakış ve sol tıkla yaklaşma gerçek elle denenmedi; tekerlek, tuşlar ve yürüme işletim sisteminden denendi.
-- Monitörde gözle bakılmadı: ekran görüntüleri dosyadan okundu.
+- Boş kartta, gerçek monitörde kare hızı (ölçümler film çizilirken alındı: 18-53 fps).
+- Elle deneme: tekerlek, tuşlar, yürüme ve tıkla yaklaşma işletim sisteminden gönderilen girdiyle denendi, insan eliyle
+  değil.
+- Kayıplar ve verim hesaplanmadı; güç hava aralığındaki torktan, kayıplar düşülmeden.

@@ -1306,6 +1306,100 @@ def _extract_dense(v, tab, cnt):
     return V, T
 
 
+def data_matrix(text):
+    """ECC 200 (ISO/IEC 16022), square, ASCII encodation: a boolean grid, dark = True, row 0 on top."""
+    cw, i = [], 0
+    while i < len(text):
+        if text[i:i + 2].isdigit() and len(text[i:i + 2]) == 2:
+            cw.append(130 + int(text[i:i + 2]))
+            i += 2
+        else:
+            cw.append(ord(text[i]) + 1)
+            i += 1
+    n, data, ecc = next(q for q in ((10, 3, 5), (12, 5, 7), (14, 8, 10), (16, 12, 12), (18, 18, 14), (20, 22, 18), (22, 30, 20), (24, 36, 24),
+                                    (26, 44, 28)) if q[1] >= len(cw))
+    if len(cw) < data:
+        cw.append(129)
+    while len(cw) < data:
+        r = 129 + (149 * (len(cw) + 1)) % 253 + 1
+        cw.append(r if r <= 254 else r - 254)
+    exp, lg, x = [0] * 512, [0] * 256, 1
+    for k in range(255):
+        exp[k], lg[x] = x, k
+        x <<= 1
+        if x > 255:
+            x ^= 0x12D
+    for k in range(255, 512):
+        exp[k] = exp[k - 255]
+    mul = lambda a, b: exp[lg[a] + lg[b]] if a and b else 0
+    gen = [1]
+    for k in range(1, ecc + 1):
+        nxt = gen + [0]
+        for j, g in enumerate(gen):
+            nxt[j + 1] ^= mul(g, exp[k])
+        gen = nxt
+    rem = cw + [0] * ecc
+    for k in range(data):
+        f = rem[k]
+        for j in range(1, ecc + 1):
+            rem[k + j] ^= mul(gen[j], f)
+    code = cw + rem[data:]
+    m = n - 2
+    a = [[0] * m for _ in range(m)]
+
+    def bit(r, c, p, b):
+        if r < 0:
+            r, c = r + m, c + 4 - ((m + 4) % 8)
+        if c < 0:
+            c, r = c + m, r + 4 - ((m + 4) % 8)
+        a[r][c] = (p << 3) + b
+
+    def block(r, c, p):
+        for k, (dr, dc) in enumerate(((0, 0), (0, -1), (0, -2), (-1, 0), (-1, -1), (-1, -2), (-2, -1), (-2, -2))):
+            bit(r + dr, c + dc, p, k)
+
+    def corner(q, p):
+        for k, (r, c) in enumerate(q):
+            bit(r % m, c % m, p, 7 - k)
+    p, r, c = 1, 4, 0
+    while True:
+        if r == m and c == 0:
+            corner(((-1, 0), (-1, 1), (-1, 2), (0, -2), (0, -1), (1, -1), (2, -1), (3, -1)), p); p += 1
+        if r == m - 2 and c == 0 and m % 4:
+            corner(((-3, 0), (-2, 0), (-1, 0), (0, -4), (0, -3), (0, -2), (0, -1), (1, -1)), p); p += 1
+        if r == m - 2 and c == 0 and m % 8 == 4:
+            corner(((-3, 0), (-2, 0), (-1, 0), (0, -2), (0, -1), (1, -1), (2, -1), (3, -1)), p); p += 1
+        if r == m + 4 and c == 2 and m % 8 == 0:
+            corner(((-1, 0), (-1, -1), (0, -3), (0, -2), (0, -1), (1, -3), (1, -2), (1, -1)), p); p += 1
+        while True:
+            if r < m and c >= 0 and not a[r][c]:
+                block(r, c, p); p += 1
+            r, c = r - 2, c + 2
+            if not (r >= 0 and c < m):
+                break
+        r, c = r + 1, c + 3
+        while True:
+            if r >= 0 and c < m and not a[r][c]:
+                block(r, c, p); p += 1
+            r, c = r + 2, c - 2
+            if not (r < m and c >= 0):
+                break
+        r, c = r + 3, c + 1
+        if not (r < m or c < m):
+            break
+    if not a[m - 1][m - 1]:
+        a[m - 1][m - 1] = a[m - 2][m - 2] = 1
+    g = np.zeros((n, n), bool)
+    g[:, 0] = g[-1, :] = True
+    g[0, ::2] = True
+    g[1::2, -1] = True
+    for i in range(m):
+        for j in range(m):
+            v = a[i][j]
+            g[i + 1, j + 1] = v == 1 or (v > 7 and code[(v >> 3) - 1] >> (v & 7) & 1)
+    return g
+
+
 class Marks:
     """Lettering, date insert, box grid, ejector pins, the traces of the die's joints: raised (or sunk) on the cast skin."""
 
@@ -1477,6 +1571,31 @@ class Marks:
         V, N, T = flat_split(V, T, 35.0)
         self.up.append(solid(V, N, T, np.full(len(T), self.tag), flip=False))
         self.n += 1
+
+    def printed(self, shape, frame3, tag, H=0.012):
+        """A laser marking: a shapely shape laid on a flat piece of skin, a hair proud of it, in its own surface."""
+        from manifold3d import CrossSection, FillRule
+        O, A, C, N = (np.asarray(q, float) for q in frame3)
+        rings = []
+        for g in getattr(shape, "geoms", [shape]):
+            rings.append(np.asarray(g.exterior.coords)[:-1])
+            rings += [np.asarray(h.coords)[:-1] for h in g.interiors]
+        m = CrossSection([np.asarray(r, float) for r in rings], FillRule.EvenOdd).extrude(0.2 + H).to_mesh64()
+        V, T = np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts).astype(np.int64)
+        W = O + V[:, :1] * A + V[:, 1:2] * C + (V[:, 2:] - 0.2) * N
+        if np.dot(np.cross(A, C), N) < 0:
+            T = T[:, ::-1]
+        V, N_, T = flat_split(W, T, 25.0)
+        self.up.append(solid(V, N_, T, np.full(len(T), tag), flip=False))
+        self.n += 1
+
+    def strokes_of(self, s, size, w):
+        """A line of text as a shapely shape, its base line starting at the origin."""
+        from shapely.geometry import LineString
+        from shapely.ops import unary_union
+        gl, _ = self.glyphs(s, size)
+        return unary_union([LineString([(a * size + x * size, b * size), (c * size + x * size, d * size)]).buffer(w / 2, 6)
+                            for g, x, _w in gl for a, b, c, d in g])
 
     def onto(self, body):
         if self.up:

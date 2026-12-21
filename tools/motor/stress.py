@@ -436,6 +436,8 @@ def export(bridge=None, post=None, f=0.8, folder=GEN):
         out["bridge_curve"] = [dict(bridge_mm=b["change"]["bridge"], torque_Nm=b["torque_Nm"], psi_m_Wb=b["psi_m_Wb"], stress_max_speed_MPa=b["stress_max"]["bridge"],
                                     stress_overspeed_MPa=b["stress_over"]["bridge"], post_overspeed_MPa=b["stress_over"]["post"]) for b in bridge]
         out["bridge_chosen_mm"] = L.ROTOR["bridge"]
+        out["curves_note"] = dict(en="the spin alone, without the press fit (at overspeed the fit adds about 10 MPa in the bridge); torque of a single slice at 500 A, each point at its own best angle",
+                                  tr="yalnız dönme, sıkı geçme hariç (aşırı hızda geçme köprüye yaklaşık 10 MPa ekler); moment tek dilimin, 500 A'da, her nokta kendi en iyi açısında")
     if post:
         out["post_curve"] = [dict(post_mm=b["change"]["post"], torque_Nm=b["torque_Nm"], psi_m_Wb=b["psi_m_Wb"], stress_max_speed_MPa=b["stress_max"]["post"],
                                   stress_overspeed_MPa=b["stress_over"]["post"], bridge_overspeed_MPa=b["stress_over"]["bridge"]) for b in post]

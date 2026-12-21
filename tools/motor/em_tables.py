@@ -79,9 +79,42 @@ ASSUMPTIONS = dict(
         "1,8 T üstü, yayımlanmış son iki noktaya oturtulan doymaya yaklaşma yasası"])
 
 
-def write_field_json(pic, points, folder):
-    """points: list of (name, I, gamma)."""
-    files = []
+def torque_shares(d):
+    """How much of the torque the magnets make and how much the rotor's reluctance, from the linkages of the four packs:
+    magnet part = 3/2 p psi_m i_q with the magnets' linkage psi_m as it is without current; the rest is counted as
+    reluctance, so it also holds what saturation takes from the magnets' flux."""
+    z = F.load_point(0, 0)
+    psi = float(z["ld"].mean())
+    I, g = float(d["I"]), float(d["gamma"])
+    mag = float(np.mean([1.5 * P2 * psi * I * sqrt(2) * cos(radians(g - P2 * a)) for a in D.SKEW]))
+    T = float(d["Tpack"].mean())
+    return dict(magnet_Nm=mag, reluctance_Nm=T - mag, total_Nm=T, magnet_pct=100 * mag / T, psi_m_Wb=psi, kind="computed",
+                definition=dict(en="magnet part: 3/2 x pole pairs x no-load linkage x i_q, each pack at its own angle; the rest is counted as reluctance torque (cross-saturation included)",
+                                tr="mıknatıs payı: 3/2 x kutup çifti x akımsız akı bağı x i_q, her paket kendi açısında; gerisi relüktans momenti sayılır (çapraz doyma içinde)"))
+
+
+def rating(env, R):
+    """Peak torque, base speed, peak power from the envelope."""
+    top = max(e["torque_Nm"] for e in env)
+    base = max(e["rpm"] for e in env if e["torque_Nm"] > 0.999 * top)
+    pk = max(env, key=lambda e: e["power_kW"])
+    end = env[-1]
+    return dict(peak_torque_Nm=top, base_speed_rpm=base, peak_power_kW=pk["power_kW"], peak_power_rpm=pk["rpm"], power_at_max_speed_kW=end["power_kW"], torque_at_max_speed_Nm=end["torque_Nm"],
+                dc_voltage_V=D.V_DC, current_rms_A=D.I_MAX_RMS, phase_resistance_ohm=R, copper_loss_at_peak_torque_W=3 * R * D.I_MAX_RMS ** 2, kind="computed",
+                note=dict(en="torque at the air gap and power = torque x speed; the voltage limit (phase amplitude 800 / sqrt 3 V) counts the copper's resistance at 120 C, "
+                             "but copper, iron and friction losses are not taken off the power",
+                          tr="hava aralığındaki moment, güç = moment x hız; gerilim sınırında (faz genliği 800 / √3 V) bakırın 120 °C'deki direnci hesaba katıldı, "
+                             "ama bakır, demir ve sürtünme kayıpları güçten düşülmedi"))
+
+
+def write_field_json(pic, points, folder, env=None):
+    """points: list of (name, I, gamma); env: the torque-speed envelope if it has been worked out."""
+    files, extra = [], {}
+    full = next(((I, g) for n, I, g in points if n == "a500"), None)
+    if full:
+        extra["torque_shares"] = torque_shares(F.load_point(*full))
+    if env:
+        extra["rating"] = rating(env, resistance()[0])
     for name, I, g in points:
         d = F.load_point(I, g)
         if d is not None and (Path(folder) / f"field_{name}.bin").exists():
@@ -95,7 +128,7 @@ def write_field_json(pic, points, folder):
             B="the iron's own flux density; a slice without skew"),
         rotor_zero="pole 0's d axis on +x at theta = 0; slot 0's axis on +x", skew_deg=list(D.SKEW), pole_pairs=F.P2,
         phase_U_axis_deg=F.THETA_U, phases="U, V, W; +U slots 4 5, +V 8 9, +W 0 1 (mod 12), - six slots on; positive towards +z",
-        materials=MATERIALS, assumptions=ASSUMPTIONS, kind=KINDS, geometry=F.geometry_key(), files=files))
+        materials=MATERIALS, assumptions=ASSUMPTIONS, kind=KINDS, geometry=F.geometry_key(), **extra, files=files))
     return files
 
 
@@ -141,18 +174,29 @@ class Maps:
 RHO_CU = 1.724e-8 * (1 + 0.00393 * (D.COPPER_C - 20))                       # ohm m, IEC 60028 copper at 120 C
 
 
-def resistance():
-    """Phase resistance at 120 C, direct current. The end windings' length is an estimate until winding.json gives it."""
-    a = D.WIRE_W * D.WIRE_H - (4 - pi) * D.WIRE_R ** 2
-    end = 62.0                                                                # mm of conductor outside the core per side, estimate
+def conductor_length():
+    """Copper per slot conductor, mm, from the winding's own parts (winding_geom.py): the hairpins' wire length, two
+    conductors each, and the six jumpers shared among all 288. Without those files: the value they gave."""
+    import json
+    length, conductors = 0.0, 0
     try:
-        import json
-        w = json.loads((F.GEN / "winding.json").read_text(encoding="utf-8"))
-        end = float(w.get("end_length_mm", end))
-    except (OSError, ValueError):
-        pass
+        for f in sorted(F.GEN.glob("pin_*.json")) + sorted(F.GEN.glob("jumper_*.json")):
+            d = json.loads(f.read_text(encoding="utf-8"))
+            n = len(d["instances"]) if d.get("instances") else 1
+            length += n * float(d["length_mm"])
+            conductors += 2 * n if f.name.startswith("pin_") else 0
+    except (OSError, ValueError, KeyError):
+        conductors = 0
+    return length / conductors if conductors == D.SLOTS * D.LAYERS else 242.8
+
+
+def resistance():
+    """Phase resistance at 120 C, direct current, and the copper outside the core per conductor (mm). The phase leads
+    are left out."""
+    a = D.WIRE_W * D.WIRE_H - (4 - pi) * D.WIRE_R ** 2
+    l = conductor_length()
     n = D.SLOTS / D.PHASES * D.LAYERS / D.PARALLEL                            # conductors in series
-    return RHO_CU * n * (D.STACK_L + end) * 1e-3 / (a * 1e-6) / D.PARALLEL, end
+    return RHO_CU * n * l * 1e-3 / (a * 1e-6) / D.PARALLEL, l - D.STACK_L
 
 
 def envelope(m, R, vmax=D.V_DC / sqrt(3), imax=D.I_MAX_RMS, speeds=None):
