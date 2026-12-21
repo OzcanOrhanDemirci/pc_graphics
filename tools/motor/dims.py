@@ -118,8 +118,11 @@ SHIELD_BOLT_PCD = 260.0
 SHIELD_BOLT_ANGLE0 = 0.0      # degrees, the first bolt; the rest every 36: none at 90, where the phase leads rise
 LEAD_X = (-22.0, 0.0, 22.0)   # the three phase leads cross the housing's wall here (z LEAD_Z), between the bosses at
 LEAD_Z = -97.0                # 72 and 108 degrees, and spread to the terminals above y 142
-TERMINAL_X = (-36.0, 0.0, 36.0)
-TERMINAL_Y = 150.0
+LEAD_Y = 112.0                # they END here, on a flat tinned lug facing up with an M6 clinch nut under it: everything
+LEAD_REACH = 118.0            # of the winding stays inside this radius, or the stator could not slide out of the
+                              # housing along the axis
+TERMINAL_X = (-36.0, 0.0, 36.0)   # the terminal block's M8 studs in the box; three copper links, bolted from above
+TERMINAL_Y = 150.0                # through the window, join the lugs to them (they come out first)
 TERMINAL_Z = -72.0
 # what takes the torque's reaction and holds the sleeve along the axis (two o-rings do neither): dog-point set screws
 # through the housing's wall, in the dry zone behind the DE o-ring, into blind holes in the sleeve

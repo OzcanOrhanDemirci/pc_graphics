@@ -14,6 +14,7 @@
 
 #define MT_MAX_LIGHTS 12
 #define MT_PHASES 32          // the sub-pixel sequence's length (Halton 2, 3)
+#define MT_PROBE 128
 #define MT_ROOM_N 96          // the studio's light: texels a side of each of its six faces
 
 // tools/motor/pmesh.py's tables, the same order
@@ -115,6 +116,11 @@ struct MotorParams {
     // surface textures: slopes and their variances (x: across, y: along), tiling
     unsigned long long texBlast, texCast, texGrain, texFloor;
     float texBlastMm, texCastMm, texGrainMm, texFloorMm;
+
+    // the outline of the car it drives, drawn on the floor (its rear axle under the motor), and what is near the eye
+    float carGlow;            // its brightness, 0: none
+    float wheelAngle;         // how far the car's wheels have turned
+    float* probe;             // MT_PROBE distances round the eye, for walking without entering anything
 
     float exposure, bloomStrength, vignette, saturation, contrast;
     int debug;

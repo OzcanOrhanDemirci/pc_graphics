@@ -1,0 +1,88 @@
+{
+ "stages": [
+  {"tr": "Resolver kapağı", "en": "Resolver cover", "note_tr": "Altı M5 cıvata. Altında rotorun açısını okuyan sensör var.", "note_en": "Six M5 bolts. Under it sits the sensor that reads the rotor's angle."},
+  {"tr": "Resolver", "en": "Resolver", "note_tr": "Dört loblu saç rotor milde döner, 14 dişli stator onu dinler: dört lob, dört kutup çifti.", "note_en": "A four-lobed steel rotor turns on the shaft and a 14-tooth stator listens: four lobes for four pole pairs."},
+  {"tr": "Klemens kutusu", "en": "Terminal box", "note_tr": "Önce yüksek gerilim: kapak, üç turuncu kablo, üç bakır bağlantı. Bunlar çıkmadan stator gövdeden kayamaz.", "note_en": "High voltage first: the lid, three orange cables, three copper links. Until these are out the stator cannot slide from the housing."},
+  {"tr": "Arka kapak", "en": "Rear shield", "note_tr": "On M8 cıvata. Kapak rulmanın dış bileziğinden sıyrılır; dalgalı yay iki rulmanı önyükler.", "note_en": "Ten M8 bolts. The shield slides off the bearing's outer ring; the wave spring preloads both bearings."},
+  {"tr": "Ön kapak ve rotor birlikte", "en": "Front shield and rotor together", "note_tr": "Mıknatıslar rotoru statora çeker. Atölyede kılavuzla, eksenden kaçırmadan çekilir.", "note_en": "The magnets pull the rotor to the stator. In the workshop it is drawn out on a guide, dead on axis."},
+  {"tr": "Kapak ve rulmanlar", "en": "Shield and bearings", "note_tr": "Rulmanlar mile sıkı geçer, çektirmeyle alınır. Arkadakinin bilyeleri seramik: eviricinin kaçak akımı içinden geçemez.", "note_en": "The bearings are pressed on the shaft and come off with a puller. The rear one's balls are ceramic: the inverter's stray current cannot pass."},
+  {"tr": "Rotor", "en": "Rotor", "note_tr": "Dört saç paketi, her biri bir sonrakinden 1,875° dönük: tork dalgalanmasını söndürür. Mıknatıslar yuvalarından eksen boyunca çıkar.", "note_en": "Four lamination packs, each turned 1.875° from the next to cancel torque ripple. The magnets leave their pockets along the axis."},
+  {"tr": "Stator gövdeden", "en": "Stator out of the housing", "note_tr": "İki tespit vidası torkun tepkisini taşır. Onlar gevşeyince gömlek iki o-ring üstünde kayar.", "note_en": "Two set screws carry the torque's reaction. With them out the sleeve slides on its two o-rings."},
+  {"tr": "Soğutma gömleği", "en": "Cooling sleeve", "note_tr": "Statora sıcak geçme. Gömlek ısıtılınca genleşir ve bırakır.", "note_en": "Shrunk on the stator. Heated, the sleeve expands and lets go."},
+  {"tr": "Fabrika tersine: kaynaklar", "en": "The factory backwards: the welds", "note_tr": "Bundan sonrası atölyede yapılamaz. Tel uçları lazerle ikişer ikişer kaynaklıdır.", "note_en": "No workshop can go further. The wire ends are laser welded in pairs."},
+  {"tr": "Fabrika tersine: büküm", "en": "The factory backwards: the twist", "note_tr": "Uçlar katman katman, sırayla ters yönlere üç oluk bükülür. Burada geri açılıyorlar.", "note_en": "Layer by layer, in opposite directions, the ends are twisted three slots. Here they open again."},
+  {"tr": "Fabrika tersine: saç tokaları", "en": "The factory backwards: the hairpins", "note_tr": "Her tel, adını aldığı saç tokası gibi oluğa eksen boyunca itilir. Bitmiş sargı başka hiçbir yoldan çıkmaz.", "note_en": "Each wire is pushed into its slot along the axis, like the hairpin it is named after. A finished winding comes out no other way."},
+  {"tr": "Yalıtım ve saclar", "en": "Insulation and sheets", "note_tr": "Olukların aramid kâğıdı ve 0,27 mm'lik saclar. Sac inceldikçe girdap akımı azalır.", "note_en": "The slots' aramid paper and the 0.27 mm sheets. The thinner the sheet, the smaller the eddy currents."}
+ ],
+ "views": [
+  {"u": 0, "eye": [820, 1470, 1180], "at": [20, 1120, 0]},
+  {"u": 2, "eye": [-760, 1470, 1280], "at": [-60, 1130, 0]},
+  {"u": 3, "eye": [-420, 1720, 1380], "at": [-20, 1200, 0]},
+  {"u": 4, "eye": [-700, 1520, 1500], "at": [-120, 1160, 0]},
+  {"u": 5, "eye": [560, 1520, 1720], "at": [130, 1150, 0]},
+  {"u": 7, "eye": [320, 1560, 2150], "at": [60, 1180, 80]},
+  {"u": 9, "eye": [-380, 1620, 2500], "at": [-150, 1200, 60]},
+  {"u": 13, "eye": [-330, 1700, 2750], "at": [-190, 1210, 60]}
+ ],
+ "twist": [10.0, 11.0],
+ "key_window": {"pin_a*": [0.0, 0.6], "pin_b*": [0.2, 0.8], "pin_c*": [0.4, 1.0]},
+ "turning": {"shaft": 1, "rotor_pack": 1, "magnet*": 1, "end_plate*": 1, "stack_nut*": 1, "stack_washer*": 1, "lock_washer*": 1, "resolver_rotor": 1, "resolver_nut*": 1, "bearing_de_inner": 1, "bearing_nde_inner": 1, "bearing_de_cage*": 0.396, "bearing_nde_cage*": 0.396, "bearing_de_ball": 0.396, "bearing_nde_ball": 0.396},
+ "shown": {"rotor_sheet_s": [6.2, 99], "stator_sheet": [12.0, 99]},
+ "moves": [
+  {"part": ["bolt_resolver*", "bolt_m5*"], "at": [0.0, 0.7], "by": [0, 0, -190], "spin": -9, "stagger": 0.2},
+  {"part": ["resolver_cover", "oring_resolver*"], "at": [0.35, 1.0], "by": [0, 0, -140]},
+  {"part": ["resolver_cover"], "at": [1.0, 5.0], "by": [0, 0, -760]},
+  {"part": ["bolt_resolver*", "bolt_m5*"], "at": [1.0, 5.0], "by": [0, 0, -790]},
+
+  {"part": ["resolver_screw*", "bolt_m4*"], "at": [1.0, 1.5], "by": [0, 0, -120], "spin": -8, "stagger": 0.1},
+  {"part": ["resolver_stator"], "at": [1.25, 1.85], "by": [0, 0, -90]},
+  {"part": ["resolver_nut*"], "at": [1.35, 1.9], "by": [0, 0, -150], "spin": -5},
+  {"part": ["resolver_rotor"], "at": [1.55, 2.0], "by": [0, 0, -120]},
+  {"part": ["resolver_stator", "resolver_screw*", "bolt_m4*"], "at": [2.0, 5.0], "by": [0, 0, -700]},
+
+  {"part": ["terminal_cover", "gasket_terminal*", "oring_terminal*"], "at": [2.25, 2.7], "by": [0, 210, 0]},
+  {"part": ["bolt_terminal*", "bolt_m6*"], "at": [2.0, 2.6], "by": [0, 290, 0], "spin": 7, "stagger": 0.15},
+  {"part": ["hv_cable*", "hv_gland*"], "at": [2.45, 2.9], "by": [150, 0, 0]},
+  {"part": ["phase_link*", "link_bolt*", "terminal_nut*"], "at": [2.55, 3.0], "by": [0, 130, 0]},
+
+  {"part": ["bolt_nde*", "bolt_m8_nde*"], "at": [3.0, 3.6], "by": [0, 0, -190], "spin": -10, "stagger": 0.2},
+  {"part": ["shield_nde", "oring_shield_nde*"], "at": [3.4, 4.0], "by": [0, 0, -150]},
+  {"part": ["wave_spring"], "at": [3.5, 4.0], "by": [0, 0, -95]},
+  {"part": ["shield_nde", "bolt_nde*", "bolt_m8_nde*", "oring_shield_nde*"], "at": [4.0, 6.0], "by": [0, 0, -560]},
+  {"part": ["wave_spring"], "at": [4.0, 6.0], "by": [0, 0, -520]},
+
+  {"part": ["bolt_de*", "bolt_m8_de*"], "at": [4.0, 4.4], "by": [0, 0, 200], "spin": 10, "stagger": 0.12},
+  {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*", "shaft", "rotor_pack", "magnet*", "end_plate*", "stack_nut*", "stack_washer*", "lock_washer*", "bearing_*", "resolver_rotor", "resolver_nut*"], "at": [4.3, 5.0], "by": [0, 0, 330]},
+  {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*", "shaft", "rotor_pack", "magnet*", "end_plate*", "stack_nut*", "stack_washer*", "lock_washer*", "bearing_*", "resolver_rotor", "resolver_nut*"], "at": [4.95, 5.5], "by": [-340, 30, 0]},
+
+  {"part": ["shield_de", "seal_de*", "oring_shield_de*", "bolt_de*", "bolt_m8_de*"], "at": [5.3, 5.9], "by": [0, 0, 300]},
+  {"part": ["seal_de*"], "at": [5.6, 6.0], "by": [0, 0, -95]},
+  {"part": ["bearing_de*"], "at": [5.5, 6.0], "by": [0, 0, 165]},
+  {"part": ["bearing_nde*"], "at": [5.5, 6.0], "by": [0, 0, -330]},
+  {"part": ["resolver_rotor"], "at": [5.4, 6.0], "by": [0, 0, -270]},
+  {"part": ["resolver_nut*"], "at": [5.4, 6.0], "by": [0, 0, -290]},
+
+  {"part": ["stack_nut*"], "at": [6.0, 6.4], "by": [0, 0, -270], "spin": -6},
+  {"part": ["stack_washer*", "lock_washer*"], "at": [6.05, 6.45], "by": [0, 0, -250]},
+  {"part": ["end_plate_nde"], "at": [6.15, 6.6], "by": [0, 0, -230]},
+  {"part": ["rotor_pack"], "at": [6.25, 6.9], "by": [0, 0, -205], "group_size": 1, "by_group": [0, 0, 42]},
+  {"part": ["magnet*"], "at": [6.25, 6.9], "by": [0, 0, -205], "group_size": 32, "by_group": [0, 0, 42]},
+  {"part": ["magnet*"], "at": [6.7, 7.0], "by": [0, 0, -39]},
+  {"part": ["end_plate_de"], "at": [6.4, 6.95], "by": [0, 0, -32]},
+  {"part": ["shaft", "bearing_de*"], "at": [6.3, 6.95], "by": [0, 0, 60]},
+
+  {"part": ["lock_screw*"], "at": [7.0, 7.4], "by": [0, 0, 0], "out": 90, "spin": 6},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding"], "at": [7.25, 8.0], "by": [0, 0, -330]},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding"], "at": [7.8, 8.3], "by": [40, 130, 0]},
+
+  {"part": ["sleeve", "oring_sleeve*"], "at": [8.2, 9.0], "by": [0, 0, -210]},
+  {"part": ["weld*", "group:welds"], "at": [9.1, 9.9], "by": [0, 0, -34], "stagger": 0.5},
+  {"part": ["weld*", "group:welds"], "at": [9.9, 11.4], "by": [0, 0, -30]},
+
+  {"part": ["pin_c*"], "at": [11.0, 11.8], "by": [0, 0, 250]},
+  {"part": ["pin_b*"], "at": [11.1, 11.9], "by": [0, 0, 330]},
+  {"part": ["pin_a*"], "at": [11.2, 12.0], "by": [0, 0, 410]},
+  {"part": ["liner*"], "at": [12.0, 12.7], "by": [0, 0, -165]},
+  {"part": ["stator_sheet"], "at": [12.3, 13.0], "by": [0, 0, 6], "group_size": 1, "by_group": [0, 0, 5]}
+ ]
+}

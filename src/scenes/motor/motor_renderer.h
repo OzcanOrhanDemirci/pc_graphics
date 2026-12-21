@@ -44,8 +44,11 @@ public:
     bool enableDlss(bool on);
     bool dlssOn() const { return dlssOn_; }
     void render();
+    int keysOf(int part) const { return parts_[size_t(part)].rec.keys; }
     void download(std::vector<unsigned char>& rgba) const;
     unsigned int pickAt(int x, int y) const;
+    void probe(std::vector<float>& d);            // how near the parts are to the eye, all round it
+    static float3 probeDirection(int i);
     void release();
     int width() const { return width_; }
     int height() const { return height_; }
@@ -63,7 +66,7 @@ private:
     OptixModule module_ = nullptr;
     OptixPipeline pipeline_ = nullptr;
     std::vector<OptixProgramGroup> groups_;
-    CUdeviceptr rgRender_ = 0, rgRoom_ = 0, rgFinal_ = 0, miss_ = 0, hit_ = 0;
+    CUdeviceptr rgRender_ = 0, rgRoom_ = 0, rgFinal_ = 0, rgProbe_ = 0, miss_ = 0, hit_ = 0;
     OptixShaderBindingTable sbt_{};
     MotorParams* dParams_ = nullptr;
     cudaEvent_t ev_[4] = {};

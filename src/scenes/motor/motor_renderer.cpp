@@ -95,6 +95,7 @@ bool MotorRenderer::init(int width, int height, const std::string& root, std::st
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&dParams_), sizeof(MotorParams)));
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.badCount), sizeof(unsigned int)));
     CUDA_CHECK(cudaMemset(params.badCount, 0, sizeof(unsigned int)));
+    CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.probe), MT_PROBE * sizeof(float)));
     // the studio's irradiance: the half that is read, the half a pass writes
     const size_t room = size_t(12) * MT_ROOM_N * MT_ROOM_N * sizeof(float4);
     CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.roomE), room));
@@ -157,16 +158,16 @@ bool MotorRenderer::compile(std::string& log) {
         log = std::string("optixModuleCreate: ") + optixGetErrorString(r) + "\n" + olog;
         return false;
     }
-    const char* rg[3] = {"__raygen__render", "__raygen__room", "__raygen__final"};
-    std::vector<OptixProgramGroupDesc> d(5);
+    const char* rg[4] = {"__raygen__render", "__raygen__room", "__raygen__final", "__raygen__probe"};
+    std::vector<OptixProgramGroupDesc> d(6);
     for (auto& x : d) std::memset(&x, 0, sizeof(x));
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         d[size_t(i)].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
         d[size_t(i)].raygen.module = module;
         d[size_t(i)].raygen.entryFunctionName = rg[i];
     }
-    d[3].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;       // traversal only: no programs
-    d[4].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
+    d[4].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;       // traversal only: no programs
+    d[5].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
     std::vector<OptixProgramGroup> groups(d.size());
     OptixProgramGroupOptions go{};
     olen = sizeof(olog);
@@ -201,8 +202,9 @@ bool MotorRenderer::compile(std::string& log) {
     record(groups_[0], rgRender_);
     record(groups_[1], rgRoom_);
     record(groups_[2], rgFinal_);
-    record(groups_[3], miss_);
-    record(groups_[4], hit_);
+    record(groups_[3], rgProbe_);
+    record(groups_[4], miss_);
+    record(groups_[5], hit_);
     sbt_ = {};
     sbt_.missRecordBase = miss_;
     sbt_.missRecordStrideInBytes = sizeof(Record);
@@ -510,6 +512,18 @@ unsigned int MotorRenderer::pickAt(int x, int y) const {
     return v;
 }
 
+float3 MotorRenderer::probeDirection(int i) {
+    const float z = 1.0f - (2.0f * i + 1.0f) / MT_PROBE, r = std::sqrt(std::max(0.0f, 1.0f - z * z)), phi = 2.399963f * i;
+    return make_float3(r * std::cos(phi), z, r * std::sin(phi));
+}
+void MotorRenderer::probe(std::vector<float>& d) {
+    d.assign(MT_PROBE, 5000.0f);
+    if (!params.handle) return;
+    launch(rgProbe_, MT_PROBE, 1, 1);
+    CUDA_CHECK(cudaStreamSynchronize(cudaStream_t(stream_)));
+    CUDA_CHECK(cudaMemcpy(d.data(), params.probe, MT_PROBE * sizeof(float), cudaMemcpyDeviceToHost));
+}
+
 void MotorRenderer::release() {
     if (!context_) return;
     cudaDeviceSynchronize();
@@ -533,9 +547,10 @@ void MotorRenderer::release() {
     cudaFree(params.output);
     cudaFree(params.pick);
     cudaFree(params.badCount);
+    cudaFree(params.probe);
     cudaFree(params.roomE);
     cudaFree(dParams_);
-    for (CUdeviceptr p : {rgRender_, rgRoom_, rgFinal_, miss_, hit_}) cudaFree(reinterpret_cast<void*>(p));
+    for (CUdeviceptr p : {rgRender_, rgRoom_, rgFinal_, rgProbe_, miss_, hit_}) cudaFree(reinterpret_cast<void*>(p));
     if (pipeline_) optixPipelineDestroy(pipeline_);
     for (auto g : groups_) optixProgramGroupDestroy(g);
     if (module_) optixModuleDestroy(module_);

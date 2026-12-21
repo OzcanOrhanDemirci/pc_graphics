@@ -528,6 +528,42 @@ DEV void surface(const Hit& h, float3 d, float w, bool detail, Surf& s, float3& 
     s.b = xfVector(I.now, s.b);
 }
 
+// the car's outline on the floor, seen from above: a distance to its lines (mm). Its rear axle runs under the motor,
+// along x; the car points into the hall (-z)
+DEV float sdRound(float2 p, float2 h, float r) {
+    const float2 q = make_float2(fabsf(p.x) - h.x + r, fabsf(p.y) - h.y + r);
+    const float a = fmaxf(q.x, 0.0f), b = fmaxf(q.y, 0.0f);
+    return sqrtf(a * a + b * b) + fminf(fmaxf(q.x, q.y), 0.0f) - r;
+}
+DEV float carLines(float x, float z, float w) {
+    // the body narrows towards its nose and tail
+    const float cz = z + 1330.0f, ends = fabsf(cz) / 2280.0f;
+    const float half = 930.0f - 150.0f * ends * ends * ends * ends;
+    float L = 0.0f;
+    auto draw = [&](float d, float width, float k) {
+        const float a = fmaxf(width, 0.6f * w);
+        L = fmaxf(L, k * (width / a) * (1.0f - smoothstepf(0.5f * a, 0.5f * a + fmaxf(w, 0.6f), fabsf(d))));
+    };
+    const float sx = x * 930.0f / half;
+    draw(sdRound(make_float2(sx, cz), make_float2(930.0f, 2280.0f), 520.0f), 9.0f, 1.0f);
+    draw(sdRound(make_float2(sx, z + 1050.0f), make_float2(700.0f, 1150.0f), 330.0f), 4.0f, 0.45f);        // the cabin's glass
+    for (int k = 0; k < 2; ++k) {
+        const float az = k ? -2800.0f : 0.0f;
+        for (int i = 0; i < 2; ++i) {
+            const float wx = x - (i ? 800.0f : -800.0f);
+            const float d = sdRound(make_float2(wx, z - az), make_float2(112.0f, 330.0f), 34.0f);
+            draw(d, 6.0f, k ? 0.6f : 1.0f);
+            if (d < 0.0f && k == 0) {
+                // the driven wheels' tread, running with the motor
+                const float s = fracf((z - az) / 66.0f + params.wheelAngle * (330.0f / 66.0f));
+                L = fmaxf(L, 0.55f * (1.0f - smoothstepf(7.0f, 7.0f + w, fabsf(s - 0.5f) * 66.0f)));
+            }
+        }
+    }
+    if (fabsf(x) < 690.0f && fabsf(x) > 60.0f) draw(z, 7.0f, 1.0f);                                          // the half shafts
+    return L;
+}
+
 // the studio's own floor and walls when the eye sees them
 DEV void roomSurface(int face, float3 p, float3 d, float w, Surf& s) {
     s.p = p;
@@ -541,6 +577,15 @@ DEV void roomSurface(int face, float3 p, float3 d, float w, Surf& s) {
     s.coat = face == 2 ? 0.045f : 0.0f;
     s.coatA = 0.09f;
     s.glow = make_float3(0, 0, 0);
+    if (face == 2) {
+        // sealed concrete: clouds and fine grain in its tone, the gloss uneven as a mop leaves it
+        const float3 q = make_float3(p.x, 0.0f, p.z);
+        const float4 a = noised(q * (1.0f / 900.0f), 41u), b = noised(q * (1.0f / 210.0f), 42u);
+        const float g = w < 6.0f ? noised(q * (1.0f / 7.0f), 43u).w * (1.0f - w / 6.0f) : 0.0f;
+        s.albedo = s.albedo * (1.0f + 0.16f * a.w + 0.10f * b.w + 0.10f * g);
+        s.coatA = 0.085f * (1.0f + 0.35f * b.w + 0.25f * a.w);
+        if (params.carGlow > 0.0f) s.glow = make_float3(1.0f, 0.62f, 0.34f) * (params.carGlow * carLines(p.x, p.z, w));
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ how it reflects
@@ -773,7 +818,10 @@ extern "C" __global__ void __raygen__render() {
         Rng rng = {hash2(px, py * 0x1F123BB5u), params.frame, 0u};
         float3 sum = make_float3(0, 0, 0);
         float tSum = 0.0f, tN = 0.0f;
-        for (int k = 0; k < params.spp; ++k) {
+        // the walls' light is computed already and no part throws a shadow that far: no paths there, no noise
+        const bool still = pick == 0xFFFFFFFFu && face != 2;
+        if (still) sum = roomRadiance(face, now) * float(params.spp);
+        for (int k = 0; k < params.spp && !still; ++k) {
             rng.idx = params.frame * unsigned(params.spp) + unsigned(k);
             rng.dim = 0u;
             float gt;
@@ -822,6 +870,14 @@ extern "C" __global__ void __raygen__render() {
     surf2Dwrite(depth, cudaSurfaceObject_t(params.gDepth), int(px * sizeof(float)), int(py));
     surf2Dwrite(mv, cudaSurfaceObject_t(params.gMotion), int(px * sizeof(float2)), int(py));
     surf2Dwrite(hitT, cudaSurfaceObject_t(params.gHitT), int(px * sizeof(float)), int(py));
+}
+
+// how near anything is to the eye, in MT_PROBE directions spread over the sphere
+extern "C" __global__ void __raygen__probe() {
+    const int i = int(optixGetLaunchIndex().x);
+    const float z = 1.0f - (2.0f * i + 1.0f) / MT_PROBE, r = sqrtf(fmaxf(0.0f, 1.0f - z * z)), phi = 2.399963f * i;
+    const Hit h = trace(params.eye, make_float3(r * cosf(phi), z, r * sinf(phi)), 0.0f, 5000.0f, 0xFFu);
+    params.probe[i] = h.hit ? h.t : 5000.0f;
 }
 
 // ------------------------------------------------------------------------------------------------ the studio's light

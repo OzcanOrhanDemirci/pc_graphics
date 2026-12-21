@@ -101,6 +101,7 @@ bool MotorApp::loadParts(std::string& err) {
     // the motor's axis level, the drive end to the right: world x = z, y = y + height, z = -x
     const float H = cfg.f("axis.height", 1150.0f);
     toWorld_ = {0, 0, 1, 0, 0, 1, 0, H, -1, 0, 0, 0};
+    if (!seq.load(root + "/scenes/motor_sequence.json", err)) return false;
     std::vector<MotorPartInfo> good;
     for (auto& p : parts) {
         MotorMeshCPU m;
@@ -109,7 +110,11 @@ bool MotorApp::loadParts(std::string& err) {
             std::fprintf(stderr, "motor: %s\n", e.c_str());   // a part being written again: the others still show
             continue;
         }
-        const int k = R.addPart(m, 0.0f, 1.0f);
+        float a, b;
+        seq.keyWindow(p.id, a, b);
+        const int k = R.addPart(m, a, b);
+        keyA_.push_back(a);
+        keyB_.push_back(m.keys > 1 ? b : -1.0f);
         for (size_t c = 0; c < p.places.size(); ++c) {
             MotorInstance i;
             i.part = k;
@@ -123,6 +128,7 @@ bool MotorApp::loadParts(std::string& err) {
         good.push_back(std::move(p));
     }
     parts = std::move(good);
+    seq.link(parts);
     return !parts.empty();
 }
 
@@ -162,15 +168,39 @@ void MotorApp::applyLook() {
 
 void MotorApp::bakeRoom() { R.bakeRoom(cfg.i("room.passes", 5)); }
 
-void MotorApp::pose(float s, bool jump) {
-    (void)s;
-    for (auto& i : insts) {
-        i.last = i.now;
-        i.keyLast = i.key;
-        if (jump) i.last = i.now;
+void MotorApp::pose(float u, float angle, bool jump) {
+    const float t = seq.twist(u);
+    for (size_t i = 0; i < insts.size(); ++i) {
+        MotorInstance& x = insts[i];
+        const MotorPartInfo& p = parts[size_t(instPart[i])];
+        x.last = x.now;
+        x.keyLast = x.key;
+        if (!p.world) {
+            bool hidden = false;
+            x.now = mulMat(toWorld_, seq.place(p, instCopy[i], u, angle, hidden));
+            x.hidden = hidden;
+            const float a = keyA_[size_t(x.part)], b = keyB_[size_t(x.part)];
+            if (b > a) x.key = std::clamp((t - a) / (b - a), 0.0f, 1.0f) * float(std::max(0, R.keysOf(x.part) - 1));
+        }
+        if (jump) {
+            x.last = x.now;
+            x.keyLast = x.key;
+        }
     }
-    R.params.time = 0.0f;
+    R.params.time = t;
     R.place(insts);
+}
+
+float3 MotorApp::partMiddle(int i) const {
+    const MotorInstance& x = insts[size_t(i)];
+    const MotorPartInfo& p = parts[size_t(instPart[size_t(i)])];
+    const float3 m = (p.lo + p.hi) * 0.5f;
+    return make_float3(x.now[0] * m.x + x.now[1] * m.y + x.now[2] * m.z + x.now[3], x.now[4] * m.x + x.now[5] * m.y + x.now[6] * m.z + x.now[7],
+                       x.now[8] * m.x + x.now[9] * m.y + x.now[10] * m.z + x.now[11]);
+}
+float MotorApp::partRadius(int i) const {
+    const MotorPartInfo& p = parts[size_t(instPart[size_t(i)])];
+    return 0.5f * length(p.hi - p.lo);
 }
 
 void MotorApp::render(float dt) {
@@ -185,6 +215,8 @@ void MotorApp::render(float dt) {
     p.V = u * th;
     p.pixelAngle = 2.0f * th / float(height);
     p.exposure = std::exp2(cfg.f("exposure", 0.0f) + exposureEv);
+    p.wheelAngle = wheelAngle;
+    p.carGlow = cfg.f("car.glow", 0.5f) * carShown;
     const unsigned int ph = frame_ % MT_PHASES;
     auto halton = [](unsigned int i, unsigned int b) {
         float g = 1.0f, v = 0.0f;
@@ -263,6 +295,8 @@ void MotorApp::release() {
     parts.clear();
     instPart.clear();
     instCopy.clear();
+    keyA_.clear();
+    keyB_.clear();
 }
 
 // --------------------------------------------------------------------------------------------------- command line
@@ -275,6 +309,8 @@ int runMotorCli(int argc, char** argv) {
     int passes = 0, dlss = 48;
     float3 move = make_float3(0, 0, 0);
     int frames = 0;
+    float angle = 0.0f, ds = 0.0f, da = 0.0f;
+    bool guided = false;
     auto vec = [](const char* t) {
         float3 v{0, 0, 0};
         std::sscanf(t, "%f,%f,%f", &v.x, &v.y, &v.z);
@@ -292,6 +328,10 @@ int runMotorCli(int argc, char** argv) {
         else if (k == "--spp") passes = std::atoi(arg());
         else if (k == "--dlss") dlss = std::atoi(arg());
         else if (k == "--move") move = vec(arg());
+        else if (k == "--angle") angle = float(std::atof(arg())) * 0.0174533f;
+        else if (k == "--ds") ds = float(std::atof(arg()));
+        else if (k == "--da") da = float(std::atof(arg())) * 0.0174533f;
+        else if (k == "--guided") guided = true;   // the sequence's own eye at this place in it
         else if (k == "--frames") frames = std::atoi(arg());
         else if (k == "--size") {
             if (std::sscanf(arg(), "%dx%d", &a.width, &a.height) != 2) return 2;
@@ -312,10 +352,12 @@ int runMotorCli(int argc, char** argv) {
         return 1;
     }
     a.applyLook();
-    a.pose(s, true);
+    a.pose(s, angle, true);
     a.bakeRoom();
     const double t2 = nowMs();
     std::printf("%s\nprogram %.0f ms, parcalar ve salon %.0f ms\n", a.summary().c_str(), t1 - t0, t2 - t1);
+    if (guided) a.seq.view(s, eye, at);
+    a.carShown = std::clamp(1.0f - s, 0.0f, 1.0f);
     a.cam.eye = eye;
     a.cam.fovY = fov;
     a.cam.lookAt(at);
@@ -337,7 +379,7 @@ int runMotorCli(int argc, char** argv) {
         unsigned int bad = 0;
         const int n = std::max(dlss, 1);
         for (int k = 0; k < n; ++k) {
-            a.pose(s);
+            a.pose(s, angle);
             a.render(1.0f / 60.0f);
             if (k >= n / 2) sum += a.R.renderMs, sumD += a.R.dlssMs;
             bad += a.R.badSamples;
@@ -347,7 +389,9 @@ int runMotorCli(int argc, char** argv) {
         // the eye moving: a row of frames for the flicker tools
         for (int k = 0; k < frames; ++k) {
             a.cam.eye += move;
-            a.pose(s);
+            s += ds;
+            angle += da;
+            a.pose(s, angle);
             a.render(1.0f / 60.0f);
             char b[64];
             std::snprintf(b, sizeof(b), "_%03d", k);

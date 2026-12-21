@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "scenes/motor/motor_parts.h"
 #include "scenes/motor/motor_renderer.h"
+#include "scenes/motor/motor_sequence.h"
 
 #include <string>
 #include <vector>
@@ -28,14 +29,19 @@ public:
     std::vector<MotorInstance> insts;
     std::vector<int> instPart, instCopy;   // of each instance: its part, its number among the copies
     float exposureEv = 0.0f;
+    float wheelAngle = 0.0f;               // the car's wheels, turned with the motor through its gears
+    float carShown = 1.0f;                 // the car's outline: there while the motor is together
 
     void loadConfig();
     bool initRenderer(std::string& err);
     bool loadParts(std::string& err);      // reads every part's surface and gives it to the card
     void applyLook();                      // materials, lights, display settings from cfg
     void bakeRoom();
-    // the take-apart sequence at s (0 together .. 1 apart): every copy's place
-    void pose(float s, bool jump = false);
+    MotorSequence seq;
+    // the take-apart sequence at u (0 together .. seq.end() apart), the rotor turned by angle (radians): every copy's place
+    void pose(float u, float angle, bool jump = false);
+    float3 partMiddle(int instance) const;   // in the world, now
+    float partRadius(int instance) const;
     void render(float dt);
     bool setDlss(bool on);
     void restartHistory() { havePrev_ = false; }
@@ -45,6 +51,7 @@ public:
 
 private:
     Mat34 toWorld_ = identity34();
+    std::vector<float> keyA_, keyB_;         // per part: when in the twist it turns
     unsigned int frame_ = 0;
     bool havePrev_ = false;
     float3 prevEye_{0, 0, 0}, prevU_{0, 0, 0}, prevV_{0, 0, 0}, prevW_{0, 0, 1};

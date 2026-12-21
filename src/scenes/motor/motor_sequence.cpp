@@ -1,0 +1,162 @@
+#include "scenes/motor/motor_sequence.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+float ease(float x) {
+    x = std::clamp(x, 0.0f, 1.0f);
+    return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
+}
+float3 v3(const Json& j) { return make_float3(float(j[size_t(0)].number()), float(j[size_t(1)].number()), float(j[size_t(2)].number())); }
+// a rule's name: a part's id, an id's beginning with *, or group:<name>
+bool matches(const std::string& rule, const MotorPartInfo& p) {
+    if (rule.rfind("group:", 0) == 0) return p.group == rule.substr(6);
+    if (!rule.empty() && rule.back() == '*') return p.id.compare(0, rule.size() - 1, rule, 0, rule.size() - 1) == 0;
+    return p.id == rule;
+}
+
+}   // namespace
+
+bool MotorSequence::load(const std::string& path, std::string& err) {
+    Json j;
+    if (!Json::load(path, j, &err)) return false;
+    *this = MotorSequence();
+    for (const Json& s : j["stages"].items) {
+        SeqStage g;
+        g.name[0] = s["tr"].text();
+        g.name[1] = s["en"].text();
+        g.note[0] = s["note_tr"].text();
+        g.note[1] = s["note_en"].text();
+        stages.push_back(g);
+    }
+    for (const Json& v : j["views"].items) views.push_back({float(v["u"].number()), v3(v["eye"]), v3(v["at"])});
+    for (const Json& m : j["moves"].items) {
+        Move a;
+        a.u0 = float(m["at"][size_t(0)].number());
+        a.u1 = float(m["at"][size_t(1)].number(a.u0 + 1.0));
+        a.by = v3(m["by"]);
+        a.spin = float(m["spin"].number());
+        a.stagger = float(m["stagger"].number());
+        a.out = float(m["out"].number());
+        a.groupSize = int(m["group_size"].number());
+        a.byGroup = v3(m["by_group"]);
+        if (m.has("copies")) {
+            a.first = int(m["copies"][size_t(0)].number());
+            a.last = int(m["copies"][size_t(1)].number());
+        }
+        // one move may name several parts
+        std::vector<std::string> names;
+        if (m["part"].type == Json::Type::Array)
+            for (const Json& n : m["part"].items) names.push_back(n.text());
+        else names.push_back(m["part"].text());
+        for (const std::string& n : names) {
+            a.part = n;
+            moves_.push_back(a);
+        }
+    }
+    auto rules = [&](const char* key, std::vector<Rule>& out) {
+        for (const auto& [name, v] : j[key].fields) {
+            Rule r;
+            r.part = name;
+            r.value[0] = v.type == Json::Type::Array ? float(v[size_t(0)].number()) : float(v.number());
+            r.value[1] = v.type == Json::Type::Array ? float(v[size_t(1)].number()) : 0.0f;
+            out.push_back(r);
+        }
+    };
+    rules("turning", turning_);
+    rules("shown", hide_);
+    rules("key_window", keys_);
+    twistFrom = float(j["twist"][size_t(0)].number());
+    twistTo = float(j["twist"][size_t(1)].number());
+    return !stages.empty();
+}
+
+void MotorSequence::link(const std::vector<MotorPartInfo>& parts) {
+    of_.assign(parts.size(), {});
+    hideOf_.assign(parts.size(), {});
+    turn_.assign(parts.size(), 0.0f);
+    ids_.clear();
+    for (size_t p = 0; p < parts.size(); ++p) {
+        ids_.push_back(parts[p].id);
+        for (size_t m = 0; m < moves_.size(); ++m)
+            if (matches(moves_[m].part, parts[p])) of_[p].push_back(int(m));
+        for (const Rule& r : turning_)
+            if (matches(r.part, parts[p])) turn_[p] = r.value[0];
+        for (size_t h = 0; h < hide_.size(); ++h)
+            if (matches(hide_[h].part, parts[p])) hideOf_[p].push_back(int(h));
+    }
+}
+
+void MotorSequence::keyWindow(const std::string& id, float& a, float& b) const {
+    a = 0.0f;
+    b = 1.0f;
+    MotorPartInfo p;
+    p.id = id;
+    for (const Rule& r : keys_)
+        if (matches(r.part, p)) {
+            a = r.value[0];
+            b = r.value[1];
+        }
+}
+
+float MotorSequence::twist(float u) const {
+    if (twistTo <= twistFrom) return 0.0f;
+    // evenly in time, soft at both ends: the forming tool's own pace
+    return ease((u - twistFrom) / (twistTo - twistFrom));
+}
+
+Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, float angle, bool& hidden) const {
+    size_t k = 0;
+    while (k < ids_.size() && ids_[k] != p.id) ++k;
+    hidden = false;
+    const Mat34& base = p.places[size_t(c)];
+    if (k >= ids_.size()) return base;
+    for (int h : hideOf_[k])
+        if (u < hide_[size_t(h)].value[0] || u > hide_[size_t(h)].value[1]) hidden = true;
+    // the copy's own middle: what it turns about, and which way is out
+    const float3 m = (p.lo + p.hi) * 0.5f;
+    const float3 mid = make_float3(base[0] * m.x + base[1] * m.y + base[2] * m.z + base[3], base[4] * m.x + base[5] * m.y + base[6] * m.z + base[7],
+                                   base[8] * m.x + base[9] * m.y + base[10] * m.z + base[11]);
+    float3 off = make_float3(0, 0, 0);
+    Mat34 place = base;
+    const int n = std::max(1, int(p.places.size()));
+    for (int i : of_[k]) {
+        const Move& a = moves_[size_t(i)];
+        if (c < a.first || c > a.last) continue;
+        const int first = a.first, count = std::min(a.last, n - 1) - first + 1;
+        const float late = a.stagger > 0.0f && count > 1 ? a.stagger * float(c - first) / float(count - 1) : 0.0f;
+        const float len = std::max(1e-3f, a.u1 - a.u0 - a.stagger);
+        const float e = ease((u - a.u0 - late) / len);
+        if (e <= 0.0f) continue;
+        float3 by = a.by;
+        if (a.groupSize > 0) by += a.byGroup * float(c / a.groupSize);
+        const float r = std::sqrt(mid.x * mid.x + mid.y * mid.y);
+        if (a.out != 0.0f && r > 1e-3f) by += make_float3(mid.x / r, mid.y / r, 0.0f) * a.out;
+        off += by * e;
+        if (a.spin != 0.0f) {
+            const float3 ax = std::fabs(by.z) >= std::max(std::fabs(by.x), std::fabs(by.y)) ? make_float3(0, 0, 1) : normalize(by);
+            place = mulMat(rotation34(ax, a.spin * 6.2831853f * e, mid), place);
+        }
+    }
+    if (turn_[k] != 0.0f && angle != 0.0f) place = mulMat(rotation34(make_float3(0, 0, 1), angle * turn_[k], make_float3(0, 0, 0)), place);
+    place[3] += off.x;
+    place[7] += off.y;
+    place[11] += off.z;
+    return place;
+}
+
+void MotorSequence::view(float u, float3& eye, float3& at) const {
+    if (views.empty()) return;
+    size_t k = 0;
+    while (k + 1 < views.size() && views[k + 1].u <= u) ++k;
+    if (k + 1 >= views.size()) {
+        eye = views.back().eye;
+        at = views.back().at;
+        return;
+    }
+    const float t = ease((u - views[k].u) / std::max(1e-4f, views[k + 1].u - views[k].u));
+    eye = views[k].eye + (views[k + 1].eye - views[k].eye) * t;
+    at = views[k].at + (views[k + 1].at - views[k].at) * t;
+}
