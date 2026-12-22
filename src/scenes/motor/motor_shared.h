@@ -6,6 +6,8 @@
 // lathe's axis and feed, the cutter's radius and path) and the marks are computed at the hit, filtered to the pixel's
 // footprint, so they stay true at any closeness and turn into anisotropic gloss far away.
 #pragma once
+#include "scenes/motor/motor_words_shared.h"
+#include "shared/display.h"
 #include "shared/vec.h"
 
 #if !defined(__CUDACC_RTC__)
@@ -230,7 +232,29 @@ struct MotorParams {
     int scanOn, view2;
     float3 scanN;
     float scanD, scanLine;
+
+    // a film's words (motor_words_shared.h); with none shown `words` is 0 and nothing of this is looked at
+    OptixTraversableHandle words;
+    const MWord* word;
+    const MPage* page;
+    int nPages;
+    float4* wordLight;        // the lamps' light on the pages, grid after grid
+    int wordLightN;
+    float wordGain;           // .. an irradiance to the share of full light it makes
+    const float4* wordLayer;  // what the eye sees of the pages: radiance times coverage, coverage
+    const float3* wordTaps;   // MT_WORD_TAPS places round a pixel's middle, their weights
+    float4* wordHdr;          // the picture with the words in it
+    int wordX, wordY;         // the part of it they stand in begins here
     int debug;
     unsigned int* badCount;
     unsigned int layout;      // sizeof(MotorParams): the device program checks it agrees
 };
+
+// what the screen shows of a radiance (after the exposure), in linear light
+HD float3 developed(float3 c, float contrast, float saturation) {
+    c = agx(fmaxf3(c, make_float3(0, 0, 0)));
+    // AgX alone is pale and flat: a gentle S about the middle, and colour
+    c = make_float3(powf(fmaxf(c.x, 0.0f), contrast), powf(fmaxf(c.y, 0.0f), contrast), powf(fmaxf(c.z, 0.0f), contrast));
+    const float Y = luminance709(c);
+    return fmaxf3(make_float3(Y, Y, Y) + (c - make_float3(Y, Y, Y)) * saturation, make_float3(0, 0, 0));
+}

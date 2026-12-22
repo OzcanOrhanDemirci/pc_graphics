@@ -85,6 +85,8 @@ public:
     float3 scanN{0, 1, 0};
     float scanD = 0.0f, scanLine = 0.0f;
     std::vector<std::string> lampNames;
+    // a film's words in this frame: what its track says of each object of the words file; one it does not name is not there
+    void say(const Json& channels, int frame);
     // every lamp turned up or down together, and each by itself; the hall's own light follows (baked again for the second)
     void dim(float all, const std::vector<float>& each, bool bakeAnyway = false);
 

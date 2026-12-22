@@ -3,6 +3,7 @@
 //                      process that made it, and `spp` light paths from there; the guides DLSS Ray Reconstruction reads
 //   __raygen__room     the studio's own light: the irradiance of its six faces, once at load
 //   __raygen__final    exposure, glare, AgX, sRGB, a fixed dither
+//   (and for a film that brings words two more, device/motor_words.h)
 // Lengths are millimetres. There is no any-hit and no closest-hit program: traversal only, everything is shaded here.
 #include <optix.h>
 
@@ -1263,6 +1264,44 @@ DEV bool sampleLobe(const Surf& s, const Lobes& L, float uc, float u1, float u2,
     return dot(dir, s.ng) > 0.0f;
 }
 
+// ------------------------------------------------------------------------------------------------ the display
+// a radiance of the picture as the screen shows it, in linear light: the lens's glare over it, exposure, vignette, AgX
+DEV float3 seenAs(float3 c, unsigned int px, unsigned int py) {
+    if (params.bloom) {
+        const int bw = int(params.width / 2), bh = int(params.height / 2);
+        const float fx = clampf((float(px) + 0.5f) * 0.5f - 0.5f, 0.0f, float(bw - 1)), fy = clampf((float(py) + 0.5f) * 0.5f - 0.5f, 0.0f, float(bh - 1));
+        const int x0 = int(fx), y0 = int(fy), x1 = min(x0 + 1, bw - 1), y1 = min(y0 + 1, bh - 1);
+        const float ax = fx - x0, ay = fy - y0;
+        const float4 b = params.bloom[y0 * bw + x0] * ((1 - ax) * (1 - ay)) + params.bloom[y0 * bw + x1] * (ax * (1 - ay)) +
+                         params.bloom[y1 * bw + x0] * ((1 - ax) * ay) + params.bloom[y1 * bw + x1] * (ax * ay);
+        c = c * (1.0f - params.bloomStrength) + make_float3(b.x, b.y, b.z) * params.bloomStrength;
+    }
+    c *= params.exposure;
+    const float u = (float(px) + 0.5f) / params.width - 0.5f, v = (float(py) + 0.5f) / params.height - 0.5f;
+    const float r2 = (u * u + v * v) * 2.0f;
+    c *= 1.0f - params.vignette * r2;
+    return developed(c, params.contrast, params.saturation);
+}
+// the car's lines at a point of the picture, those no further than z
+DEV float3 carLight(float2 p, float z) {
+    float3 c = make_float3(0, 0, 0);
+    for (int i = 0; i < params.nSegs; ++i) {
+        const MSeg& s = params.segs[i];
+        const float2 ba = s.b - s.a, pa = p - s.a;
+        const float l2 = ba.x * ba.x + ba.y * ba.y, h = l2 > 1e-6f ? saturate((pa.x * ba.x + pa.y * ba.y) / l2) : 0.0f;
+        const float dx = pa.x - ba.x * h, dy = pa.y - ba.y * h, d2 = dx * dx + dy * dy, reach = s.width + 1.0f;
+        if (d2 > reach * reach) continue;
+        const float t = 1.0f / (((1.0f - h) / s.za) + h / s.zb);
+        if (t > z) continue;
+        const float k = 1.0f - smoothstepf(0.5f * s.width - 0.5f, 0.5f * s.width + 0.7f, sqrtf(d2));
+        c = fmaxf3(c, s.color * k);
+    }
+    return c;
+}
+#ifdef MT_WORDS
+#include "scenes/motor/device/motor_words.h"
+#endif
+
 // ------------------------------------------------------------------------------------------------ light paths
 // the light leaving s towards the eye along -d: one sample of a light and one of the surface's own lobes at every
 // bounce, weighed against each other
@@ -1325,6 +1364,19 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
         float3 le;
         const int li = lightHit(o, dir, tl, le);
         if (b == 0 && gloss) glossT = tl;
+#ifdef MT_WORDS
+        if (gloss && params.words) {
+            // a film's words mirrored: they pass their light on and leave the rest of the way what they do not cover. (Their light on what
+            // is dull is left out: few paths would find them, and those would be sparks)
+            float3 lit;
+            float at;
+            const float a = wordsAlong(o, dir, tl, lit, at);
+            L += thr * lit;
+            thr *= 1.0f - a;
+            if (b == 0 && at < tl) glossT = at;
+            if (a > 0.99f) break;
+        }
+#endif
         if (li >= 0) {
             const MLight& l = params.lights[li];
             const float cl = -dot(dir, l.n), pl = lightPdf(li, s.p, s.n) * tl * tl / (fmaxf(cl, 1e-6f) * l.area);
@@ -1480,20 +1532,7 @@ extern "C" __global__ void __raygen__render() {
 extern "C" __global__ void __raygen__lines() {
     const uint3 li = optixGetLaunchIndex();
     const unsigned int at = li.y * params.width + li.x;
-    const float2 p = make_float2(li.x + 0.5f, li.y + 0.5f);
-    const float z = params.depth[at];
-    float3 c = make_float3(0, 0, 0);
-    for (int i = 0; i < params.nSegs; ++i) {
-        const MSeg& s = params.segs[i];
-        const float2 ba = s.b - s.a, pa = p - s.a;
-        const float l2 = ba.x * ba.x + ba.y * ba.y, h = l2 > 1e-6f ? saturate((pa.x * ba.x + pa.y * ba.y) / l2) : 0.0f;
-        const float dx = pa.x - ba.x * h, dy = pa.y - ba.y * h, d2 = dx * dx + dy * dy, reach = s.width + 1.0f;
-        if (d2 > reach * reach) continue;
-        const float t = 1.0f / (((1.0f - h) / s.za) + h / s.zb);
-        if (t > z + 6.0f) continue;
-        const float k = 1.0f - smoothstepf(0.5f * s.width - 0.5f, 0.5f * s.width + 0.7f, sqrtf(d2));
-        c = fmaxf3(c, s.color * k);
-    }
+    const float3 c = carLight(make_float2(li.x + 0.5f, li.y + 0.5f), params.depth[at] + 6.0f);
     params.hdr[at] += make_float4(c.x, c.y, c.z, 0.0f);
 }
 
@@ -1549,7 +1588,7 @@ extern "C" __global__ void __raygen__room() {
     params.roomE[(6 + face) * MT_ROOM_N * MT_ROOM_N + li.y * MT_ROOM_N + li.x] = make_float4(E.x, E.y, E.z, 1.0f);
 }
 
-// ------------------------------------------------------------------------------------------------ the display
+// ------------------------------------------------------------------------------------------------ to the screen
 extern "C" __global__ void __raygen__final() {
     const uint3 li = optixGetLaunchIndex();
     const unsigned int px = li.x, py = li.y, i = py * params.width + px;
@@ -1559,24 +1598,7 @@ extern "C" __global__ void __raygen__final() {
         params.output[i] = make_uchar4((unsigned char)(saturate(c.x) * 255.0f), (unsigned char)(saturate(c.y) * 255.0f), (unsigned char)(saturate(c.z) * 255.0f), 255);
         return;
     }
-    if (params.bloom) {
-        const int bw = int(params.width / 2), bh = int(params.height / 2);
-        const float fx = clampf((float(px) + 0.5f) * 0.5f - 0.5f, 0.0f, float(bw - 1)), fy = clampf((float(py) + 0.5f) * 0.5f - 0.5f, 0.0f, float(bh - 1));
-        const int x0 = int(fx), y0 = int(fy), x1 = min(x0 + 1, bw - 1), y1 = min(y0 + 1, bh - 1);
-        const float ax = fx - x0, ay = fy - y0;
-        const float4 b = params.bloom[y0 * bw + x0] * ((1 - ax) * (1 - ay)) + params.bloom[y0 * bw + x1] * (ax * (1 - ay)) +
-                         params.bloom[y1 * bw + x0] * ((1 - ax) * ay) + params.bloom[y1 * bw + x1] * (ax * ay);
-        c = c * (1.0f - params.bloomStrength) + make_float3(b.x, b.y, b.z) * params.bloomStrength;
-    }
-    c *= params.exposure;
-    const float u = (float(px) + 0.5f) / params.width - 0.5f, v = (float(py) + 0.5f) / params.height - 0.5f;
-    const float r2 = (u * u + v * v) * 2.0f;
-    c *= 1.0f - params.vignette * r2;
-    c = agx(fmaxf3(c, make_float3(0, 0, 0)));
-    // AgX alone is pale and flat: a gentle S about the middle, and colour
-    c = make_float3(powf(fmaxf(c.x, 0.0f), params.contrast), powf(fmaxf(c.y, 0.0f), params.contrast), powf(fmaxf(c.z, 0.0f), params.contrast));
-    const float Y = luminance709(c);
-    c = fmaxf3(make_float3(Y, Y, Y) + (c - make_float3(Y, Y, Y)) * params.saturation, make_float3(0, 0, 0));
+    c = seenAs(c, px, py);
     // a fixed dither against banding, in the display's own steps (the same every frame: it does not crawl)
     const float dz = unit(hash32(px * 1973u + py * 9277u));
     auto code = [&](float v) { return (unsigned char)(clampf(srgbOetf(v) * 255.0f + dz, 0.0f, 255.0f)); };

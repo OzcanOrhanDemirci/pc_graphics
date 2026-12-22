@@ -6,6 +6,7 @@
 #pragma once
 #include "scenes/motor/motor_parts.h"
 #include "scenes/motor/motor_shared.h"
+#include "scenes/motor/motor_words.h"
 #include "scenes/orman/orman_dlss.h"
 
 #include <cuda_runtime.h>
@@ -37,6 +38,11 @@ public:
     size_t gasBytes = 0, geomBytes = 0;
     unsigned long long triangles = 0, instancedTriangles = 0;
     float renderMs = 0.0f, dlssMs = 0.0f, displayMs = 0.0f, iasMs = 0.0f;
+    // a film's words: their file is read before compile(), which then takes them into the program (without them it is as it always was).
+    // wordsSeen false: only in what mirrors them (frames nobody keeps)
+    MotorWords words;
+    bool wordsSeen = true;
+    float wordMs = 0.0f;      // their light and their laying over the picture
     unsigned int badSamples = 0;
     std::string dlssError;
     OrmanDlssFrame dlssFrame{};
@@ -91,10 +97,10 @@ private:
     OptixModule module_ = nullptr;
     OptixPipeline pipeline_ = nullptr;
     std::vector<OptixProgramGroup> groups_;
-    CUdeviceptr rgRender_ = 0, rgRoom_ = 0, rgFinal_ = 0, rgProbe_ = 0, rgLines_ = 0, miss_ = 0, hit_ = 0;
+    CUdeviceptr rgRender_ = 0, rgRoom_ = 0, rgFinal_ = 0, rgProbe_ = 0, rgLines_ = 0, rgWordLight_ = 0, rgWords_ = 0, miss_ = 0, hit_ = 0;
     OptixShaderBindingTable sbt_{};
     MotorParams* dParams_ = nullptr;
-    cudaEvent_t ev_[4] = {};
+    cudaEvent_t ev_[8] = {};
     std::vector<void*> owned_;
     std::vector<cudaArray_t> arrays_;
     std::vector<cudaTextureObject_t> textures_;

@@ -126,6 +126,7 @@ bool MotorRenderer::compile(std::string& log) {
     const std::string inc[] = {"-I" + root_ + "/src", "-I" + root_ + "/third_party/optix/include", "-I" + root_ + "/third_party/cuda/include"};
     std::vector<const char*> opts = {"--std=c++17", "-arch=compute_89", "--use_fast_math", "--relocatable-device-code=true", "--optix-ir", "-lineinfo", "-D__x86_64"};
     for (const auto& s : inc) opts.push_back(s.c_str());
+    if (words.on()) opts.push_back("-DMT_WORDS");
     const nvrtcResult cr = nvrtcCompileProgram(prog, int(opts.size()), opts.data());
     size_t logSize = 0;
     nvrtcGetProgramLogSize(prog, &logSize);
@@ -162,16 +163,17 @@ bool MotorRenderer::compile(std::string& log) {
         log = std::string("optixModuleCreate: ") + optixGetErrorString(r) + "\n" + olog;
         return false;
     }
-    const char* rg[5] = {"__raygen__render", "__raygen__room", "__raygen__final", "__raygen__probe", "__raygen__lines"};
-    std::vector<OptixProgramGroupDesc> d(7);
+    std::vector<const char*> rg = {"__raygen__render", "__raygen__room", "__raygen__final", "__raygen__probe", "__raygen__lines"};
+    if (words.on()) rg.insert(rg.end(), {"__raygen__wordlight", "__raygen__words"});
+    std::vector<OptixProgramGroupDesc> d(rg.size() + 2);
     for (auto& x : d) std::memset(&x, 0, sizeof(x));
-    for (int i = 0; i < 5; ++i) {
-        d[size_t(i)].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
-        d[size_t(i)].raygen.module = module;
-        d[size_t(i)].raygen.entryFunctionName = rg[i];
+    for (size_t i = 0; i < rg.size(); ++i) {
+        d[i].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
+        d[i].raygen.module = module;
+        d[i].raygen.entryFunctionName = rg[i];
     }
-    d[5].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;       // traversal only: no programs
-    d[6].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
+    d[rg.size()].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;       // traversal only: no programs
+    d[rg.size() + 1].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
     std::vector<OptixProgramGroup> groups(d.size());
     OptixProgramGroupOptions go{};
     olen = sizeof(olog);
@@ -208,8 +210,9 @@ bool MotorRenderer::compile(std::string& log) {
     record(groups_[2], rgFinal_);
     record(groups_[3], rgProbe_);
     record(groups_[4], rgLines_);
-    record(groups_[5], miss_);
-    record(groups_[6], hit_);
+    if (words.on()) record(groups_[5], rgWordLight_), record(groups_[6], rgWords_);
+    record(groups_[rg.size()], miss_);
+    record(groups_[rg.size() + 1], hit_);
     sbt_ = {};
     sbt_.missRecordBase = miss_;
     sbt_.missRecordStrideInBytes = sizeof(Record);
@@ -520,6 +523,12 @@ void MotorRenderer::render() {
         CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&params.accum), size_t(width_) * height_ * sizeof(float4)));
         owned_.push_back(params.accum);
     }
+    const bool worded = words.on() && words.prepare(context_, s, params);
+    if (worded) {
+        CUDA_CHECK(cudaEventRecord(ev_[4], s));
+        launch(rgWordLight_, unsigned(params.wordLightN), 1, 1);
+        CUDA_CHECK(cudaEventRecord(ev_[5], s));
+    }
     CUDA_CHECK(cudaEventRecord(ev_[0], s));
     launch(rgRender_, params.width, params.height, 1);
     CUDA_CHECK(cudaEventRecord(ev_[1], s));
@@ -552,9 +561,25 @@ void MotorRenderer::render() {
     } else {
         params.bloom = nullptr;
     }
+    // the words, after the glare: a pale letter throws none
+    int ww = 0, wh = 0;
+    if (worded && wordsSeen) CUDA_CHECK(cudaEventRecord(ev_[6], s));
+    const bool laid = worded && wordsSeen && words.lay(s, params, ww, wh);
+    if (laid) {
+        launch(rgWords_, unsigned(ww), unsigned(wh), 1);
+        std::swap(params.hdr, params.wordHdr);
+        CUDA_CHECK(cudaEventRecord(ev_[7], s));
+    }
     launch(rgFinal_, params.width, params.height, 1);
+    if (laid) std::swap(params.hdr, params.wordHdr);
     CUDA_CHECK(cudaEventRecord(ev_[3], s));
     CUDA_CHECK(cudaEventSynchronize(ev_[3]));
+    if (worded) {
+        float light = 0.0f, over = 0.0f;
+        cudaEventElapsedTime(&light, ev_[4], ev_[5]);
+        if (laid) cudaEventElapsedTime(&over, ev_[6], ev_[7]);
+        wordMs = light + over;
+    }
     cudaEventElapsedTime(&renderMs, ev_[0], ev_[1]);
     cudaEventElapsedTime(&dlssMs, ev_[1], ev_[2]);
     cudaEventElapsedTime(&displayMs, ev_[2], ev_[3]);
@@ -699,6 +724,7 @@ void MotorRenderer::release() {
     dlss_.release();
     freePlanes();
     dlssOn_ = false;
+    words.release();
     for (auto& p : parts_)
         if (p.hostPos) cudaFreeHost(p.hostPos);
     for (void* p : owned_) cudaFree(p);
@@ -726,7 +752,7 @@ void MotorRenderer::release() {
     cudaFree(params.probe);
     cudaFree(params.roomE);
     cudaFree(dParams_);
-    for (CUdeviceptr p : {rgRender_, rgRoom_, rgFinal_, rgProbe_, rgLines_, miss_, hit_}) cudaFree(reinterpret_cast<void*>(p));
+    for (CUdeviceptr p : {rgRender_, rgRoom_, rgFinal_, rgProbe_, rgLines_, rgWordLight_, rgWords_, miss_, hit_}) cudaFree(reinterpret_cast<void*>(p));
     if (pipeline_) optixPipelineDestroy(pipeline_);
     for (auto g : groups_) optixProgramGroupDestroy(g);
     if (module_) optixModuleDestroy(module_);

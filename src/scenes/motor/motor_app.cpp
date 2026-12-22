@@ -206,6 +206,7 @@ void MotorApp::applyLook() {
     p.vignette = cfg.f("vignette", 0.1f);
     p.saturation = cfg.f("saturation", 1.1f);
     p.contrast = cfg.f("contrast", 1.1f);
+    p.wordGain = cfg.f("words.lamps", 0.7f);
     p.ambient = cfg.v3("ambient", make_float3(0.1f, 0.1f, 0.1f));
     p.debug = cfg.i("debug", 0);
     p.roomLo = cfg.v3("room.lo", make_float3(-5000, 0, -3500));
@@ -253,6 +254,41 @@ void MotorApp::dim(float all, const std::vector<float>& each, bool bakeAnyway) {
     light(all);
     R.params.roomGain = all;
     R.params.ambient = ambientBase_ * all;
+}
+
+// a track's channel at a frame: one value for the whole film, or one a frame (the last holds on)
+static double laidNumber(const Json& v, int f, double none) {
+    return v.type == Json::Type::Array && !v.items.empty() ? v[std::min(size_t(f), v.items.size() - 1)].number(none) : v.number(none);
+}
+static bool laidRow(const Json& v, int f, int m, float* to) {
+    if (v.type != Json::Type::Array || v.items.empty()) return false;
+    const Json& x = v[size_t(0)].type == Json::Type::Array ? v[std::min(size_t(f), v.items.size() - 1)] : v;
+    if (int(x.items.size()) < m) return false;
+    for (int i = 0; i < m; ++i) to[i] = float(x[size_t(i)].number());
+    return true;
+}
+
+void MotorApp::say(const Json& channels, int f) {
+    const Mat34 bench = translation34(make_float3(0, -benchDown, 0)), motor = mulMat(stand, toWorld_);
+    for (size_t k = 0; k < R.words.all.size(); ++k) {
+        const MotorWordInfo& o = R.words.all[k];
+        MotorWordNow& w = R.words.now[k];
+        w.show = 0.0f;
+        if (!channels.has(o.id)) continue;
+        const Json& c = channels[o.id];
+        w.show = std::clamp(float(laidNumber(c["show"], f, 1.0)), 0.0f, 1.0f);
+        w.reveal = std::clamp(float(laidNumber(c["reveal"], f, 1.0)), 0.0f, 1.0f);
+        w.key = std::clamp(float(laidNumber(c["key"], f, 0.0)), 0.0f, 1.0f);
+        w.light = std::max(0.0f, float(laidNumber(c["light"], f, o.light)));
+        float v[12];
+        Mat34 at = o.place;
+        if (laidRow(c["place"], f, 12, v)) std::copy(v, v + 12, at.begin());
+        w.place = o.in == "motor" ? mulMat(motor, at) : o.in == "bench" ? mulMat(bench, at) : at;
+        const float3 seen = laidRow(c["color"], f, 3, v) ? make_float3(v[0], v[1], v[2]) : o.color;
+        if (seen.x != w.seen.x || seen.y != w.seen.y || seen.z != w.seen.z)
+            w.radiance = radianceShown(seen, std::exp2(cfg.f("exposure", 0.0f)), R.params.contrast, R.params.saturation);
+        w.seen = seen;
+    }
 }
 
 void MotorApp::loadPhysics() {
@@ -1018,18 +1054,8 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
     const double fps = j["fps"].number(60.0), pi2 = 6.283185307179586;
     const Json& ch = j["channels"];
     const int n = int(j["frames"].number(1));
-    const auto num = [&](const std::string& k, int f, double none) {
-        const Json& v = ch[k];
-        return v.type == Json::Type::Array && !v.items.empty() ? v[std::min(size_t(f), v.items.size() - 1)].number(none) : v.number(none);
-    };
-    const auto row = [&](const std::string& k, int f, int m, float* to) {
-        const Json& v = ch[k];
-        if (v.type != Json::Type::Array || v.items.empty()) return false;
-        const Json& x = v[size_t(0)].type == Json::Type::Array ? v[std::min(size_t(f), v.items.size() - 1)] : v;
-        if (int(x.items.size()) < m) return false;
-        for (int i = 0; i < m; ++i) to[i] = float(x[size_t(i)].number());
-        return true;
-    };
+    const auto num = [&](const std::string& k, int f, double none) { return laidNumber(ch[k], f, none); };
+    const auto row = [&](const std::string& k, int f, int m, float* to) { return laidRow(ch[k], f, m, to); };
     if (!a.setDlss(true)) return 1;
     a.R.params.spp = int(j["spp"].number(6));
     const int warm = 10, first = ask.only.empty() ? std::max(0, ask.from) : 0, last = ask.only.empty() ? std::min(n, ask.to) - 1 : *std::max_element(ask.only.begin(), ask.only.end());
@@ -1100,12 +1126,15 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
         std::vector<float> each;
         for (const std::string& l : a.lampNames) each.push_back(float(num("lamp." + l, f, 1.0)));
         a.dim(float(num("lamps", f, 1.0)), each, bake);
+        a.say(j["words"]["channels"], f);
+        a.R.wordsSeen = false;   // (only a frame that is kept has them laid over it)
         if (cutIn) {
             a.R.dlssFrame.reset = true;
             a.restartHistory();
             for (int k = 0; k < (still ? ask.hold : begun ? warm : 0); ++k) a.render(1.0f / float(fps));
         }
         begun = true;
+        a.R.wordsSeen = wanted;
         a.render(1.0f / float(fps));
         if (!wanted) continue;
         char b[32];
@@ -1118,7 +1147,9 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
             return 0;
         }
     }
-    std::printf("cekim bitti: %d kare, isin %.1f ms, DLSS %.1f ms\n", drawn, a.R.renderMs, a.R.dlssMs);
+    std::printf("cekim bitti: %d kare, isin %.1f ms, DLSS %.1f ms", drawn, a.R.renderMs, a.R.dlssMs);
+    if (a.R.words.on()) std::printf(", yazi %.1f ms", a.R.wordMs);
+    std::printf("\n");
     return 0;
 }
 
@@ -1293,8 +1324,13 @@ int runMotorCli(int argc, char** argv) {
             std::fprintf(stderr, "%s\n", err.c_str());
             return 1;
         }
-        const std::string q = laid["sequence"].text();
-        if (!q.empty()) a.sequenceFile = std::filesystem::path(q).is_absolute() ? q : (std::filesystem::path(trackFile).parent_path() / q).string();
+        const auto beside = [&](const std::string& q) { return std::filesystem::path(q).is_absolute() ? q : (std::filesystem::path(trackFile).parent_path() / q).string(); };
+        const std::string q = laid["sequence"].text(), w = laid["words"]["file"].text();
+        if (!q.empty()) a.sequenceFile = beside(q);
+        if (!w.empty() && !a.R.words.read(beside(w), err)) {
+            std::fprintf(stderr, "%s\n", err.c_str());
+            return 1;
+        }
     }
     const double t0 = nowMs();
     if (!a.initRenderer(err)) {

@@ -138,6 +138,8 @@ add_library(pc_core OBJECT
     src/scenes/motor/motor_sequence.cpp
     src/scenes/motor/motor_app.cpp
     src/scenes/motor/motor_live.cpp
+    src/scenes/motor/motor_words.cpp
+    src/scenes/motor/motor_words.cu
     ${TP}/tinyexr/miniz.c)
 add_executable(pc_graphics src/app/main.cpp $<TARGET_OBJECTS:pc_core>)
 
