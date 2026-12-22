@@ -653,6 +653,15 @@ into its sheets. Turned back, the motor goes together and runs again.
 - **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm, the steel yields at 420; at 1.2 times
   that speed the sheet just reaches it, with no margin left. The field wants
   that bridge gone and the centrifugal force wants it thick; the design is decided in those 1.8 mm.
+- **It runs, in whatever state you left it.** One key and a car pulls away on the road you choose, with the motor shut, half open or
+  laid out in pieces; every piece answers where it lies. The three phase currents light the copper, what warms turns amber, rotor,
+  cages and balls turn at their own ratios, and the stator sways under the pull of the magnets: less than a tenth of a micrometre on a
+  hill, shown enlarged with the factor on the screen. Slow motion for what is fast, a hurried clock for the heat, both said in one
+  sentence. Each piece's card answers one question, what happens to it at work, with live numbers.
+- **Losses, heat and trembling, computed.** Every loss by its place, a heat network of some 900 nodes stepped with every frame, the
+  magnets' pull on each tooth and the ring's elastic answer. At full load the winding nears its 180 °C within twenty seconds and the
+  drive cuts the torque back, as it would in the car. Put to the 2012 Nissan Leaf's motor, with the losses its
+  measured efficiency gives, the same method finds 130 °C at the hottest place after an hour at 80 kW; Oak Ridge measured 136.
 - **How far off it is, on the screen.** Held against Oak Ridge National Laboratory's measurements of the 2004 Prius motor with nothing
   adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage
   alone, the average difference, up or down, falls to 1.7 %.
@@ -890,6 +899,7 @@ minutes; also needs `numba`, `shapely`, `manifold3d`, `trimesh`, `matplotlib`, `
 ```bat
 python tools/motor/build.py      :: 14 · Motor: the parts, the magnetic field at two loads, the rotor's stress
 python tools/motor/field.py --sweep   :: all eight loads (an hour or so, resumable)
+python tools/motor/build.py run  :: the motor at work: losses, heat, trembling (needs the sweep)
 ```
 
 The Submarine (8) bakes its light the first time it opens, which takes a few minutes, and keeps it in `cache/`.

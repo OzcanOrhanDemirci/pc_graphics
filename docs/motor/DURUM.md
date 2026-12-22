@@ -10,15 +10,21 @@
 - **Fare tekerleği:** parçalarına ayırır, geri toplar (14 adım; adımın adı ve bir cümlesi altta). ← → adım adım.
 - **Fare ve W A S D:** etrafında yürünür, yaklaştıkça yavaşlar. E yükselir, Q alçalır, Shift hızlandırır, sağ tık dürbün.
 - **Sol tık:** ortadaki parçaya gidilir. Yakından bakılan parça tekerlekle kayarsa göz onunla gider.
-- **1 2 3:** metal, manyetik alan (motor kesilir ve çalışırken alan kesitte döner), gerilme. **4:** hesabın doğrulaması
-  ve varsayımları. **X:** kesit, eksene dik ve eksen boyunca; yeri panelden sürülür.
-- **Boşluk:** motoru çalıştırır, durdurur. **R:** başa döner. **Tab:** imleç.
+- **Boşluk (ya da paneldeki Çalıştır):** motor tekerlek onu hangi hâlde bıraktıysa öyle çalışır; tekerlek o sırada da işler.
+  Araba kalkar, seçilen yolda (**Y**: şehir, otoyol, yokuş, son hız, tam yük) gider; yine Boşluk frenler, motor üreteç olur,
+  durunca soğur. **PgUp / PgDn:** ağır çekim.
+- **1 2 3 4 5:** metal, manyetik alan, gerilme, sıcaklık, titreşim; kapalı motor kendiliğinden kesilir. **0:** hesapların
+  doğrulaması ve varsayımları, üç sayfa. **X:** kesit; yeri panelden sürülür.
+- Kartlar çalışırken "Çalışırken buna ne oluyor?" sorusunu bir cümle ve canlı sayılarla yanıtlar. **R:** başa döner.
 
 ## Nasıl çalışıyor
 
 - Parçalar `tools/motor/*.py` ile ölçülerinden kurulur, `assets/motor/gen/`'e yazılır (git'e girmez). Üçgenin yüzü nasıl
   işlendiğini taşır; izler `device/motor.cu`'nun `machine()` işlevinde bakılan noktada hesaplanır.
 - Söküm sırası veri: `scenes/motor_sequence.json`. Işık, malzeme, görüntü: `scenes/motor.cfg` (F5 yeniden okur).
+- Çalışan motor `tools/motor/RUNNING.md`'de anlatılır: araba, kayıplar ve ısı ağı `motor_run.cpp`'de (kartsız sınama
+  `--scene motor --headless --run-test`), kart cümleleri `scenes/motor_running.json`'da. Titreşim için ağlar bükülmez,
+  gözün ışınları parçanın kaymasına göre kaydırılır. Penceresiz arayüz sınaması: `--autotest-only motor/calis --hidden`.
 - Işık yolları her karede izlenir (3 örnek, 4 sekme), DLSS Ray Reconstruction birleştirir. Bükümü açılan teller iki
   anahtar biçim arasında yeniden oturtulur.
 
@@ -56,7 +62,7 @@ boşluk duvarlarına da sürülüyordu. Kartların metin ve sayıları da düzel
 - Kesitin yeni kare hızı boş kartta.
 - Elle deneme: tekerlek, tuşlar, yürüme ve tıkla yaklaşma işletim sisteminden gönderilen girdiyle denendi, insan eliyle
   değil.
-- Sahnedeki güç hava aralığındaki torktan gelir, kayıplar düşülmeden. Kayıplar ayrıca hesaplandı (`field_tables.json`,
-  `losses`; demir üreticinin tablosundan, bakırın alternatif akım kaybı ders kitabı formülüyle, 1,3 işleme katsayısı
-  varsayım) ama sahnede gösterilmiyor: mıknatıs girdap akımları, rulman, keçe, hava sürtünmesi ve evirici dalgası içinde
-  değil, bu yüzden motorun verimi diye sunulmaz.
+- Titreşim düzlemde çözüldü: gövdenin kendi biçimleri (ayaklar, kaburgalar, kapaklar) modelde yok, uçlara doğru sönümü
+  sahnenin varsayımıdır. Statorun iki tespit vidası üstünde dönmesi (yaklaşık 610 Hz, tam torkla kalkışta 1.500 d/dk
+  dolayında geçilir, 3 µm) tasarımın bir mühendisin adını koyacağı zayıf yeridir; seri motor flanş ya da kama kullanır.
+- Rotorun kendi soğutması yok: son hızda mıknatıslar sınırına varır, tork kısılır. Bu tasarımın sonucudur, sahnede söylenir.

@@ -641,6 +641,15 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
 - **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa; çelik 420'de akar, 1,2 kat hızda sac
   tam o sınıra varır, pay kalmaz. Manyetik alan o köprüyü
   istemez, merkezkaç kuvveti kalın ister; tasarım o 1,8 mm'de belirlenir.
+- **Çalışır, onu hangi hâlde bıraktıysan.** Tek tuşla araba seçtiğin yolda kalkar; motor kapalı, yarı açık ya da parçalara ayrılmış
+  olabilir, her parça durduğu yerde tepki verir. Üç fazın akımı bakırda ışık olur, ısınan yer kehribara döner, rotor, kafesler ve
+  bilyeler kendi oranlarıyla döner, stator mıknatısların çekişiyle esner: yokuşta mikrometrenin onda birinden az; resimde büyütülür,
+  kaç kat olduğu ekranda yazar. Hızlı olana ağır çekim, ısıya hızlanan bir saat; ikisi tek cümlede söylenir. Her parçanın kartı tek
+  soruyu canlı sayılarla yanıtlar: çalışırken buna ne oluyor?
+- **Kayıplar, ısı ve titreşim hesaplandı.** Her kayıp yeriyle, her karede ilerleyen yaklaşık 900 düğümlü bir ısı ağı, mıknatısların
+  her dişi çekişi ve halkanın esnek yanıtı. Tam yükte sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve sürücü, arabada olacağı
+  gibi, torku kısar. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla uygulandığında
+  80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
 - **Hatamız ekranda.** Oak Ridge Ulusal Laboratuvarı'nın 2004 Prius motorunda ölçtükleriyle, hiçbir şey ayarlanmadan kıyaslandı: tepe
   torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark
   %1,7'ye iner. Bağımsız bir çözücü (NGSolve)
@@ -868,6 +877,7 @@ ayrıca `numba`, `shapely`, `manifold3d`, `trimesh`, `matplotlib`, `scikit-image
 ```bat
 python tools/motor/build.py      :: 14 · Motor: parçalar, iki yükte manyetik alan, rotorun gerilmesi
 python tools/motor/field.py --sweep   :: sekiz yükün hepsi (bir saat kadar, kaldığı yerden sürer)
+python tools/motor/build.py run  :: çalışan motor: kayıplar, ısı, titreşim (önce --sweep gerekir)
 ```
 
 Denizaltı (8) ışığını ilk açılışta pişirir; bu birkaç dakika sürer, sonuç `cache/` altında saklanır. OptiX cihaz

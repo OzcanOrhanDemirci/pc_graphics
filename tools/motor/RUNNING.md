@@ -40,7 +40,8 @@ gear 9:1 at 97 %: all assumed, of the class such a motor drives. Speed in rpm = 
 
 Pressing the button pulls the car away at the torque limit to the duty's speed and holds it there; pressing it again
 brakes with the motor as a generator (at most 2.5 m/s2 of the car) to a stop, where the parts go on cooling. So the one
-button already plays start, pull away, cruise, brake. The first duty is `otoyol`.
+button already plays start, pull away, cruise, brake. The first duty is `yokus`, where something is seen to suffer: on the
+motorway such a motor is at its ease.
 
 Every part laid out in pieces lives what it would live in the assembled motor, and the screen says so.
 
@@ -128,8 +129,12 @@ d in micrometres, polar components (radial, tangential). `run_vibration.json`: `
 `force.*` names as tables [torque][rpm], `tooth_force`: the forces themselves by order for drawing them, `natural_hz`. Off the
 stack's length the shapes fade towards the end shields; the scene does that.
 
-Shown enlarged, the factor standing on the screen. Real amplitudes are around a micrometre; about 1,000x is what a one metre
-view needs, and in a section, where the 0.8 mm air gap is seen, nothing may cross it.
+Shown enlarged, the factor standing on the screen. The true amplitudes came out far apart: thousandths of a micrometre on the
+housing in town, a tenth on the teeth on a hill, three when the whole stator turns on its two dog screws. So the factor follows
+the swing (the picture's own swing grows with its power of 0.4), at most 20,000, and in a section nothing crosses the 0.8 mm
+air gap. The meshes stay as they are: the eye's rays are moved back by the displacement of what they meet, so bolts, wires and
+ribs sway with the ring they sit on. The rotor's orbit is a number on the cards and not drawn, because it would need another
+factor in the same picture. In a section across the axis every tooth carries the pull on it as a needle.
 
 ## What is shown
 

@@ -482,9 +482,11 @@ there the wheel is yours.
 | *Apart and together* | |
 | **Wheel** | take apart, put back |
 | **← / →** | previous, next step (14 of them) |
-| **Space** | run the motor, stop it |
-| **1 2 3** | metal, magnetic field, stress |
-| **4** | how right the computation is, and what it assumes |
+| **Space** | run the motor, stop it, wherever its pieces are |
+| **Y** | road: town, motorway, hill, top speed, full load |
+| **PgUp / PgDn** | slow motion: slower, faster |
+| **1 2 3 4 5** | metal, magnetic field, stress, temperature, trembling |
+| **0** | how right the computation is, and what it assumes (three pages) |
 | **X** | section: across the axis, along it, none |
 | **R** | back to the start |
 | *Looking* | |

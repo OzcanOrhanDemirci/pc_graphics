@@ -464,9 +464,11 @@ tekerlekle senin.
 | *Sökme ve takma* | |
 | **Tekerlek** | parçalarına ayır, geri topla |
 | **← / →** | önceki, sonraki adım (14 adım) |
-| **Boşluk** | motoru çalıştır, durdur |
-| **1 2 3** | metal, manyetik alan, gerilme |
-| **4** | hesap ne kadar doğru, ne varsayıldı |
+| **Boşluk** | motoru çalıştır, durdur; parçalar nerede olursa olsun |
+| **Y** | yol: şehir, otoyol, yokuş, son hız, tam yük |
+| **PgUp / PgDn** | ağır çekim: daha yavaş, daha hızlı |
+| **1 2 3 4 5** | metal, manyetik alan, gerilme, sıcaklık, titreşim |
+| **0** | hesap ne kadar doğru, ne varsayıldı (üç sayfa) |
 | **X** | kesit: eksene dik, eksen boyunca, yok |
 | **R** | başa dön |
 | *Bakış* | |
