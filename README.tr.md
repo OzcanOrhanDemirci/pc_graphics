@@ -620,6 +620,8 @@ Tiles, SRTM terrain data courtesy of the U.S. Geological Survey. Renk: Sentinel-
 
 | | |
 |:---:|:---:|
+| ![Kapalı çalışan motor, gövdesinin ve statorunun bir çeyreği açılmış: içinde bütün dönen rotor ısınıp kızarmış, akım geçen bakır mavi](docs/images/motor-calisirken.jpg) | ![Çalışırken tahrik ucundan yakın görünüş: rotorun uç diski ile kama dişli milin arasında, kafesindeki seramik bilyeler](docs/images/motor-bilya.jpg) |
+| ![Eksene dik kesilmiş çalışan motor: oklar mıknatısların her dişi çekişi, turuncu demirin dışarı, mavi içeri kaydığı yer](docs/images/motor-titresim.jpg) | ![Tam yükte, parçalarına ayrılmış motor hesaplanan sıcaklık renkleriyle: sargı 180 °C'lik sınırına yakın sarı, gövde ve rotor hâlâ koyu](docs/images/motor-sicaklik.jpg) |
 | ![Siyah granit kaidede bir elektrikli araba motoru; çevresinde, sürdüğü arabanın ışıktan çizilmiş hatları](docs/images/motor-araba.jpg) | ![Çalışırken eksenine dik kesilmiş motor: hesaplanan akı yoğunluğu renkle, akı çizgileri stator, rotor ve mıknatıslardan geçiyor](docs/images/motor-alan.jpg) |
 | ![Bütün motor üç sıra hâlinde ortada: üstte saç tokası sargı, oluk yalıtımları, stator paketi ve saclar, ortada gövde, gömlek ve kapaklar, altta rotor ve mil](docs/images/motor-sokum.jpg) | ![Açılmış rotor: dört sac paketinin yüzünde hesaplanan von Mises gerilmesi](docs/images/motor-gerilme.jpg) |
 | ![Arka kapağı sökülmüş motorda sargının kaynak tarafı: rulmanın ve dengeleme diskinin çevresinde lazerle kaynaklı bakır uçlar](docs/images/motor-sargi.jpg) | ![Ekseni boyunca kesilmiş motor: gövde, su gömleği, sargı, mıknatıslar, delikli mil, hibrit rulmanlar ve dört pakette alan](docs/images/motor-kesit.jpg) |

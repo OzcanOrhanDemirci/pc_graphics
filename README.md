@@ -632,6 +632,8 @@ data 2016), CC BY 4.0.
 
 | | |
 |:---:|:---:|
+| ![The motor running shut, a quarter of its housing and stator opened: the rotor whole inside it glowing red with heat, the copper blue where current runs](docs/images/motor-calisirken.jpg) | ![Close at the drive end while it runs: the ceramic balls in their cage between the rotor's end plate and the splined shaft](docs/images/motor-bilya.jpg) |
+| ![The running motor cut across its axis, arrows for the magnets' pull on every tooth, orange where the iron moves outwards and blue where it moves inwards](docs/images/motor-titresim.jpg) | ![The motor laid out in pieces at full load, coloured by computed temperature: the winding yellow near its 180 °C limit, housing and rotor still dark](docs/images/motor-sicaklik.jpg) |
 | ![An electric traction motor on a black granite plinth, the outline of the car it drives drawn in light on the floor around it](docs/images/motor-araba.jpg) | ![The running motor cut open across its axis: the computed flux density in colour, flux lines through stator, rotor and magnets](docs/images/motor-alan.jpg) |
 | ![The whole motor laid out in three rows: hairpin winding, slot liners, stator core and sheets above, housing, sleeve and shields in the middle, rotor and shaft below](docs/images/motor-sokum.jpg) | ![The rotor drawn apart, the computed von Mises stress on the faces of its four lamination packs](docs/images/motor-gerilme.jpg) |
 | ![The weld end of the hairpin winding with the rear shield off: rows of laser-welded copper ends round the bearing and the balancing disc](docs/images/motor-sargi.jpg) | ![The motor cut along its axis: housing, water jacket, winding, magnets, bored shaft and hybrid bearings, the field in the four skewed packs](docs/images/motor-kesit.jpg) |
