@@ -673,30 +673,35 @@ def knee(t):
     return br - F.MAGNET_MUR * R.MU0 * SQUARE * HCJ20 * 1e3 * (1 + HCJ_K * (t - 20))
 
 
-def magnet_limit(I, gamma):
-    """Temperature at which the weakest corner of a magnet (0.2 % of its section) reaches the knee at this current: the lowest
-    flux density of the solved field at 100 C, carried to other temperatures with Br."""
+def magnet_limits():
+    """Temperature at which the weakest corner of a magnet (0.2 % of its section) reaches the knee, for every current the drive
+    uses at its own angle: the lowest flux density of the solved field at 100 C, the worst of the four packs, carried to other
+    temperatures with Br. Returns the currents, the temperatures and the lowest flux densities."""
     o = R.drawn()
+    d = json.loads((GEN / "run_map.json").read_text(encoding="utf-8"))
     m = R.T.Maps()
-    f = lambda g: float(R.Plane(m, o["low"]).one(I, g))
-    low = min(f(gamma - F.P2 * a) for a in D.SKEW)
+    f = R.Plane(m, o["low"])
+    I, g = np.array(d["I_rms"]).ravel(), np.array(d["gamma_deg"]).ravel()
+    g = np.where(g > 90, 180 - g, g)
+    low = np.min([f.one(I, g - F.P2 * a) for a in D.SKEW], 0)
     share = o["low"][0, 0] / F.MAGNET_BR
     t = np.linspace(20, 260, 2401)
-    b = low + share * F.MAGNET_BR20 * F.MAGNET_ALPHA * (t - D.MAGNET_C)
-    return float(t[np.argmax(knee(t) >= b)]), low
+    T_ = np.array([t[np.argmax(knee(t) >= b + share * F.MAGNET_BR20 * F.MAGNET_ALPHA * (t - D.MAGNET_C))] for b in low])
+    at = np.arange(0, D.I_MAX_RMS + 1, 50.0)
+    near = [np.abs(I - i) <= 26 for i in at]
+    worst = np.minimum.accumulate([T_[n].min() for n in near])                  # more current never bears more
+    return at, worst, np.array([low[n].min() for n in near])
 
 
 def limits():
     """What the drive cuts the torque back for."""
-    d = json.loads((GEN / "run_map.json").read_text(encoding="utf-8"))
-    i = int(np.argmax(np.array(d["I_rms"])[:, 0]))
-    g = float(np.array(d["gamma_deg"])[i, 0])
-    T_, low = magnet_limit(D.I_MAX_RMS, g if g < 90 else 180 - g)
+    I, T_, low = magnet_limits()
     return dict(
         winding=dict(probe="winding_hot", T=180.0, kind="assumed", tr="sargı", en="winding", source="thermal class 180 (H) of enamel, liner and resin, IEC 60085"),
-        magnet=dict(probe="magnet_hot", T=round(T_), kind="computed", tr="mıknatıslar", en="magnets", lowest_B_T=low,
-                    source=f"at 500 A the weakest corner of a magnet stands at {low:.2f} T (our field at 100 C); an N45UH magnet (HcJ 1910 kA/m, -0.51 %/K, Arnold's catalogue) "
-                           "begins to lose strength there at this temperature"))
+        magnet=dict(probe="magnet_hot", T=round(float(T_[-1])), kind="computed", tr="mıknatıslar", en="magnets", lowest_B_T=float(low[-1]),
+                    by_current=dict(I_rms=I, T=np.round(T_, 1)),
+                    source=f"at 500 A the weakest corner of a magnet stands at {low[-1]:.2f} T (our field at 100 C); an N45UH magnet (HcJ 1910 kA/m, -0.51 %/K, Arnold's catalogue) "
+                           "begins to lose strength there at this temperature; with less current it bears more (by_current)"))
 
 
 # what a part stands lastingly; nothing the torque is cut back for
@@ -765,25 +770,33 @@ def pull_away(N, m, rpm_to, T, dt=0.1, **r):
     return T, t
 
 
-def shares(N, T):
-    """How far every limit is used up, counted from the coolant's temperature."""
+def limit_at(k, I):
+    """A limit's temperature; the magnets' depends on the current."""
+    b = LIMITS[k].get("by_current")
+    return float(np.interp(I, b["I_rms"], b["T"])) if b else LIMITS[k]["T"]
+
+
+def shares(N, T, I):
+    """How far every limit is used up at a current, counted from the coolant's temperature."""
     q = N.read(T)
-    return {k: (q[l["probe"]] - D.COOLANT_C) / (l["T"] - D.COOLANT_C) for k, l in LIMITS.items()}
+    return {k: (q[l["probe"]] - D.COOLANT_C) / (limit_at(k, I) - D.COOLANT_C) for k, l in LIMITS.items()}
 
 
 def continuous(N, m, rpm):
     """The torque the motor holds for ever at a speed: the largest whose settled temperatures stay inside every limit."""
+    def used(t):
+        loss, dc, I = m.at(rpm, t)
+        T = N.steady(rpm, loss, dc)
+        return None if T is None else shares(N, T, I)
+    ok = lambda s: s is not None and max(s.values()) <= 1.0
     lo, hi = 0.0, m.limit(rpm)
-    ok = lambda t: (lambda T: T is not None and max(shares(N, T).values()) <= 1.0)(N.steady(rpm, *m.at(rpm, t)[:2]))
-    if ok(hi):
+    if ok(used(hi)):
         return hi, None
-    if not ok(0.0):
-        s = shares(N, N.steady(rpm, *m.at(rpm, 0.0)[:2]))
-        return 0.0, max(s, key=s.get)
-    for _ in range(14):
-        c = 0.5 * (lo + hi)
-        lo, hi = (c, hi) if ok(c) else (lo, c)
-    s = shares(N, N.steady(rpm, *m.at(rpm, lo)[:2]))
+    if ok(used(0.0)):
+        for _ in range(14):
+            c = 0.5 * (lo + hi)
+            lo, hi = (c, hi) if ok(used(c)) else (lo, c)
+    s = used(lo)
     return lo, max(s, key=s.get)
 
 
