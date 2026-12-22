@@ -320,7 +320,7 @@
   "tr": "Rotora en yakın iki katman. Oluktaki öbür tellerin alanı akımı bu telin bir kenarına yığıyor; bu yüzden şimdi dipteki tellerin {max(1,((loss.cu_slot_1+loss.cu_slot_2)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001)/((loss.cu_slot_5+loss.cu_slot_6)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001))|1} katı ısı çıkarıyor.",
   "en": "The two layers nearest the rotor. The field of the other wires in the slot crowds the current to one edge of this one, which is why it now makes {max(1,((loss.cu_slot_1+loss.cu_slot_2)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001)/((loss.cu_slot_5+loss.cu_slot_6)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001))|1} times the heat of the wires at the bottom.",
   "live": [
-   {"tr": "Sıcaklığı (180 °C'ye dayanır)", "en": "Its temperature (stands 180 °C)", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
+   {"tr": "Sargının en sıcak yeri (180 °C'ye dayanır)", "en": "The winding's hottest place (stands 180 °C)", "q": "T.winding_hot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
    {"tr": "Bu telin çıkardığı ısı", "en": "Heat this wire makes", "q": "(loss.cu_slot_1+loss.cu_slot_2)/48+(loss.cu_end_de+loss.cu_end_nde)/144", "unit": "W", "digits": 1, "src": "computed", "ref": {"tr": "iki oluk boyu ve iki baş", "en": "its two slot lengths and two ends"}},
    {"tr": "Oluğun dibine itilmesi", "en": "Push towards the slot's bottom", "q": "force.wire_N", "unit": "N", "digits": 1, "src": "computed"}
   ]},
@@ -336,7 +336,7 @@
   "tr": "Oluğun dibindeki iki katman: ötekilerle aynı {amps/2|0} amperi taşır, ama alan burada zayıf olduğu için akım telin bütün kesitine yayılır ve en az ısıyı bu teller çıkarır.",
   "en": "The two layers at the bottom of the slot: they carry the same {amps/2|0} amperes as the others, but the field is weak here, the current spreads over the whole wire, and these make the least heat.",
   "live": [
-   {"tr": "Sıcaklığı (180 °C'ye dayanır)", "en": "Its temperature (stands 180 °C)", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
+   {"tr": "Oluktaki bakırın ortalaması (180 °C'ye dayanır)", "en": "Mean of the copper in the slot (stands 180 °C)", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
    {"tr": "Bu telin çıkardığı ısı", "en": "Heat this wire makes", "q": "(loss.cu_slot_5+loss.cu_slot_6)/48+(loss.cu_end_de+loss.cu_end_nde)/144", "unit": "W", "digits": 1, "src": "computed", "ref": {"tr": "iki oluk boyu ve iki baş", "en": "its two slot lengths and two ends"}},
    {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/18.1", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "kesit 9,05 mm²", "en": "section 9.05 mm²"}}
   ]},
@@ -427,7 +427,7 @@
   ]},
  {"part": ["lv_connector*"],
   "tr": "İçinden yalnız bilgi geçer: rotorun açısı altı pimden eviriciye gidiyor. Bu sinyal şimdi saniyede {rpm/15|0} kez yineleniyor.",
-  "en": "It carries nothing but knowledge: the rotor's angle goes to the inverter over six pins. The signal now repeats {rpm/15|0} times a second.",
+  "en": "It carries information only: the rotor's angle goes to the inverter over six pins. The signal now repeats {rpm/15|0} times a second.",
   "live": [
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Rotorun iki okuma arasında ilerlemesi", "en": "The rotor's way between two readings", "q": "6*rpm/10000", "unit": "°", "digits": 1, "src": "computed", "ref": {"tr": "uyarma 10 kHz (varsayım)", "en": "supply of 10 kHz (assumed)"}}
