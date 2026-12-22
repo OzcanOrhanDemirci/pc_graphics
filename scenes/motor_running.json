@@ -208,7 +208,7 @@
   "live": [
    {"tr": "Gömlekteki deliğin dayanacağının ne kadarında", "en": "Share of what the sleeve's hole bears", "q": "100*force.dog_N/28.8/260", "unit": "%", "digits": 0, "src": "computed", "ref": {"tr": "6,86 × 4,2 mm; 6082-T6 260 MPa'da ezilmeye başlar", "en": "6.86 × 4.2 mm; 6082-T6 begins to yield at 260 MPa"}},
    {"tr": "Bir vidanın ucundaki kuvvet", "en": "Force on one screw's tip", "q": "force.dog_N", "unit": "N", "digits": 0, "src": "computed", "ref": {"tr": "tork / 120 mm / 2 vida", "en": "torque / 120 mm / 2 screws"}},
-   {"tr": "Statorun iki vidada salınması", "en": "The stator's swing on the two screws", "q": "vib.stator_twist_um", "unit": "µm", "digits": 2, "src": "computed"}
+   {"tr": "Statorun iki vidada salınması", "en": "The stator's swing on the two screws", "q": "1000*vib.stator_twist_um", "unit": "nm", "digits": 0, "src": "computed"}
   ]},
  {"part": ["resolver_screw*"],
   "tr": "Kıpırdamaz: açı sensörünü yuvasında {356+0.66*(T.shield_nde-20)|0} kilogramlık bir kuvvetle tutuyor. Gevşeyip sensör dönseydi evirici mıknatısların yerini yanlış bilirdi.",
@@ -231,11 +231,11 @@
   "en": "The work does not touch it: it keeps the lowest hole of the housing shut. Where it sits it is {T.housing|0} °C; had water or oil leaked in, it would gather here.",
   "live": [
    {"tr": "Sıkıldığı kuvvet", "en": "Force it is tightened with", "q": "743+1.9*(T.housing-20)", "unit": "kg", "digits": 0, "src": "assumed", "ref": {"tr": "12 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "12 Nm, friction 0.12 (assumed); more when warm"}},
-   {"tr": "Gövdenin titreşimi", "en": "The housing's trembling", "q": "vib.housing", "unit": "µm", "digits": 2, "src": "computed"}
+   {"tr": "Gövdenin titreşimi", "en": "The housing's trembling", "q": "1000*vib.housing", "unit": "nm", "digits": 0, "src": "computed"}
   ]},
  {"part": ["housing"],
-  "tr": "Rotoru bir yöne çeviren tork gövdeyi öbür yöne çevirmeye çalışıyor: {abs(torque)|0} Nm. Manyetik çekişin dalgalanması da duvarını {vib.housing|2} mikrometre titretiyor.",
-  "en": "The torque that turns the rotor one way tries to turn the housing the other way: {abs(torque)|0} Nm. The swing of the magnetic pull makes its wall tremble by {vib.housing|2} micrometres.",
+  "tr": "Rotoru bir yöne çeviren tork gövdeyi öbür yöne çevirmeye çalışıyor: {abs(torque)|0} Nm. Manyetik çekişin dalgalanması duvarını da titretiyor, ama yalnız milimetrenin milyonda {1000*vib.housing|0} kadarı.",
+  "en": "The torque that turns the rotor one way tries to turn the housing the other way: {abs(torque)|0} Nm. The swing of the magnetic pull makes its wall tremble too, but only by {1000*vib.housing|0} millionths of a millimetre.",
   "live": [
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Titreşim hızı", "en": "Speed of the trembling", "q": "vib.housing_mm_s", "unit": "mm/s", "digits": 2, "src": "computed"},
@@ -294,8 +294,8 @@
    {"tr": "Bununla kaymadan taşıyacağı tork", "en": "Torque it then carries without slipping", "q": "1597*15.9*(0.2495-0.22*(0.0234*(T.sleeve-20)-0.012*(T.yoke-20)))", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "sürtünme 0,15 (varsayım)", "en": "friction 0.15 (assumed)"}}
   ]},
  {"part": ["stator_core"],
-  "tr": "Rotor geçerken her dişi ortalama {force.tooth_pull_N/9.81|0} kilogramlık bir kuvvetle kendine çekiyor. Çekiş dalgalandıkça dişlerin ucu {vib.tooth_tangential|2} mikrometre titriyor.",
-  "en": "As it passes, the rotor pulls each tooth towards itself with {force.tooth_pull_N/9.81|0} kilograms on average. As the pull swings, the tips of the teeth tremble by {vib.tooth_tangential|2} micrometres.",
+  "tr": "Rotor geçerken her dişi ortalama {force.tooth_pull_N/9.81|0} kilogramlık bir kuvvetle kendine çekiyor. Çekiş dalgalandıkça dişlerin ucu, milimetrenin milyonda {1000*vib.tooth_tangential|0} kadarı titriyor.",
+  "en": "As it passes, the rotor pulls each tooth towards itself with {force.tooth_pull_N/9.81|0} kilograms on average. As the pull swings, the tips of the teeth tremble by {1000*vib.tooth_tangential|0} millionths of a millimetre.",
   "live": [
    {"tr": "Dişlerinin sıcaklığı", "en": "Temperature of its teeth", "q": "T.tooth", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Isıya çevirdiği güç", "en": "Power it turns to heat", "q": "loss.fe_teeth+loss.fe_yoke", "unit": "W", "digits": 0, "src": "computed", "ref": {"tr": "dişler ve sırt birlikte", "en": "teeth and yoke together"}},
@@ -307,7 +307,7 @@
   "live": [
    {"tr": "Dişlerinin sıcaklığı", "en": "Temperature of its teeth", "q": "T.tooth", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "500 sacın birlikte ısıya çevirdiği", "en": "What the 500 sheets turn to heat together", "q": "loss.fe_teeth+loss.fe_yoke", "unit": "W", "digits": 0, "src": "computed"},
-   {"tr": "Diş uçlarının titreşimi", "en": "Trembling of the teeth's tips", "q": "vib.tooth_tangential", "unit": "µm", "digits": 2, "src": "computed"}
+   {"tr": "Diş uçlarının titreşimi", "en": "Trembling of the teeth's tips", "q": "1000*vib.tooth_tangential", "unit": "nm", "digits": 0, "src": "computed"}
   ]},
  {"part": ["stator_weld*"],
   "tr": "Saclar gömleğin içinde sıkışık durduğu için dikişe çalışırken az yük düşer. Dişlerden uzak, serin sırtta durur: {T.yoke|0} °C.",
