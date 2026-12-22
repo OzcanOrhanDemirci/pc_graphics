@@ -50,12 +50,24 @@ public:
                "noktada bunlardan hesaplanır ve pikselin kapladığı alana göre süzülür; ne kadar yaklaşılırsa yaklaşılsın keskin kalır.",
                "A surface carries no picture of itself; it knows how it was machined: the lathe's feed, the tool's nose radius, the mill's path. The "
                "mark is computed from these at the point looked at and filtered to the pixel's reach, so it stays sharp however close the eye comes.")},
+            {L("Alan ve gerilme", "Field and stress"),
+             L("Motorun manyetik alanı ve dönen rotor sacının gerilmesi kendi yazdığımız sonlu elemanlarla çözüldü. 500 A'de 350 Nm; 18.000 d/dk'da "
+               "mıknatısların üstündeki ince köprüde 318 MPa, çelik 420'de akar. Alan o köprüyü istemez, merkezkaç kuvveti ister.",
+               "The motor's magnetic field and the stress in the spinning rotor sheet are solved with finite elements we wrote ourselves. 350 Nm at 500 A; "
+               "318 MPa at 18,000 rpm in the thin bridge over the magnets, where the steel yields at 420. The field wants that bridge gone, the centrifugal force wants it there.")},
+            {L("Ne kadar doğru?", "How right is it?"),
+             L("Aynı çözücü, ölçülmüş bir motora, 2004 Prius'unkine uygulandı: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek çıktı. Bütün "
+               "karşılaştırmalar ve varsayımlar sahnede 4 tuşundadır; kartlardaki her sayının kaynağı yanında yazar.",
+               "The same solver was put to a measured motor, that of the 2004 Prius: with nothing adjusted, its peak torque came out 8.9% high on average. All "
+               "comparisons and assumptions are behind key 4 in the scene, and every number on a card says where it comes from.")},
             {L("Hareket eden parçada ışık", "Light on parts that move"),
              L("Parçalar hareket ettiği için üstlerine ışık pişirilmez. Her karede ışık yolları OptiX ile yeniden izlenir, kareleri NVIDIA DLSS Ray "
                "Reconstruction birleştirir. Salonun kendi ışığı açılışta bir kez hesaplanır.",
                "Because the parts move, no light is baked onto them. The light paths are traced again every frame with OptiX and NVIDIA DLSS Ray "
                "Reconstruction combines the frames. The hall's own light is computed once at the start.")},
-            {L("Teşekkür", "Credits"), L("NVIDIA DLSS (NVIDIA RTX SDK).", "NVIDIA DLSS (NVIDIA RTX SDK).")}};
+            {L("Teşekkür", "Credits"),
+             L("Prius ölçümleri: Oak Ridge Ulusal Laboratuvarı. Sacın mıknatıslanma eğrisi: thyssenkrupp Steel ürün bilgisi. NVIDIA DLSS (NVIDIA RTX SDK).",
+               "Prius measurements: Oak Ridge National Laboratory. The sheet's magnetisation curve: thyssenkrupp Steel product information. NVIDIA DLSS (NVIDIA RTX SDK).")}};
         i.tags = {L("Mühendislik", "Engineering"), L("Yol izleme", "Path tracing"), L("Sonlu elemanlar", "Finite elements")};
         i.image = "assets/gallery/motor.jpg";
         i.accent = 0xD98A4E;
