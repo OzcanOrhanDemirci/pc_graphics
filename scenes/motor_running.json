@@ -3,93 +3,88 @@
   "tr": "8,5 gramlık bu mıknatısı dönüş, {192*(rpm/18000)^2|0} kilogramlık bir ağırlık gibi dışarı bastırıyor. Onu tutan, sacın kutup ortasındaki ince direği ile kenardaki ince köprüsü.",
   "en": "The spin presses this magnet of 8.5 grams outwards like a weight of {192*(rpm/18000)^2|0} kilograms. What holds it is the sheet: the thin post in the middle of the pole and the thin bridge at the rim.",
   "live": [
-   {"tr": "1,8 mm'lik köprüde en yüksek gerilme", "en": "Highest stress in the 1.8 mm bridge", "q": "stress.bridge", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "dönme ve sıkı geçme birlikte; sac en az 420 MPa'da akar", "en": "spin and press fit together; the sheet yields at 420 MPa or more"}},
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.magnet", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Gücünü kalıcı yitireceği sıcaklığa kalan", "en": "Left before it loses strength for good", "q": "limit.magnet-T.magnet_hot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "en sıcak yerinden", "en": "from its hottest place"}},
+   {"tr": "1,8 mm'lik köprüde en yüksek gerilme", "en": "Highest stress in the 1.8 mm bridge", "q": "stress.bridge", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "dönme ve sıkı geçme birlikte; sac en az 420 MPa'da akar", "en": "spin and press fit together; the sheet yields at 420 MPa or more"}},
    {"tr": "Isının şimdilik aldığı güç", "en": "Strength the warmth takes for now", "q": "0.12*(T.magnet-20)", "unit": "%", "digits": 1, "src": "assumed", "ref": {"tr": "20 °C'ye göre; derecede %0,12 (N45UH sınıfı), soğuyunca geri gelir", "en": "against 20 °C; 0.12 % a degree (N45UH class), it comes back on cooling"}}
   ]},
  {"part": ["rotor_pack*"],
   "tr": "Dış yüzü saatte {0.2635*w|0} kilometre hızla, statora değmeden dönüyor: arada {0.8-0.0242*(rpm/18000)^2-0.000878*(T.rotor_iron-20)+0.001122*(T.yoke-20)-0.000234*(T.tooth-20)|2} milimetre hava var.",
   "en": "Its surface runs at {0.2635*w|0} kilometres an hour without touching the stator: {0.8-0.0242*(rpm/18000)^2-0.000878*(T.rotor_iron-20)+0.001122*(T.yoke-20)-0.000234*(T.tooth-20)|2} millimetres of air lie between them.",
   "live": [
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.rotor_iron", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Dönüşün rotoru büyütmesi, yarıçapta", "en": "Growth of its radius by the spin", "q": "24.2*(rpm/18000)^2", "unit": "µm", "digits": 1, "src": "computed", "ref": {"tr": "sacın düzlem gerilme sonlu eleman çözümü", "en": "the sheet's plane-stress finite element solution"}},
-   {"tr": "Mile basıncı, ortalama geçmeyle", "en": "Its pressure on the shaft, mean fit", "q": "fit.pressure", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "66 µm sıkılıkla; dönüş deliği açtıkça düşer", "en": "for 66 µm of interference; it falls as the spin opens the bore"}},
-   {"tr": "Bu geçmenin kaymadan taşıyacağı tork", "en": "Torque that fit carries without slipping", "q": "58.7*fit.pressure", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "dört paket birlikte; sürtünme 0,12 (varsayım)", "en": "the four packs together; friction 0.12 (assumed)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.rotor_iron", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Mile geçmesinin kaymadan taşıyacağı tork", "en": "Torque its fit carries without slipping", "q": "58.7*fit.pressure", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "dört paket, ortalama girişim 66 µm, sürtünme 0,12 (varsayım)", "en": "four packs, mean interference 66 µm, friction 0.12 (assumed)"}}
   ]},
  {"part": ["rotor_sheet*"],
   "tr": "0,27 milimetrelik bu sacın her kutbunu dönüş {21.5*(rpm/18000)^2|1} kilogramlık bir ağırlık gibi dışarı çekiyor. Çekişin beşte dördünü kutbun ortasındaki direk, kalanını kenardaki ince köprüler taşır.",
   "en": "The spin pulls each pole of this 0.27 millimetre sheet outwards like a weight of {21.5*(rpm/18000)^2|1} kilograms. The post in the middle of the pole carries four fifths of it, the thin bridges at the rim the rest.",
   "live": [
+   {"tr": "Dayanacağının ne kadarında", "en": "Share of its strength in use", "q": "100*stress.bridge/420", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "köprüde; sac en az 420 MPa'da akar (üretici verisi)", "en": "in the bridge; the sheet yields at 420 MPa or more (maker's data)"}},
    {"tr": "Köprüde en yüksek gerilme", "en": "Highest stress in the bridge", "q": "stress.bridge", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "dönme ve sıkı geçme birlikte", "en": "spin and press fit together"}},
-   {"tr": "Akma sınırına göre", "en": "Against the yield strength", "q": "100*stress.bridge/420", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "sac en az 420 MPa'da akar (üretici verisi)", "en": "the sheet yields at 420 MPa or more (maker's data)"}},
-   {"tr": "Mil deliğinin kenarında gerilme", "en": "Stress at the edge of the shaft's hole", "q": "stress.bore", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "mile sıkı geçtiği için dururken de gergindir", "en": "it is tight on the shaft, so it is under stress at rest too"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.rotor_iron", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Mil deliğinin kenarında gerilme", "en": "Stress at the edge of the shaft's hole", "q": "stress.bore", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "mile sıkı geçtiği için dururken de gergindir", "en": "it is tight on the shaft, so it is under stress at rest too"}}
   ]},
  {"part": ["shaft"],
   "tr": "Motorun bütün gücü bu milden geçiyor: {abs(kW)/0.7355|0} beygir. Geçen tork onu {0.000468*abs(torque)|2} derece buruyor.",
   "en": "All of the motor's power passes through this shaft: {abs(kW)/0.7457|0} horsepower. The torque that passes twists it by {0.000468*abs(torque)|2} degrees.",
   "live": [
+   {"tr": "Dakikadaki turu", "en": "Its turns a minute", "q": "rpm", "unit": "", "digits": 0, "src": "computed"},
    {"tr": "En ince yerinde kayma gerilmesi", "en": "Shear stress where it is thinnest", "q": "0.293*abs(torque)", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "Ø26,6 dış, Ø14 delik; çentik etkisi hariç", "en": "26.6 outside, 14 bore; without the notch effect"}},
-   {"tr": "Eğilerek savrulacağı hıza göre", "en": "Against the speed at which it would whirl", "q": "100*rpm/29000", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "ilk kritik hız 29 000 d/dk; rulman rijitliği 100 N/µm (varsayım)", "en": "first critical speed 29 000 rpm; bearing stiffness 100 N/µm (assumed)"}},
-   {"tr": "Isının uzatması", "en": "Lengthened by the warmth", "q": "0.00332*(T.shaft-20)", "unit": "mm", "digits": 2, "src": "computed", "ref": {"tr": "289 mm × 11,5·10⁻⁶ × (T − 20)", "en": "289 mm × 11.5·10⁻⁶ × (T − 20)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shaft", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Eğilerek savrulacağı hıza göre", "en": "Against the speed at which it would whirl", "q": "100*rpm/29000", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "ilk kritik hız 29 000 d/dk; rulman rijitliği 100 N/µm (varsayım)", "en": "first critical speed 29 000 rpm; bearing stiffness 100 N/µm (assumed)"}}
   ]},
  {"part": ["end_plate_de"],
   "tr": "Kenarındaki iki deliği balans makinesi açtı. Açılmasaydı rotorun bu ucu şimdi her turda {32.2*(rpm/18000)^2|1} kilogramlık bir çekişle savrulurdu.",
   "en": "The balancing machine drilled the two holes in its rim. Without them this end of the rotor would now be thrown sideways with {32.2*(rpm/18000)^2|1} kilograms on every turn.",
   "live": [
-   {"tr": "Rotorda kalan balanssızlığın kuvveti", "en": "Force of the unbalance that remains", "q": "force.unbalance_N", "unit": "N", "digits": 0, "src": "assumed", "ref": {"tr": "ISO 21940-11, G2,5 sınırında", "en": "at the limit of ISO 21940-11, G2.5"}},
+   {"tr": "Kenarının hızı", "en": "Speed of its rim", "q": "0.2574*w", "unit": "km/h", "digits": 0, "src": "computed", "ref": {"tr": "Ø143 mm", "en": "143 mm across"}},
    {"tr": "Dönüşün diskte yaptığı gerilme", "en": "Stress the spin causes in the disc", "q": "41.8*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "delikli disk formülü; 6082-T6 250 MPa'da akar", "en": "disc with a bore; 6082-T6 yields at 250 MPa"}},
-   {"tr": "Mildeki geçmesinin gevşemesi", "en": "What its fit on the shaft has lost", "q": "28.6*(rpm/18000)^2+0.048*(23.4*(T.end_plate_de-20)-12*(T.shaft-20))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "çapta; soğukken ve dururken sıkılık 45–86 µm", "en": "on diameter; the interference is 45–86 µm cold and at rest"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.end_plate_de", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Rotorda kalan balanssızlığın kuvveti", "en": "Force of the unbalance that remains", "q": "force.unbalance_N", "unit": "N", "digits": 0, "src": "assumed", "ref": {"tr": "ISO 21940-11, G2,5 sınırında", "en": "at the limit of ISO 21940-11, G2.5"}}
   ]},
  {"part": ["end_plate_nde"],
   "tr": "Alüminyum çelikten çok genişler: dönüş ve ısı bu diskin mildeki sıkı geçmesini {28.6*(rpm/18000)^2+0.048*(23.4*(T.end_plate_nde-20)-12*(T.shaft-20))|0} mikrometre gevşetti. Onu ve ardındaki mıknatısları yerinde tutan, somunun sıkma kuvveti.",
   "en": "Aluminium grows more than steel: the spin and the warmth have taken {28.6*(rpm/18000)^2+0.048*(23.4*(T.end_plate_nde-20)-12*(T.shaft-20))|0} micrometres from this disc's tight fit on the shaft. What keeps it and the magnets behind it in place is the nut's clamping force.",
   "live": [
-   {"tr": "Geçmenin soğukken ve dururken sıkılığı", "en": "The fit's interference, cold and at rest", "q": "66", "unit": "µm", "digits": 0, "src": "standard", "ref": {"tr": "Ø48 H7/u6: 45–86 µm, ortası", "en": "48 H7/u6: 45–86 µm, the middle"}},
-   {"tr": "Dönüşün diskte yaptığı gerilme", "en": "Stress the spin causes in the disc", "q": "41.8*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "delikli disk formülü; 6082-T6 250 MPa'da akar", "en": "disc with a bore; 6082-T6 yields at 250 MPa"}},
-   {"tr": "Üç balans deliğinin giderdiği çekiş", "en": "Pull its three balancing holes remove", "q": "529*(rpm/18000)^2", "unit": "N", "digits": 0, "src": "computed", "ref": {"tr": "149 g·mm × ω²", "en": "149 g·mm × ω²"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.end_plate_nde", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.end_plate_nde", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Geçmesinden kalan sıkılık", "en": "What is left of its tight fit", "q": "max(0,66-(28.6*(rpm/18000)^2+0.048*(23.4*(T.end_plate_nde-20)-12*(T.shaft-20))))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "çapta; soğukken ve dururken 45–86 µm, ortası 66 (Ø48 H7/u6)", "en": "on diameter; cold and at rest 45–86 µm, the middle 66 (48 H7/u6)"}},
+   {"tr": "Dönüşün diskte yaptığı gerilme", "en": "Stress the spin causes in the disc", "q": "41.8*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "computed", "ref": {"tr": "delikli disk formülü; 6082-T6 250 MPa'da akar", "en": "disc with a bore; 6082-T6 yields at 250 MPa"}}
   ]},
  {"part": ["stack_nut*"],
   "tr": "Rotorla birlikte dönerken dört paketi ve iki diski 2,9 tonluk bir kuvvetle sıkı tutuyor. Tork onun üstünden geçmez: {abs(torque)|0} Nm'yi paketlerin mile sıkı geçmesi taşıyor.",
   "en": "Turning with the rotor, it holds the four packs and the two discs together with a force of 2.9 tonnes. The torque does not pass through it: the packs' tight fit on the shaft carries the {abs(torque)|0} Nm.",
   "live": [
+   {"tr": "Dakikadaki turu", "en": "Its turns a minute", "q": "rpm", "unit": "", "digits": 0, "src": "computed"},
    {"tr": "Sıkma kuvveti, soğukken", "en": "Clamping force, cold", "q": "28", "unit": "kN", "digits": 0, "src": "assumed", "ref": {"tr": "180 Nm, sürtünme 0,12 (varsayım)", "en": "180 Nm, friction 0.12 (assumed)"}},
-   {"tr": "Sıktığı boyun mile göre uzaması", "en": "Growth of what it clamps against the shaft", "q": "1.68*(T.rotor_iron-20)+0.187*(T.end_plate_de+T.end_plate_nde-40)-1.79*(T.shaft-20)-15*(rpm/18000)^2", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "ısı uzatır, dönüş sacları toplam 15 µm'ye kadar inceltir", "en": "warmth lengthens it, the spin thins the sheets by up to 15 µm in all"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.end_plate_nde", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıktığı boyun mile göre uzaması", "en": "Growth of what it clamps against the shaft", "q": "1.68*(T.rotor_iron-20)+0.187*(T.end_plate_de+T.end_plate_nde-40)-1.79*(T.shaft-20)-15*(rpm/18000)^2", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "ısı uzatır, dönüş sacları toplam 15 µm'ye kadar inceltir", "en": "warmth lengthens it, the spin thins the sheets by up to 15 µm in all"}}
   ]},
  {"part": ["stack_washer*"],
   "tr": "Üstünden yük geçmez: bir dili milin kanalında, bükülü bir dişi somunun yuvasında, somunun dönmesini engeller. Rotorla birlikte dakikada {rpm|0} tur atıyor.",
   "en": "No load passes through it: with one tab in the shaft's slot and one bent tooth in the nut's, it keeps the nut from turning. It goes round with the rotor, {rpm|0} turns a minute.",
   "live": [
-   {"tr": "Dış kenarının hızı", "en": "Speed of its outer edge", "q": "0.0345*w", "unit": "m/s", "digits": 0, "src": "computed", "ref": {"tr": "dişlerin ucu, Ø69 mm", "en": "the tips of its teeth, 69 mm across"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.end_plate_nde", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.end_plate_nde", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dış kenarının hızı", "en": "Speed of its outer edge", "q": "0.0345*w", "unit": "m/s", "digits": 0, "src": "computed", "ref": {"tr": "dişlerin ucu, Ø69 mm", "en": "the tips of its teeth, 69 mm across"}}
   ]},
  {"part": ["bearing_de_ball"],
   "tr": "Mil dönerken bu bilye kendi çevresinde dakikada {2.303*rpm|0} tur atıyor. Dönüş onu dış bileziğe kendi ağırlığının {1520*(rpm/18000)^2|0} katı bir kuvvetle bastırıyor.",
   "en": "While the shaft turns, this ball spins about itself {2.303*rpm|0} times a minute. The motion presses it on the outer ring with {1520*(rpm/18000)^2|0} times its own weight.",
   "live": [
-   {"tr": "Bu kuvvet", "en": "That force", "q": "34.6*(rpm/18000)^2", "unit": "N", "digits": 1, "src": "computed", "ref": {"tr": "2,32 g × 26,75 mm × kafes hızının karesi", "en": "2.32 g × 26.75 mm × the cage's speed squared"}},
-   {"tr": "Yola bastığı noktada basınç", "en": "Pressure where it bears on the race", "q": "1025+41*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "assumed", "ref": {"tr": "Hertz; yay 250 N, çalışma boşluğu 12 µm (varsayım). Yorulma sınırı 1500 MPa (ISO 281)", "en": "Hertz; spring 250 N, running clearance 12 µm (assumed). Fatigue limit 1500 MPa (ISO 281)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_ball", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_ball", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dönüşün onu bastırma kuvveti", "en": "Force the motion presses it with", "q": "34.6*(rpm/18000)^2", "unit": "N", "digits": 1, "src": "computed", "ref": {"tr": "2,32 g × 26,75 mm × kafes hızının karesi", "en": "2.32 g × 26.75 mm × the cage's speed squared"}},
+   {"tr": "Yola bastığı noktada basınç", "en": "Pressure where it bears on the race", "q": "1025+41*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "assumed", "ref": {"tr": "Hertz; yay 250 N, çalışma boşluğu 12 µm (varsayım). Yorulma sınırı 1500 MPa (ISO 281)", "en": "Hertz; spring 250 N, running clearance 12 µm (assumed). Fatigue limit 1500 MPa (ISO 281)"}}
   ]},
  {"part": ["bearing_nde_ball"],
   "tr": "Seramik olduğu için hafif: dönüş onu dış bileziğe {1.91*(rpm/18000)^2|1} kilogramlık bir ağırlık gibi bastırıyor. Çelik olsaydı bu {4.63*(rpm/18000)^2|1} kilogram olurdu.",
   "en": "Being ceramic it is light: the motion presses it on the outer ring like a weight of {1.91*(rpm/18000)^2|1} kilograms. Were it steel, that would be {4.63*(rpm/18000)^2|1}.",
   "live": [
    {"tr": "Kendi çevresinde dakikadaki turu", "en": "Turns a minute about itself", "q": "2.311*rpm", "unit": "", "digits": 0, "src": "computed"},
-   {"tr": "Yola bastığı noktada basınç", "en": "Pressure where it bears on the race", "q": "1116+24*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "assumed", "ref": {"tr": "Hertz; yay 250 N, çalışma boşluğu 11 µm (varsayım). Yorulma sınırı 1500 MPa (ISO 281)", "en": "Hertz; spring 250 N, running clearance 11 µm (assumed). Fatigue limit 1500 MPa (ISO 281)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_ball", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_ball", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Yola bastığı noktada basınç", "en": "Pressure where it bears on the race", "q": "1116+24*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "assumed", "ref": {"tr": "Hertz; yay 250 N, çalışma boşluğu 11 µm (varsayım). Yorulma sınırı 1500 MPa (ISO 281)", "en": "Hertz; spring 250 N, running clearance 11 µm (assumed). Fatigue limit 1500 MPa (ISO 281)"}}
   ]},
  {"part": ["bearing_de_cage"],
   "tr": "Bilyeleri aralıklı tutar ve onlarla birlikte döner: mil bir tur attığında o 0,4 tur atar, şimdi dakikada {0.396*rpm|0} tur.",
   "en": "It keeps the balls apart and goes round with them: for one turn of the shaft it makes 0.4 of a turn, now {0.396*rpm|0} a minute.",
   "live": [
-   {"tr": "Bilyelerle birlikte hızı", "en": "Its speed with the balls", "q": "0.0106*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "bilye merkezlerinde, Ø53,5 mm", "en": "at the balls' centres, 53.5 mm across"}},
-   {"tr": "Çevresinin sıcaklığı", "en": "Temperature around it", "q": "T.bearing_de_ball", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "PA66-GF25 yaklaşık 120 °C'ye kadar kullanılır (SKF)", "en": "PA66-GF25 is used up to about 120 °C (SKF)"}}
+   {"tr": "Sıcaklığı (yaklaşık 120 °C'ye dayanır)", "en": "Its temperature (stands about 120 °C)", "q": "T.bearing_de_ball", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "bilyelerinki; PA66-GF25 (SKF)", "en": "that of the balls; PA66-GF25 (SKF)"}},
+   {"tr": "Bilyelerle birlikte hızı", "en": "Its speed with the balls", "q": "0.0106*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "bilye merkezlerinde, Ø53,5 mm", "en": "at the balls' centres, 53.5 mm across"}}
   ]},
  {"part": ["bearing_nde_cage"],
   "tr": "Plastik olduğu için onu hızdan çok sıcaklık yorar: çevresi {T.bearing_nde_ball|0} °C, malzemesinin uzun süre dayandığı sınır yaklaşık 120 °C.",
@@ -102,126 +97,126 @@
   "tr": "Isısını serin kapağa veren dış bilezikten {T.bearing_de_inner-T.bearing_de_outer|0} °C daha sıcak. Bu fark bilyelere kalan boşluğu {0.54*(T.bearing_de_inner-T.bearing_de_outer)|0} mikrometre daraltıyor; rulman bu yüzden bol boşluklu seçilir.",
   "en": "It is {T.bearing_de_inner-T.bearing_de_outer|0} °C warmer than the outer ring, which gives its heat to the cool shield. That difference narrows the room left for the balls by {0.54*(T.bearing_de_inner-T.bearing_de_outer)|0} micrometres, which is why the bearing is chosen with ample clearance.",
   "live": [
-   {"tr": "Isının bu boşluğa toplam etkisi", "en": "The warmth's whole effect on that room", "q": "0.769*(T.bearing_de_outer-20)-0.504*(T.bearing_de_inner-20)-0.071*(T.bearing_de_ball-20)", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "çapta; çelik bilezikler 11,9, seramik bilye 3,2·10⁻⁶/K", "en": "on diameter; steel rings 11.9, ceramic ball 3.2·10⁻⁶/K"}},
-   {"tr": "Dönüşün mildeki geçmesinden aldığı", "en": "What the spin takes from its fit on the shaft", "q": "1.7*(rpm/18000)^2", "unit": "µm", "digits": 1, "src": "computed", "ref": {"tr": "çapta; sıkılık 2–25 µm (35 k5, ISO 492)", "en": "on diameter; the interference is 2–25 µm (35 k5, ISO 492)"}},
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_inner", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Rulmanda ısıya dönen güç", "en": "Power the bearing turns to heat", "q": "loss.bearing_de", "unit": "W", "digits": 0, "src": "computed"},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_inner", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Isının bilye boşluğuna toplam etkisi", "en": "The warmth's whole effect on the clearance", "q": "0.769*(T.bearing_de_outer-20)-0.504*(T.bearing_de_inner-20)-0.071*(T.bearing_de_ball-20)", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "çapta; çelik bilezikler 11,9, seramik bilye 3,2·10⁻⁶/K", "en": "on diameter; steel rings 11.9, ceramic ball 3.2·10⁻⁶/K"}}
   ]},
  {"part": ["bearing_nde_inner"],
   "tr": "Rotorun 16 kilogramlık ağırlığının yarısını bu uçta o taşır. Dönüş bileziği genişletiyor ve mildeki sıkı geçmesinden {1.2*(rpm/18000)^2|1} mikrometre alıyor; kalanı onu tutmaya yeter.",
   "en": "At this end it carries half of the rotor's 16 kilograms. The spin widens the ring and takes {1.2*(rpm/18000)^2|1} micrometres from its tight fit on the shaft; what is left is enough to hold it.",
   "live": [
-   {"tr": "Dış bilezikten sıcaklık farkı", "en": "Temperature against the outer ring", "q": "T.bearing_nde_inner-T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_inner", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Rulmanda ısıya dönen güç", "en": "Power the bearing turns to heat", "q": "loss.bearing_nde", "unit": "W", "digits": 0, "src": "computed"},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_inner", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Dış bilezikten sıcaklık farkı", "en": "Temperature against the outer ring", "q": "T.bearing_nde_inner-T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"}
   ]},
  {"part": ["bearing_de_outer"],
   "tr": "Bu bilezik durur; yolunun her noktasından saniyede {0.0594*rpm|0} bilye geçiyor. Basınç çeliği yoracak sınırın altında kaldığı için rulmanın ömrünü içindeki gres belirler.",
   "en": "This ring stands still; past every point of its race go {0.0594*rpm|0} balls a second. The pressure stays below what tires the steel, so it is the grease inside that sets the bearing's life.",
   "live": [
-   {"tr": "Gresin ömrü, 70 °C'dekine göre", "en": "The grease's life against that at 70 °C", "q": "100*0.5^(max(0,T.bearing_de_ball-70)/15)", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "70 °C'nin üstünde her 15 °C ömrü yarıya indirir (SKF)", "en": "above 70 °C every 15 °C halves it (SKF)"}},
-   {"tr": "Bilyenin bastığı noktada basınç", "en": "Pressure where a ball bears", "q": "1025+41*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "assumed", "ref": {"tr": "Hertz; yay 250 N, çalışma boşluğu 12 µm (varsayım). Yorulma sınırı 1500 MPa (ISO 281)", "en": "Hertz; spring 250 N, running clearance 12 µm (assumed). Fatigue limit 1500 MPa (ISO 281)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_outer", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_outer", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Gresin ömrü, 70 °C'dekine göre", "en": "The grease's life against that at 70 °C", "q": "100*0.5^(max(0,T.bearing_de_ball-70)/15)", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "bilyelerin sıcaklığıyla; 70 °C'nin üstünde her 15 °C ömrü yarıya indirir (SKF)", "en": "at the balls' temperature; above 70 °C every 15 °C halves it (SKF)"}},
+   {"tr": "Bilyenin bastığı noktada basınç", "en": "Pressure where a ball bears", "q": "1025+41*(rpm/18000)^2", "unit": "MPa", "digits": 0, "src": "assumed", "ref": {"tr": "Hertz; yay 250 N, çalışma boşluğu 12 µm (varsayım). Yorulma sınırı 1500 MPa (ISO 281)", "en": "Hertz; spring 250 N, running clearance 12 µm (assumed). Fatigue limit 1500 MPa (ISO 281)"}}
   ]},
  {"part": ["bearing_nde_outer"],
   "tr": "Isınan çelik mil ile alüminyum gövde farklı uzar. Aradaki {abs(199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))|0} mikrometreyi bu bilezik kapatıyor: yuvasında eksen boyunca o kadar kaydı.",
   "en": "The warm steel shaft and the aluminium housing do not grow alike. This ring makes up for the {abs(199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))|0} micrometres between them: it has slid that far along its seat.",
   "live": [
-   {"tr": "Arkasındaki yayın itişi", "en": "Push of the spring behind it", "q": "250+0.158*199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20))", "unit": "N", "digits": 0, "src": "assumed", "ref": {"tr": "250 N + 158 N/mm × kayma", "en": "250 N + 158 N/mm × the slide"}},
-   {"tr": "Gresin ömrü, 70 °C'dekine göre", "en": "The grease's life against that at 70 °C", "q": "100*0.5^(max(0,T.bearing_nde_ball-70)/15)", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "70 °C'nin üstünde her 15 °C ömrü yarıya indirir (SKF)", "en": "above 70 °C every 15 °C halves it (SKF)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Gresin ömrü, 70 °C'dekine göre", "en": "The grease's life against that at 70 °C", "q": "100*0.5^(max(0,T.bearing_nde_ball-70)/15)", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "bilyelerin sıcaklığıyla; 70 °C'nin üstünde her 15 °C ömrü yarıya indirir (SKF)", "en": "at the balls' temperature; above 70 °C every 15 °C halves it (SKF)"}},
+   {"tr": "Arkasındaki yayın itişi", "en": "Push of the spring behind it", "q": "250+0.158*199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20))", "unit": "N", "digits": 0, "src": "assumed", "ref": {"tr": "250 N + 158 N/mm × kayma", "en": "250 N + 158 N/mm × the slide"}}
   ]},
  {"part": ["bearing_de_seal"],
   "tr": "Kendisi durur; dönen bilezik 0,18 milimetre ötesinden saatte {0.0845*w|0} kilometre hızla geçiyor. Değmediği için ne sürtünür ne aşınır.",
   "en": "It stands still; the turning ring passes 0.18 millimetres away at {0.0845*w|0} kilometres an hour. As the two do not touch, nothing rubs and nothing wears.",
   "live": [
-   {"tr": "Dönen bileziğin hızı", "en": "Speed of the turning ring", "q": "0.02347*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "omuz çapı 46,9 mm", "en": "its shoulder is 46.9 mm across"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_outer", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_de_outer", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dönen bileziğin hızı", "en": "Speed of the turning ring", "q": "0.02347*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "omuz çapı 46,9 mm", "en": "its shoulder is 46.9 mm across"}}
   ]},
  {"part": ["bearing_nde_seal"],
   "tr": "Gresi içeride, tozu dışarıda tutar. Dönen bilezik 0,18 milimetre ötesinden saatte {0.0727*w|0} kilometre hızla geçtiği hâlde ona değmez.",
   "en": "It keeps the grease in and the dust out. The turning ring passes 0.18 millimetres away at {0.0727*w|0} kilometres an hour, yet never touches it.",
   "live": [
-   {"tr": "Dönen bileziğin hızı", "en": "Speed of the turning ring", "q": "0.02018*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "omuz çapı 40,4 mm", "en": "its shoulder is 40.4 mm across"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dönen bileziğin hızı", "en": "Speed of the turning ring", "q": "0.02018*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "omuz çapı 40,4 mm", "en": "its shoulder is 40.4 mm across"}}
   ]},
  {"part": ["wave_spring"],
   "tr": "İki rulmanın da boşluğunu eksen boyunca {(250+0.158*199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))/9.81|0} kilogramlık bir itişle alıyor; bilyeler bu yüzden hızlanırken de kaymadan yuvarlanır.",
   "en": "Along the axis it takes up the play of both bearings with a push of {(250+0.158*199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))/9.81|0} kilograms, which is why the balls roll without skidding even while speeding up.",
   "live": [
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "İtişi", "en": "Its push", "q": "250+0.158*199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20))", "unit": "N", "digits": 0, "src": "assumed", "ref": {"tr": "soğukken 250 N; her mm için 158 N", "en": "250 N cold; 158 N for each mm"}},
-   {"tr": "Isının boyuna kattığı", "en": "What the warmth adds to its height", "q": "-199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "gövde çok uzarsa açılır, mil çok uzarsa sıkışır", "en": "it opens when the housing grows more, closes when the shaft does"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.bearing_nde_outer", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Isının boyuna kattığı", "en": "What the warmth adds to its height", "q": "-199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "gövde çok uzarsa açılır, mil çok uzarsa sıkışır", "en": "it opens when the housing grows more, closes when the shaft does"}}
   ]},
  {"part": ["seal_de*"],
   "tr": "Mil, dudağının altından saatte {0.0628*w|0} kilometre hızla kayıyor. Bu sürtünme {loss.seal|0} W ısı çıkarıyor; hepsi, dudağın mile değdiği milimetreden dar çizgide doğuyor.",
   "en": "The shaft slides under its lip at {0.0628*w|0} kilometres an hour. This rubbing makes {loss.seal|0} W of heat, all of it in the line, narrower than a millimetre, where the lip touches the shaft.",
   "live": [
-   {"tr": "Dudağının sıcaklığı", "en": "Temperature of its lip", "q": "T.seal_lip", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "FKM kauçuk dudakta 200 °C'ye dayanır (Freudenberg)", "en": "an FKM lip stands 200 °C (Freudenberg)"}},
-   {"tr": "Dudaktaki hız", "en": "Speed at the lip", "q": "0.01745*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "Ø34,9 mm", "en": "34.9 mm across"}},
-   {"tr": "Bu keçe türünün hız sınırına göre", "en": "Against the speed limit of this type of seal", "q": "100*0.01745*w/34", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "FKM dudaklı standart keçe en çok 34 m/s (Freudenberg, WA tipi)", "en": "standard seal with an FKM lip, 34 m/s at most (Freudenberg, type WA)"}}
+   {"tr": "Dudağının sıcaklığı (200 °C'ye dayanır)", "en": "Temperature of its lip (stands 200 °C)", "q": "T.seal_lip", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "FKM kauçuk, dudakta (Freudenberg)", "en": "FKM rubber, at the lip (Freudenberg)"}},
+   {"tr": "Bu keçe türünün hız sınırına göre", "en": "Against the speed limit of this type of seal", "q": "100*0.01745*w/34", "unit": "%", "digits": 0, "src": "published", "ref": {"tr": "FKM dudaklı standart keçe en çok 34 m/s (Freudenberg, WA tipi)", "en": "standard seal with an FKM lip, 34 m/s at most (Freudenberg, type WA)"}},
+   {"tr": "Dudaktaki hız", "en": "Speed at the lip", "q": "0.01745*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "Ø34,9 mm", "en": "34.9 mm across"}}
   ]},
  {"part": ["bolt_de*"],
   "tr": "Kıpırdamaz: kapağı gövdeye 1,7 tonluk bir ağırlık gibi bastırır. Isınan alüminyum çelikten çok genişlediği için bu kuvvet şimdi {2.7*(T.shield_de-20)|0} kilogram daha fazla.",
   "en": "It does not stir: it presses the shield to the housing like a weight of 1.7 tonnes. As warm aluminium grows more than steel, that force is now {2.7*(T.shield_de-20)|0} kilograms higher.",
   "live": [
-   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "16.3+0.0265*(T.shield_de-20)", "unit": "kN", "digits": 1, "src": "assumed", "ref": {"tr": "24 Nm, sürtünme 0,12 (varsayım); her derecede 26 N artar", "en": "24 Nm, friction 0.12 (assumed); 26 N more for each degree"}},
-   {"tr": "Cıvatadaki gerilme", "en": "Stress in the bolt", "q": "444+0.72*(T.shield_de-20)", "unit": "MPa", "digits": 0, "src": "assumed", "ref": {"tr": "10.9 sınıfı 940 MPa'da akar (ISO 898-1)", "en": "class 10.9 yields at 940 MPa (ISO 898-1)"}},
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "47.3+0.077*(T.shield_de-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "çekme gerilmesi; 10.9 sınıfı 940 MPa'da akar (ISO 898-1)", "en": "tensile stress; class 10.9 yields at 940 MPa (ISO 898-1)"}},
+   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "16.3+0.0265*(T.shield_de-20)", "unit": "kN", "digits": 1, "src": "assumed", "ref": {"tr": "24 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "24 Nm, friction 0.12 (assumed); more when warm"}},
    {"tr": "Geçen torkun, yüzlerin taşıyacağına oranı", "en": "Torque passing, against what the faces hold", "q": "100*abs(torque)/3170", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "on cıvata, yüzler arası sürtünme 0,15 (varsayım)", "en": "ten bolts, friction between the faces 0.15 (assumed)"}}
   ]},
  {"part": ["bolt_nde*"],
   "tr": "Kıpırdamaz: on cıvata arka kapağı gövdeye {16.6+0.027*(T.shield_nde-20)|1} tonla bastırıyor. Kapağı itmeye çalışan yalnız içindeki yaydır, onun itişi de {(250+0.158*199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))/9.81|0} kilogram.",
   "en": "It does not stir: ten bolts press the rear shield to the housing with {16.6+0.027*(T.shield_nde-20)|1} tonnes. All that tries to push the shield off is the spring inside, and its push is {(250+0.158*199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))/9.81|0} kilograms.",
   "live": [
-   {"tr": "Bir cıvatanın çekme kuvveti", "en": "Pull of one bolt", "q": "16.3+0.0265*(T.shield_nde-20)", "unit": "kN", "digits": 1, "src": "assumed", "ref": {"tr": "24 Nm, sürtünme 0,12 (varsayım); her derecede 26 N artar", "en": "24 Nm, friction 0.12 (assumed); 26 N more for each degree"}},
-   {"tr": "Isının buna kattığı", "en": "What the warmth adds to it", "q": "26.5*(T.shield_nde-20)", "unit": "N", "digits": 0, "src": "computed", "ref": {"tr": "alüminyum 21, çelik 11,5·10⁻⁶/K; 10 mm sıkılan boy", "en": "aluminium 21, steel 11.5·10⁻⁶/K; 10 mm clamped"}},
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "47.3+0.077*(T.shield_nde-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "çekme gerilmesi; 10.9 sınıfı 940 MPa'da akar (ISO 898-1)", "en": "tensile stress; class 10.9 yields at 940 MPa (ISO 898-1)"}},
+   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "16.3+0.0265*(T.shield_nde-20)", "unit": "kN", "digits": 1, "src": "assumed", "ref": {"tr": "24 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "24 Nm, friction 0.12 (assumed); more when warm"}},
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"}
   ]},
  {"part": ["bolt_resolver*"],
   "tr": "Kıpırdamaz: resolver kapağını contasının üstüne {556+0.8*(T.shield_nde-20)|0} kilogramlık bir kuvvetle kapalı tutuyor.",
   "en": "It does not stir: it holds the resolver's cover shut on its seal with a force of {556+0.8*(T.shield_nde-20)|0} kilograms.",
   "live": [
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "60.1+0.086*(T.shield_nde-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "8.8 sınıfı 640 MPa'da akar (ISO 898-1)", "en": "class 8.8 yields at 640 MPa (ISO 898-1)"}},
    {"tr": "Çekme kuvveti", "en": "Its pull", "q": "5.45+0.0078*(T.shield_nde-20)", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "5 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "5 Nm, friction 0.12 (assumed); more when warm"}},
-   {"tr": "Isının buna kattığı", "en": "What the warmth adds to it", "q": "7.8*(T.shield_nde-20)", "unit": "N", "digits": 0, "src": "computed", "ref": {"tr": "alüminyum 21, çelik 11,5·10⁻⁶/K; 4 mm sıkılan boy", "en": "aluminium 21, steel 11.5·10⁻⁶/K; 4 mm clamped"}},
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"}
   ]},
  {"part": ["bolt_terminal*"],
   "tr": "Kıpırdamaz: yüksek gerilim kutusunun kapağını {659+0.85*(T.housing-20)|0} kilogramlık bir kuvvetle kapalı tutuyor. Akım ona uğramaz.",
   "en": "It does not stir: it holds the lid of the high-voltage box shut with a force of {659+0.85*(T.housing-20)|0} kilograms. No current comes near it.",
   "live": [
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "71.2+0.092*(T.housing-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "8.8 sınıfı 640 MPa'da akar (ISO 898-1)", "en": "class 8.8 yields at 640 MPa (ISO 898-1)"}},
    {"tr": "Çekme kuvveti", "en": "Its pull", "q": "6.46+0.0083*(T.housing-20)", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "5,5 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "5.5 Nm, friction 0.12 (assumed); more when warm"}},
-   {"tr": "Isının buna kattığı", "en": "What the warmth adds to it", "q": "8.3*(T.housing-20)", "unit": "N", "digits": 0, "src": "computed", "ref": {"tr": "alüminyum 21, çelik 11,5·10⁻⁶/K; 5 mm sıkılan boy", "en": "aluminium 21, steel 11.5·10⁻⁶/K; 5 mm clamped"}},
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"}
   ]},
  {"part": ["dowel_de"],
   "tr": "Çalışırken üstüne yük binmez: torku, altı cıvatanın birbirine bastırdığı yüzlerin sürtünmesi geçiriyor. Şimdi geçen, bu yüzlerin kaymadan taşıyacağının yüzde {100*abs(torque)/1620|0} kadarı.",
   "en": "At work no load comes on it: the torque passes through the friction of the faces that six bolts press together. What passes now is {100*abs(torque)/1620|0} percent of what those faces would hold.",
   "live": [
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_de", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Dişli kutusuna geçen tork", "en": "Torque passed to the gearbox's case", "q": "abs(torque)", "unit": "Nm", "digits": 0, "src": "computed"},
-   {"tr": "Yüzlerin kaymadan taşıyacağı", "en": "What the faces hold without slipping", "q": "1620", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "altı M8, yarıçap 111 mm, sürtünme 0,15 (varsayım)", "en": "six M8, radius 111 mm, friction 0.15 (assumed)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_de", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Yüzlerin kaymadan taşıyacağı", "en": "What the faces hold without slipping", "q": "1620", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "altı M8, yarıçap 111 mm, sürtünme 0,15 (varsayım)", "en": "six M8, radius 111 mm, friction 0.15 (assumed)"}}
   ]},
  {"part": ["dowel_de_flat"],
   "tr": "Dişli kutusunun açısını tutar; çalışırken üstüne yük binmez. Şimdi geçen {abs(torque)|0} Nm'yi çevresindeki cıvataların sıktığı yüzler taşıyor, pim ancak onlar kaysaydı yüklenirdi.",
   "en": "It keeps the gearbox's angle; at work no load comes on it. The {abs(torque)|0} Nm passing now are carried by the faces that the bolts around it press together, and the pin would be loaded only if those slipped.",
   "live": [
-   {"tr": "Yüzlerin kaymadan taşıyacağına göre", "en": "Against what the faces hold", "q": "100*abs(torque)/1620", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "altı M8, yarıçap 111 mm, sürtünme 0,15 (varsayım)", "en": "six M8, radius 111 mm, friction 0.15 (assumed)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_de", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_de", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Geçen torkun, yüzlerin taşıyacağına oranı", "en": "Torque passing, against what the faces hold", "q": "100*abs(torque)/1620", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "altı M8, yarıçap 111 mm, sürtünme 0,15 (varsayım)", "en": "six M8, radius 111 mm, friction 0.15 (assumed)"}}
   ]},
  {"part": ["lock_screw*"],
   "tr": "Rotoru çeviren tork statoru ters yöne çevirmeye çalışır. Buna bu vida ile karşısındaki eşi dayanır: şimdi her birinin ucuna {force.dog_N/9.81|0} kilogram biniyor.",
   "en": "The torque that turns the rotor tries to turn the stator the other way. This screw and its twin opposite stand against it: the tip of each now takes {force.dog_N/9.81|0} kilograms.",
   "live": [
+   {"tr": "Gömlekteki deliğin dayanacağının ne kadarında", "en": "Share of what the sleeve's hole bears", "q": "100*force.dog_N/28.8/260", "unit": "%", "digits": 0, "src": "computed", "ref": {"tr": "6,86 × 4,2 mm; 6082-T6 260 MPa'da ezilmeye başlar", "en": "6.86 × 4.2 mm; 6082-T6 begins to yield at 260 MPa"}},
    {"tr": "Bir vidanın ucundaki kuvvet", "en": "Force on one screw's tip", "q": "force.dog_N", "unit": "N", "digits": 0, "src": "computed", "ref": {"tr": "tork / 120 mm / 2 vida", "en": "torque / 120 mm / 2 screws"}},
-   {"tr": "Gömlekteki deliğin kenarında basınç", "en": "Pressure on the edge of the sleeve's hole", "q": "force.dog_N/28.8", "unit": "MPa", "digits": 1, "src": "computed", "ref": {"tr": "6,86 × 4,2 mm; 6082-T6 260 MPa'da ezilmeye başlar", "en": "6.86 × 4.2 mm; 6082-T6 begins to yield at 260 MPa"}},
    {"tr": "Statorun iki vidada salınması", "en": "The stator's swing on the two screws", "q": "vib.stator_twist_um", "unit": "µm", "digits": 2, "src": "computed"}
   ]},
  {"part": ["resolver_screw*"],
   "tr": "Kıpırdamaz: açı sensörünü yuvasında {356+0.66*(T.shield_nde-20)|0} kilogramlık bir kuvvetle tutuyor. Gevşeyip sensör dönseydi evirici mıknatısların yerini yanlış bilirdi.",
   "en": "It does not stir: it holds the angle sensor in its seat with a force of {356+0.66*(T.shield_nde-20)|0} kilograms. Should it loosen and the sensor turn, the inverter would be wrong about where the magnets are.",
   "live": [
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "62.1+0.116*(T.shield_nde-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "8.8 sınıfı 640 MPa'da akar (ISO 898-1)", "en": "class 8.8 yields at 640 MPa (ISO 898-1)"}},
    {"tr": "Çekme kuvveti", "en": "Its pull", "q": "3.49+0.0065*(T.shield_nde-20)", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "2,5 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "2.5 Nm, friction 0.12 (assumed); more when warm"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_stator", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"}
   ]},
  {"part": ["coolant_port*"],
   "tr": "Motorun ısısı bu iki borudan geçen suyla gidiyor: su birinden {T.coolant_in|0} °C giriyor, ötekinden {T.coolant_out-T.coolant_in|1} derece daha sıcak çıkıyor.",
@@ -235,54 +230,53 @@
   "tr": "Çalışma ona dokunmaz: gövdenin en altındaki deliği kapalı tutar. Bulunduğu yer {T.housing|0} °C; içeri su ya da yağ sızsaydı burada birikirdi.",
   "en": "The work does not touch it: it keeps the lowest hole of the housing shut. Where it sits it is {T.housing|0} °C; had water or oil leaked in, it would gather here.",
   "live": [
-   {"tr": "Sıkma kuvveti", "en": "Clamping force", "q": "7.3+0.019*(T.housing-20)", "unit": "kN", "digits": 1, "src": "assumed", "ref": {"tr": "12 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "12 Nm, friction 0.12 (assumed); more when warm"}},
+   {"tr": "Sıkıldığı kuvvet", "en": "Force it is tightened with", "q": "743+1.9*(T.housing-20)", "unit": "kg", "digits": 0, "src": "assumed", "ref": {"tr": "12 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "12 Nm, friction 0.12 (assumed); more when warm"}},
    {"tr": "Gövdenin titreşimi", "en": "The housing's trembling", "q": "vib.housing", "unit": "µm", "digits": 2, "src": "computed"}
   ]},
  {"part": ["housing"],
   "tr": "Rotoru bir yöne çeviren tork gövdeyi öbür yöne çevirmeye çalışıyor: {abs(torque)|0} Nm. Manyetik çekişin dalgalanması da duvarını {vib.housing|2} mikrometre titretiyor.",
   "en": "The torque that turns the rotor one way tries to turn the housing the other way: {abs(torque)|0} Nm. The swing of the magnetic pull makes its wall tremble by {vib.housing|2} micrometres.",
   "live": [
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Titreşim hızı", "en": "Speed of the trembling", "q": "vib.housing_mm_s", "unit": "mm/s", "digits": 2, "src": "computed"},
-   {"tr": "En güçlü titreşimin frekansı", "en": "Frequency of the strongest trembling", "q": "vib.order_hz", "unit": "Hz", "digits": 0, "src": "computed"},
-   {"tr": "Suyun duvarda yaptığı gerilme", "en": "Stress the water causes in the wall", "q": "4.4", "unit": "MPa", "digits": 1, "src": "assumed", "ref": {"tr": "2 bar su (varsayım); alaşım 140 MPa'da akar", "en": "2 bar of water (assumed); the alloy yields at 140 MPa"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "En güçlü titreşimin frekansı", "en": "Frequency of the strongest trembling", "q": "vib.order_hz", "unit": "Hz", "digits": 0, "src": "computed"}
   ]},
  {"part": ["oring_sleeve*", "_oring_sleeve_free"],
   "tr": "2 bar basınçtaki suyu kanalda tutar ve kıpırdamaz. Kauçuğu yoran sıcaklıktır: burada {T.sleeve|0} °C, su onu serin tuttuğu için sınırından uzakta.",
   "en": "It keeps water at 2 bar in the channel and does not stir. What tires rubber is warmth: here it is {T.sleeve|0} °C, far from its limit because the water keeps it cool.",
   "live": [
-   {"tr": "Dayanma sınırına kalan", "en": "Left to its limit", "q": "150-T.sleeve", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "HNBR 150 °C'ye dayanır (ERIKS)", "en": "HNBR stands 150 °C (ERIKS)"}},
+   {"tr": "Dayanacağı sıcaklığa kalan", "en": "Left to the warmth it stands", "q": "150-T.sleeve", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "HNBR 150 °C'ye dayanır (ERIKS)", "en": "HNBR stands 150 °C (ERIKS)"}},
    {"tr": "Kanalını doldurması", "en": "How full its groove is", "q": "72*(1+0.00055*(T.sleeve-20))", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "soğukken %72; kauçuğun hacmi derecede %0,055 artar (varsayım)", "en": "72 % cold; the rubber swells by 0.055 % a degree (assumed)"}}
   ]},
  {"part": ["resolver_cover"],
   "tr": "Durur ve yük taşımaz: ardındaki açı sensörünü sudan, tozdan ve dışarıdan gelen değişken manyetik alandan korur. O sensör şimdi {T.resolver_stator|0} °C.",
   "en": "It stands still and carries no load: it shields the angle sensor behind it from water, dust and stray alternating fields. That sensor is now at {T.resolver_stator|0} °C.",
   "live": [
-   {"tr": "Kapağın sıcaklığı", "en": "Temperature of the cover", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Ardında dönen rotorun dakikadaki turu", "en": "Turns a minute of the rotor behind it", "q": "rpm", "unit": "", "digits": 0, "src": "computed"}
   ]},
  {"part": ["shield_de"],
   "tr": "Rotorun bu ucunu taşır ve motoru dişli kutusuna bağlar: gövdeyi çevirmeye çalışan {abs(torque)|0} Nm ondan dişli kutusuna geçiyor.",
   "en": "It carries this end of the rotor and joins the motor to the gearbox: the {abs(torque)|0} Nm that try to turn the housing pass through it into the gearbox's case.",
   "live": [
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_de", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Rulmanına rotordan binen yük", "en": "Load of the rotor on its bearing", "q": "80+0.5*force.unbalance_N", "unit": "N", "digits": 0, "src": "assumed", "ref": {"tr": "ağırlığın yarısı 80 N, balanssızlığın yarısı (G2,5)", "en": "half of the weight, 80 N, and half of the unbalance (G2.5)"}},
-   {"tr": "Rulman yuvasının bilezikten fazla açılması", "en": "How much more its seat opens than the ring", "q": "0.072*(21*(T.shield_de-20)-11.9*(T.bearing_de_outer-20))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "çapta; alüminyum 21, çelik 11,9·10⁻⁶/K", "en": "on diameter; aluminium 21, steel 11.9·10⁻⁶/K"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_de", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Rulman yuvasının bilezikten fazla açılması", "en": "How much more its seat opens than the ring", "q": "0.072*(21*(T.shield_de-20)-11.9*(T.bearing_de_outer-20))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "çapta; alüminyum 21, çelik 11,9·10⁻⁶/K", "en": "on diameter; aluminium 21, steel 11.9·10⁻⁶/K"}}
   ]},
  {"part": ["shield_nde"],
   "tr": "Rotorun bu ucunu taşır ve açı sensörünü mile eş merkezli tutar. Isınınca alüminyum yuvası çelik bilezikten çok açılır: aradaki boşluk {0.062*(21*(T.shield_nde-20)-11.9*(T.bearing_nde_outer-20))|0} mikrometre büyüdü.",
   "en": "It carries this end of the rotor and keeps the angle sensor concentric with the shaft. Warm, its aluminium seat opens more than the steel ring: the play between them has grown by {0.062*(21*(T.shield_nde-20)-11.9*(T.bearing_nde_outer-20))|0} micrometres.",
   "live": [
-   {"tr": "Rulmanın yuvasında eksen boyunca kayması", "en": "How far the bearing slid along its seat", "q": "abs(199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "mil ile gövdenin uzama farkı", "en": "the difference in growth of shaft and housing"}},
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Rulmanına rotordan binen yük", "en": "Load of the rotor on its bearing", "q": "79+0.5*force.unbalance_N", "unit": "N", "digits": 0, "src": "assumed", "ref": {"tr": "ağırlığın yarısı 79 N, balanssızlığın yarısı (G2,5)", "en": "half of the weight, 79 N, and half of the unbalance (G2.5)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Rulmanın yuvasında eksen boyunca kayması", "en": "How far the bearing slid along its seat", "q": "abs(199.5*(0.0115*(T.shaft-20)-0.021*(T.housing-20)))", "unit": "µm", "digits": 0, "src": "computed", "ref": {"tr": "mil ile gövdenin uzama farkı", "en": "the difference in growth of shaft and housing"}}
   ]},
  {"part": ["terminal_cover"],
   "tr": "Durur; altındaki üç bakır bağlantının her birinden şimdi {amps|0} amper geçiyor. Evirici çalıştıkça aralarında 800 V'a varan gerilim vardır.",
   "en": "It stands still; through each of the three copper joints under it now pass {amps|0} amperes. While the inverter works, the voltage between them reaches 800 V.",
   "live": [
-   {"tr": "Altındaki bakırın sıcaklığı", "en": "Temperature of the copper under it", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"},
-   {"tr": "Kapağın sıcaklığı", "en": "Temperature of the lid", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Altındaki bakırın sıcaklığı", "en": "Temperature of the copper under it", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"}
   ]},
  {"part": ["vent_plug*"],
   "tr": "Motor ısındıkça içindeki hava genleşip bu tapadan çıkar, soğudukça geri döner. Tapa olmasaydı içeride {1.013*((T.air+273)/293-1)|2} bar basınç birikir, keçenin dudağını zorlardı.",
@@ -295,97 +289,92 @@
   "tr": "Bakırın ve sacın ısısı bu borudan geçip kanalındaki suya karışıyor. Statoru saran sıkı geçmesi de {abs(torque)|0} Nm'lik torku sürtünmeyle taşıyor.",
   "en": "The heat of the copper and the sheets passes through this tube into the water in its channel. Its tight grip on the stator also carries the {abs(torque)|0} Nm of torque by friction.",
   "live": [
-   {"tr": "Statora basıncı, ortalama geçmeyle", "en": "Its pressure on the stator, mean fit", "q": "15.9*(0.2495-0.22*(0.0234*(T.sleeve-20)-0.012*(T.yoke-20)))", "unit": "MPa", "digits": 1, "src": "computed", "ref": {"tr": "0,25 mm sıkılıkla; ısınınca alüminyum daha çok açılır", "en": "for 0.25 mm of interference; warm aluminium opens more"}},
-   {"tr": "Bu geçmenin kaymadan taşıyacağı tork", "en": "Torque that fit carries without slipping", "q": "1597*15.9*(0.2495-0.22*(0.0234*(T.sleeve-20)-0.012*(T.yoke-20)))", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "sürtünme 0,15 (varsayım)", "en": "friction 0.15 (assumed)"}},
-   {"tr": "Suyun içinde ısınması", "en": "Warming of the water in it", "q": "T.coolant_out-T.coolant_in", "unit": "°C", "digits": 1, "src": "computed"},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.sleeve", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.sleeve", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Statora basıncı", "en": "Its pressure on the stator", "q": "15.9*(0.2495-0.22*(0.0234*(T.sleeve-20)-0.012*(T.yoke-20)))", "unit": "MPa", "digits": 1, "src": "computed", "ref": {"tr": "ortalama girişim 0,25 mm; ısınınca alüminyum daha çok açılır", "en": "mean interference 0.25 mm; warm aluminium opens more"}},
+   {"tr": "Bununla kaymadan taşıyacağı tork", "en": "Torque it then carries without slipping", "q": "1597*15.9*(0.2495-0.22*(0.0234*(T.sleeve-20)-0.012*(T.yoke-20)))", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "sürtünme 0,15 (varsayım)", "en": "friction 0.15 (assumed)"}}
   ]},
  {"part": ["stator_core"],
   "tr": "Rotor geçerken her dişi ortalama {force.tooth_pull_N/9.81|0} kilogramlık bir kuvvetle kendine çekiyor. Çekiş dalgalandıkça dişlerin ucu {vib.tooth_tangential|2} mikrometre titriyor.",
   "en": "As it passes, the rotor pulls each tooth towards itself with {force.tooth_pull_N/9.81|0} kilograms on average. As the pull swings, the tips of the teeth tremble by {vib.tooth_tangential|2} micrometres.",
   "live": [
-   {"tr": "Dişlerin ve sırtın ısıya çevirdiği güç", "en": "Power teeth and yoke turn to heat", "q": "loss.fe_teeth+loss.fe_yoke", "unit": "W", "digits": 0, "src": "computed"},
-   {"tr": "Alanın saniyede yön değiştirmesi", "en": "Reversals of the field a second", "q": "2*hz", "unit": "", "digits": 0, "src": "computed", "ref": {"tr": "dört kutup çifti", "en": "four pole pairs"}},
-   {"tr": "Dişlerin sıcaklığı", "en": "Temperature of the teeth", "q": "T.tooth", "unit": "°C", "digits": 0, "src": "computed"},
-   {"tr": "Sırtın sıcaklığı", "en": "Temperature of the yoke", "q": "T.yoke", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Dişlerinin sıcaklığı", "en": "Temperature of its teeth", "q": "T.tooth", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Isıya çevirdiği güç", "en": "Power it turns to heat", "q": "loss.fe_teeth+loss.fe_yoke", "unit": "W", "digits": 0, "src": "computed", "ref": {"tr": "dişler ve sırt birlikte", "en": "teeth and yoke together"}},
+   {"tr": "İçindeki alanın saniyede yön değiştirmesi", "en": "Reversals of the field in it a second", "q": "2*hz", "unit": "", "digits": 0, "src": "computed", "ref": {"tr": "dört kutup çifti", "en": "four pole pairs"}}
   ]},
  {"part": ["stator_sheet*"],
   "tr": "Mıknatıslar önünden geçtikçe içindeki alan saniyede {2*hz|0} kez yön değiştiriyor. Her yön değiştirme biraz ısı bırakır: bu tek sacın payına {(loss.fe_teeth+loss.fe_yoke)/500|1} W düşüyor.",
   "en": "As the magnets pass, the field inside it reverses {2*hz|0} times a second. Each reversal leaves a little heat: the share of this one sheet is {(loss.fe_teeth+loss.fe_yoke)/500|1} W.",
   "live": [
+   {"tr": "Dişlerinin sıcaklığı", "en": "Temperature of its teeth", "q": "T.tooth", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "500 sacın birlikte ısıya çevirdiği", "en": "What the 500 sheets turn to heat together", "q": "loss.fe_teeth+loss.fe_yoke", "unit": "W", "digits": 0, "src": "computed"},
-   {"tr": "Diş uçlarının titreşimi", "en": "Trembling of the teeth's tips", "q": "vib.tooth_tangential", "unit": "µm", "digits": 2, "src": "computed"},
-   {"tr": "Dişlerinin sıcaklığı", "en": "Temperature of its teeth", "q": "T.tooth", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Diş uçlarının titreşimi", "en": "Trembling of the teeth's tips", "q": "vib.tooth_tangential", "unit": "µm", "digits": 2, "src": "computed"}
   ]},
  {"part": ["stator_weld*"],
   "tr": "Saclar gömleğin içinde sıkışık durduğu için dikişe çalışırken az yük düşer. Dişlerden uzak, serin sırtta durur: {T.yoke|0} °C.",
   "en": "The sheets are held tight inside the sleeve, so little load is left for the seam at work. It sits far from the teeth, on the cool yoke: {T.yoke|0} °C.",
   "live": [
    {"tr": "Dişlerin sıcaklığı", "en": "Temperature of the teeth", "q": "T.tooth", "unit": "°C", "digits": 0, "src": "computed"},
-   {"tr": "Gömleğin sıkma basıncı", "en": "Pressure of the sleeve's grip", "q": "15.9*(0.2495-0.22*(0.0234*(T.sleeve-20)-0.012*(T.yoke-20)))", "unit": "MPa", "digits": 1, "src": "computed", "ref": {"tr": "0,25 mm sıkılıkla (ortalama)", "en": "for 0.25 mm of interference (mean)"}}
+   {"tr": "Gömleğin sıkma basıncı", "en": "Pressure of the sleeve's grip", "q": "15.9*(0.2495-0.22*(0.0234*(T.sleeve-20)-0.012*(T.yoke-20)))", "unit": "MPa", "digits": 1, "src": "computed", "ref": {"tr": "ortalama girişim 0,25 mm", "en": "mean interference 0.25 mm"}}
   ]},
  {"part": ["pin_a*"],
   "tr": "Rotora en yakın iki katman. Oluktaki öbür tellerin alanı akımı bu telin bir kenarına yığıyor; bu yüzden şimdi dipteki tellerin {max(1,((loss.cu_slot_1+loss.cu_slot_2)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001)/((loss.cu_slot_5+loss.cu_slot_6)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001))|1} katı ısı çıkarıyor.",
   "en": "The two layers nearest the rotor. The field of the other wires in the slot crowds the current to one edge of this one, which is why it now makes {max(1,((loss.cu_slot_1+loss.cu_slot_2)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001)/((loss.cu_slot_5+loss.cu_slot_6)/48+(loss.cu_end_de+loss.cu_end_nde)/144+0.001))|1} times the heat of the wires at the bottom.",
   "live": [
-   {"tr": "İçinden geçen akım", "en": "Current in it", "q": "amps/2", "unit": "A", "digits": 0, "src": "computed", "ref": {"tr": "faz akımının yarısı: iki paralel yol", "en": "half of the phase current: two parallel paths"}},
+   {"tr": "Sıcaklığı (180 °C'ye dayanır)", "en": "Its temperature (stands 180 °C)", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
    {"tr": "Bu telin çıkardığı ısı", "en": "Heat this wire makes", "q": "(loss.cu_slot_1+loss.cu_slot_2)/48+(loss.cu_end_de+loss.cu_end_nde)/144", "unit": "W", "digits": 1, "src": "computed", "ref": {"tr": "iki oluk boyu ve iki baş", "en": "its two slot lengths and two ends"}},
-   {"tr": "Oluğun dibine itilmesi", "en": "Push towards the slot's bottom", "q": "force.wire_N", "unit": "N", "digits": 1, "src": "computed"},
-   {"tr": "Oluktaki bakırın ortalama sıcaklığı", "en": "Mean temperature of the copper in the slot", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Oluğun dibine itilmesi", "en": "Push towards the slot's bottom", "q": "force.wire_N", "unit": "N", "digits": 1, "src": "computed"}
   ]},
  {"part": ["pin_b*"],
   "tr": "Bu telden {amps/2|0} amper geçiyor. Komşu tellerin alanı onu oluğun dibine doğru saniyede {2*hz|0} kez itip bırakır; onu yerinde tutan, burada gösterilmeyen reçinedir.",
   "en": "This wire carries {amps/2|0} amperes. Its neighbours' field pushes it towards the bottom of the slot and lets go {2*hz|0} times a second; what holds it is the resin, which is not shown here.",
   "live": [
-   {"tr": "Bu itişin en büyüğü", "en": "The largest push", "q": "0.000035*amps_peak^2", "unit": "N", "digits": 1, "src": "computed", "ref": {"tr": "μ₀ × akımlar / oluk eni, 140 mm boyda", "en": "μ₀ × currents / slot width, over 140 mm"}},
+   {"tr": "Sıcaklığı (180 °C'ye dayanır)", "en": "Its temperature (stands 180 °C)", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
    {"tr": "Bu telin çıkardığı ısı", "en": "Heat this wire makes", "q": "(loss.cu_slot_3+loss.cu_slot_4)/48+(loss.cu_end_de+loss.cu_end_nde)/144", "unit": "W", "digits": 1, "src": "computed", "ref": {"tr": "iki oluk boyu ve iki baş", "en": "its two slot lengths and two ends"}},
-   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/18.1", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "kesit 9,05 mm²", "en": "section 9.05 mm²"}},
-   {"tr": "Oluktaki bakırın ortalama sıcaklığı", "en": "Mean temperature of the copper in the slot", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "İtişin en büyüğü", "en": "The largest push", "q": "0.000035*amps_peak^2", "unit": "N", "digits": 1, "src": "computed", "ref": {"tr": "μ₀ × akımlar / oluk eni, 140 mm boyda", "en": "μ₀ × currents / slot width, over 140 mm"}}
   ]},
  {"part": ["pin_c*"],
   "tr": "Oluğun dibindeki iki katman: ötekilerle aynı {amps/2|0} amperi taşır, ama alan burada zayıf olduğu için akım telin bütün kesitine yayılır ve en az ısıyı bu teller çıkarır.",
   "en": "The two layers at the bottom of the slot: they carry the same {amps/2|0} amperes as the others, but the field is weak here, the current spreads over the whole wire, and these make the least heat.",
   "live": [
+   {"tr": "Sıcaklığı (180 °C'ye dayanır)", "en": "Its temperature (stands 180 °C)", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
    {"tr": "Bu telin çıkardığı ısı", "en": "Heat this wire makes", "q": "(loss.cu_slot_5+loss.cu_slot_6)/48+(loss.cu_end_de+loss.cu_end_nde)/144", "unit": "W", "digits": 1, "src": "computed", "ref": {"tr": "iki oluk boyu ve iki baş", "en": "its two slot lengths and two ends"}},
-   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/18.1", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "kesit 9,05 mm²", "en": "section 9.05 mm²"}},
-   {"tr": "Oluktaki bakırın ortalama sıcaklığı", "en": "Mean temperature of the copper in the slot", "q": "T.winding_slot", "unit": "°C", "digits": 0, "src": "computed"},
-   {"tr": "Yalıtımının sınırına kalan", "en": "Left to its insulation's limit", "q": "limit.winding-T.winding_hot", "unit": "°C", "digits": 0, "src": "standard", "ref": {"tr": "180 sınıfı (IEC 60085); sargının en sıcak yerinden", "en": "class 180 (IEC 60085); from the winding's hottest place"}}
+   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/18.1", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "kesit 9,05 mm²", "en": "section 9.05 mm²"}}
   ]},
  {"part": ["liner*"],
   "tr": "Bir yüzünde {T.winding_slot|0} °C'lik bakır, öbür yüzünde {T.tooth|0} °C'lik sac var. Bakırın ısısı bu ince kâğıttan geçer; eviricinin gerilimini de telin emayesiyle birlikte o tutar.",
   "en": "On one side of it lies copper at {T.winding_slot|0} °C, on the other steel at {T.tooth|0} °C. The copper's heat passes through this thin paper, and together with the wire's enamel it holds back the inverter's voltage.",
   "live": [
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.liner", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Sıcaklığı (180 °C'ye dayanır)", "en": "Its temperature (stands 180 °C)", "q": "T.liner", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
    {"tr": "Oluğundaki bakırın çıkardığı ısı", "en": "Heat of the copper in its slot", "q": "(loss.cu_slot_1+loss.cu_slot_2+loss.cu_slot_3+loss.cu_slot_4+loss.cu_slot_5+loss.cu_slot_6)/48", "unit": "W", "digits": 1, "src": "computed", "ref": {"tr": "48 oluktan biri", "en": "one slot of 48"}}
   ]},
  {"part": ["jumper_*"],
   "tr": "Fazın iki yolundan birinin bütün akımı bu köprüden geçiyor: {amps/2|0} amper. Çevresinde demir olmadığı için akım içinde neredeyse düzgün yayılır.",
   "en": "The whole current of one of the phase's two paths passes through this bridge: {amps/2|0} amperes. There is no iron round it, so the current spreads through it almost evenly.",
   "live": [
-   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/18.1", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "kesit 9,05 mm²", "en": "section 9.05 mm²"}},
-   {"tr": "Kaynak ucundaki bakırın sıcaklığı", "en": "Temperature of the copper at the weld end", "q": "T.winding_end_nde", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı (180 °C'ye dayanır)", "en": "Its temperature (stands 180 °C)", "q": "T.winding_end_nde", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "yalıtımı 180 sınıfı (IEC 60085)", "en": "its insulation is class 180 (IEC 60085)"}},
+   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/18.1", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "kesit 9,05 mm²", "en": "section 9.05 mm²"}}
   ]},
  {"part": ["lead_*"],
   "tr": "Fazın iki yolu burada birleşir: her parmağından {amps/2|0}, pabucundan {amps|0} amper geçiyor.",
   "en": "The phase's two paths join here: {amps/2|0} amperes pass through each finger, {amps|0} through its lug.",
   "live": [
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.leads", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/25", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "bant kesiti 25 mm²", "en": "section of the strip 25 mm²"}},
-   {"tr": "Üç fazın baralarında ısıya dönen güç", "en": "Power the three phases' leads turn to heat", "q": "loss.cu_leads", "unit": "W", "digits": 1, "src": "computed"},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.leads", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Üç fazın baralarında ısıya dönen güç", "en": "Power the three phases' leads turn to heat", "q": "loss.cu_leads", "unit": "W", "digits": 1, "src": "computed"}
   ]},
  {"part": ["star_bar"],
   "tr": "Üç fazın altı yolu burada buluşur ve her biri {amps/2|0} amper getirir. Birinden giren akım aynı anda ötekilerden çıktığı için toplam her an sıfırdır.",
   "en": "The six paths of the three phases meet here, each bringing {amps/2|0} amperes. What enters by one leaves by the others at the same moment, so the sum is zero at all times.",
   "live": [
-   {"tr": "Bir yolun tepe akımı", "en": "Peak current of one path", "q": "amps_peak/2", "unit": "A", "digits": 0, "src": "computed"},
-   {"tr": "Kaynak ucundaki bakırın sıcaklığı", "en": "Temperature of the copper at the weld end", "q": "T.winding_end_nde", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.winding_end_nde", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Bir yolun tepe akımı", "en": "Peak current of one path", "q": "amps_peak/2", "unit": "A", "digits": 0, "src": "computed"}
   ]},
  {"part": ["weld_*"],
   "tr": "İki telin birleştiği bu noktadan {amps/2|0} amper geçiyor. Suyun soğuttuğu sactan uzak olduğu için ısısı çoğunlukla telin içinden geri akar: burada bakır {T.winding_end_nde|0} °C.",
   "en": "{amps/2|0} amperes pass through this point where two wires join. It is far from the steel that the water cools, so most of its heat flows back along the wire: the copper here is at {T.winding_end_nde|0} °C.",
   "live": [
-   {"tr": "Akımın saniyede yön değiştirmesi", "en": "Reversals of the current a second", "q": "2*hz", "unit": "", "digits": 0, "src": "computed"},
-   {"tr": "Yalıtımının sınırına kalan", "en": "Left to the insulation's limit", "q": "limit.winding-T.winding_end_nde", "unit": "°C", "digits": 0, "src": "standard", "ref": {"tr": "180 sınıfı (IEC 60085)", "en": "class 180 (IEC 60085)"}}
+   {"tr": "Yalıtımın dayanacağı sıcaklığa kalan", "en": "Left to the warmth the insulation stands", "q": "limit.winding-T.winding_end_nde", "unit": "°C", "digits": 0, "src": "standard", "ref": {"tr": "180 sınıfı (IEC 60085)", "en": "class 180 (IEC 60085)"}},
+   {"tr": "Akımın saniyede yön değiştirmesi", "en": "Reversals of the current a second", "q": "2*hz", "unit": "", "digits": 0, "src": "computed"}
   ]},
  {"part": ["sensor_ntc*"],
   "tr": "Tellere dıştan değdiği için geriden gelir: {T.ntc|0} °C gösteriyor, bakırın en sıcak yeri ise {T.winding_hot|0} °C. Evirici bu yüzden sensörün yanında kendi ısı hesabını da tutar.",
@@ -399,136 +388,135 @@
   "en": "It presses the sensor to wires at {T.winding_end_nde|0} °C, and the warmth reaches the sensor through that contact. Were it to loosen, the sensor would read later and lower still.",
   "live": [
    {"tr": "Sensörün okuduğu", "en": "What the sensor reads", "q": "T.ntc", "unit": "°C", "digits": 0, "src": "computed"},
-   {"tr": "Malzemesinin sınırına kalan", "en": "Left to its material's limit", "q": "220-T.winding_end_nde", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "PPS-GF40, 20 000 saat için 220 °C (MCAM Techtron GF40)", "en": "PPS-GF40, 220 °C for 20 000 hours (MCAM Techtron GF40)"}}
+   {"tr": "Dayanacağı sıcaklığa kalan", "en": "Left to the warmth it stands", "q": "220-T.winding_end_nde", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "PPS-GF40, 20 000 saat için 220 °C (MCAM Techtron GF40)", "en": "PPS-GF40, 220 °C for 20 000 hours (MCAM Techtron GF40)"}}
   ]},
  {"part": ["resolver_rotor"],
   "tr": "Dört lobu sensörün önünden saniyede {rpm/15|0} kez geçiyor. Aradaki boşluk her geçişte 0,7 milimetreye iner; evirici mıknatısların yerini bu değişmeden okur.",
   "en": "Its four lobes pass the sensor {rpm/15|0} times a second. Each time the gap between them shrinks to 0.7 millimetres, and from this change the inverter reads where the magnets are.",
   "live": [
-   {"tr": "Çevresinin hızı", "en": "Speed of its rim", "q": "0.0213*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "Ø42,6 mm", "en": "42.6 mm across"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_rotor", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_rotor", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Çevresinin hızı", "en": "Speed of its rim", "q": "0.0213*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "Ø42,6 mm", "en": "42.6 mm across"}}
   ]},
  {"part": ["resolver_stator"],
   "tr": "Rotorun açısını saniyede 10 bin kez okuyor. İki okuma arasında rotor {6*rpm/10000|1} derece ilerlediği için evirici aradaki yeri hesapla bulur.",
   "en": "It reads the rotor's angle ten thousand times a second. Between two readings the rotor moves on by {6*rpm/10000|1} degrees, so the inverter works out where it is in between.",
   "live": [
-   {"tr": "Sinyalin saniyede yinelenmesi", "en": "Repeats of the signal a second", "q": "rpm/15", "unit": "", "digits": 0, "src": "computed", "ref": {"tr": "dört lob, dört kutup çifti", "en": "four lobes, four pole pairs"}},
-   {"tr": "Isıya çevirdiği güç", "en": "Power it turns to heat", "q": "loss.resolver", "unit": "W", "digits": 1, "src": "assumed"},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_stator", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_stator", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Sinyalin saniyede yinelenmesi", "en": "Repeats of the signal a second", "q": "rpm/15", "unit": "", "digits": 0, "src": "computed", "ref": {"tr": "dört lob, dört kutup çifti", "en": "four lobes, four pole pairs"}}
   ]},
  {"part": ["resolver_nut*"],
   "tr": "Mille birlikte dönerken resolver rotorunu omza sıkı tutuyor. O rotor milin üstünde 1 derece kaysaydı evirici akımı 4 derece yanlış açıda verirdi.",
   "en": "Turning with the shaft, it holds the resolver's rotor tight against the shoulder. Were that rotor to slip by 1 degree, the inverter would give the current 4 degrees out of place.",
   "live": [
    {"tr": "Dakikadaki turu", "en": "Its turns a minute", "q": "rpm", "unit": "", "digits": 0, "src": "computed"},
-   {"tr": "Sıkma kuvveti", "en": "Clamping force", "q": "17", "unit": "kN", "digits": 0, "src": "assumed", "ref": {"tr": "60 Nm, sürtünme 0,12 (varsayım)", "en": "60 Nm, friction 0.12 (assumed)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_rotor", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıkma kuvveti", "en": "Clamping force", "q": "17", "unit": "kN", "digits": 0, "src": "assumed", "ref": {"tr": "60 Nm, sürtünme 0,12 (varsayım)", "en": "60 Nm, friction 0.12 (assumed)"}}
   ]},
  {"part": ["resolver_washer*"],
   "tr": "Yük taşımaz; mille birlikte dakikada {rpm|0} tur dönerken bükülü dişiyle somunun gevşemesini engeller.",
   "en": "It carries no load; turning with the shaft {rpm|0} times a minute, it keeps the nut from working loose with its bent tooth.",
   "live": [
-   {"tr": "Dış kenarının hızı", "en": "Speed of its outer edge", "q": "0.0205*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "dişlerin ucu, Ø41 mm", "en": "the tips of its teeth, 41 mm across"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_rotor", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.resolver_rotor", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dış kenarının hızı", "en": "Speed of its outer edge", "q": "0.0205*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "dişlerin ucu, Ø41 mm", "en": "the tips of its teeth, 41 mm across"}}
   ]},
  {"part": ["oring_resolver*"],
   "tr": "Kapağın altında ezili durur ve kıpırdamaz: resolveri sudan korur. Burada sıcaklık {T.shield_nde|0} °C, kauçuğunun sınırı 150 °C.",
   "en": "It lies squeezed under the cover and does not stir: it keeps water from the resolver. Here it is {T.shield_nde|0} °C, and its rubber stands 150 °C.",
   "live": [
-   {"tr": "Dayanma sınırına kalan", "en": "Left to its limit", "q": "150-T.shield_nde", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "HNBR 150 °C'ye dayanır (ERIKS)", "en": "HNBR stands 150 °C (ERIKS)"}},
+   {"tr": "Dayanacağı sıcaklığa kalan", "en": "Left to the warmth it stands", "q": "150-T.shield_nde", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "HNBR 150 °C'ye dayanır (ERIKS)", "en": "HNBR stands 150 °C (ERIKS)"}},
    {"tr": "Kanalını doldurması", "en": "How full its groove is", "q": "78*(1+0.00055*(T.shield_nde-20))", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "soğukken %78; kauçuğun hacmi derecede %0,055 artar (varsayım)", "en": "78 % cold; the rubber swells by 0.055 % a degree (assumed)"}}
   ]},
  {"part": ["lv_connector*"],
   "tr": "İçinden yalnız bilgi geçer: rotorun açısı altı pimden eviriciye gidiyor. Bu sinyal şimdi saniyede {rpm/15|0} kez yineleniyor.",
   "en": "It carries nothing but knowledge: the rotor's angle goes to the inverter over six pins. The signal now repeats {rpm/15|0} times a second.",
   "live": [
-   {"tr": "Rotorun iki okuma arasında ilerlemesi", "en": "The rotor's way between two readings", "q": "6*rpm/10000", "unit": "°", "digits": 1, "src": "computed", "ref": {"tr": "uyarma 10 kHz (varsayım)", "en": "supply of 10 kHz (assumed)"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.shield_nde", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Rotorun iki okuma arasında ilerlemesi", "en": "The rotor's way between two readings", "q": "6*rpm/10000", "unit": "°", "digits": 1, "src": "computed", "ref": {"tr": "uyarma 10 kHz (varsayım)", "en": "supply of 10 kHz (assumed)"}}
   ]},
  {"part": ["sensor_connector*"],
   "tr": "Sargıdaki sensörün iki ucu buradan eviriciye çıkar. Evirici direncini ölçer ve şimdi {T.ntc|0} °C okuyor.",
   "en": "The two ends of the sensor in the winding leave here for the inverter, which measures its resistance and now reads {T.ntc|0} °C.",
   "live": [
-   {"tr": "Ölçülen direnç", "en": "Resistance measured", "q": "10000*2.71828^(3950*(1/(T.ntc+273.15)-1/298.15))", "unit": "Ω", "digits": 0, "src": "assumed", "ref": {"tr": "25 °C'de 10 kΩ, B = 3950 K (varsayım)", "en": "10 kΩ at 25 °C, B = 3950 K (assumed)"}},
-   {"tr": "Kendi sıcaklığı", "en": "Its own temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Kendi sıcaklığı", "en": "Its own temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Ölçülen direnç", "en": "Resistance measured", "q": "10000*2.71828^(3950*(1/(T.ntc+273.15)-1/298.15))", "unit": "Ω", "digits": 0, "src": "assumed", "ref": {"tr": "25 °C'de 10 kΩ, B = 3950 K (varsayım)", "en": "10 kΩ at 25 °C, B = 3950 K (assumed)"}}
   ]},
  {"part": ["hv_cable*"],
   "tr": "Bir fazın bütün akımı buradan geçiyor: {amps|0} amper, saniyede {2*hz|0} kez yön değiştirerek.",
   "en": "The whole current of one phase passes here: {amps|0} amperes, reversing {2*hz|0} times a second.",
   "live": [
-   {"tr": "Bir metresinin çıkardığı ısı", "en": "Heat from each metre of it", "q": "0.000386*(1+0.00393*(T.cable-20))*amps^2", "unit": "W/m", "digits": 1, "src": "standard", "ref": {"tr": "50 mm², 20 °C'de 0,386 Ω/km (IEC 60228)", "en": "50 mm², 0.386 Ω/km at 20 °C (IEC 60228)"}},
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.cable", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Üç kablodan birlikte geçen güç", "en": "Power through the three cables together", "q": "abs(kW_in)", "unit": "kW", "digits": 0, "src": "computed"},
-   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/50", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "kesit 50 mm²", "en": "section 50 mm²"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.cable", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Bir metresinin çıkardığı ısı", "en": "Heat from each metre of it", "q": "0.000386*(1+0.00393*(T.cable-20))*amps^2", "unit": "W/m", "digits": 1, "src": "standard", "ref": {"tr": "50 mm², 20 °C'de 0,386 Ω/km (IEC 60228)", "en": "50 mm², 0.386 Ω/km at 20 °C (IEC 60228)"}}
   ]},
  {"part": ["hv_gland*"],
   "tr": "Kıpırdamaz: kabloları çekmeye karşı tutar, lastik halkalarıyla suyu dışarıda bırakır. İçinden geçen kablo şimdi {T.cable|0} °C.",
   "en": "It does not stir: it holds the cables against a pull and keeps the water out with its rubber rings. The cable passing through it is now at {T.cable|0} °C.",
   "live": [
-   {"tr": "Lastiğinin sınırına kalan", "en": "Left to its rubber's limit", "q": "150-T.cable", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "peroksitle pişirilmiş EPDM 150 °C'ye dayanır (ERIKS)", "en": "peroxide-cured EPDM stands 150 °C (ERIKS)"}},
+   {"tr": "Lastiğinin dayanacağı sıcaklığa kalan", "en": "Left to the warmth its rubber stands", "q": "150-T.cable", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "peroksitle pişirilmiş EPDM 150 °C'ye dayanır (ERIKS)", "en": "peroxide-cured EPDM stands 150 °C (ERIKS)"}},
    {"tr": "Her kablodan geçen akım", "en": "Current in each cable", "q": "amps", "unit": "A", "digits": 0, "src": "computed"}
   ]},
  {"part": ["gland_screw*"],
   "tr": "Kıpırdamaz: kabloları tutan plakayı gövdeye {794+1.5*(T.housing-20)|0} kilogramlık bir kuvvetle bastırıyor.",
   "en": "It does not stir: it presses the plate that holds the cables to the housing with a force of {794+1.5*(T.housing-20)|0} kilograms.",
   "live": [
-   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "7.79+0.0147*(T.housing-20)", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "8 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "8 Nm, friction 0.12 (assumed); more when warm"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "60.5+0.114*(T.housing-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "8.8 sınıfı 640 MPa'da akar (ISO 898-1)", "en": "class 8.8 yields at 640 MPa (ISO 898-1)"}},
+   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "7.79+0.0147*(T.housing-20)", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "8 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "8 Nm, friction 0.12 (assumed); more when warm"}}
   ]},
  {"part": ["link_bolt*"],
   "tr": "Sargının ucunu bakıra 0,9 tonluk bir kuvvetle bastırır; {amps|0} amper bu basılı yüzeyden geçiyor. Isınan bakır çelikten çok genişlediği için kuvveti ısındıkça artar.",
   "en": "It presses the winding's end to the copper with 0.9 tonnes; {amps|0} amperes pass through the faces it presses. As warm copper grows more than steel, its force rises with the warmth.",
   "live": [
-   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "8.92+0.0136*(T.leads-20)", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "9 Nm, sürtünme 0,12 (varsayım); bakır 17, çelik 11,5·10⁻⁶/K", "en": "9 Nm, friction 0.12 (assumed); copper 17, steel 11.5·10⁻⁶/K"}},
-   {"tr": "Bağlantının sıcaklığı", "en": "Temperature of the joint", "q": "T.leads", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Bağlantının sıcaklığı", "en": "Temperature of the joint", "q": "T.leads", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "69.3+0.106*(T.leads-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "8.8 sınıfı 640 MPa'da akar (ISO 898-1)", "en": "class 8.8 yields at 640 MPa (ISO 898-1)"}},
+   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "8.92+0.0136*(T.leads-20)", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "9 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "9 Nm, friction 0.12 (assumed); more when warm"}}
   ]},
  {"part": ["terminal_nut*"],
   "tr": "Kablonun pabucunu baraya 1,4 tonluk bir kuvvetle bastırır. {amps|0} amper cıvatadan değil, sıktığı bu iki yüzden geçiyor; gevşek kalsaydı burası ısınırdı.",
   "en": "It presses the cable's lug to the bar with 1.4 tonnes. The {amps|0} amperes pass not through the bolt but through the two faces it presses; left loose, they would heat up here.",
   "live": [
-   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "13.6+0.0155*(T.terminals-20)", "unit": "kN", "digits": 1, "src": "assumed", "ref": {"tr": "20 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "20 Nm, friction 0.12 (assumed); more when warm"}},
-   {"tr": "Bağlantının sıcaklığı", "en": "Temperature of the joint", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Bağlantının sıcaklığı", "en": "Temperature of the joint", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "57.9+0.066*(T.terminals-20)", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "8.8 sınıfı 640 MPa'da akar (ISO 898-1)", "en": "class 8.8 yields at 640 MPa (ISO 898-1)"}},
+   {"tr": "Çekme kuvveti", "en": "Its pull", "q": "13.6+0.0155*(T.terminals-20)", "unit": "kN", "digits": 1, "src": "assumed", "ref": {"tr": "20 Nm, sürtünme 0,12 (varsayım); ısındıkça artar", "en": "20 Nm, friction 0.12 (assumed); more when warm"}}
   ]},
  {"part": ["phase_link*"],
   "tr": "Sargı ile kablo arasında her barasından {amps|0} amper geçiyor. Isısı hiç kaçmasaydı saniyede {1.02*(amps/500)^2|2} derece ısınırdı.",
   "en": "Between winding and cable each of its bars carries {amps|0} amperes. If no heat escaped, they would warm by {1.02*(amps/500)^2|2} degrees a second.",
   "live": [
-   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/37.2", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "12,4 × 3 mm", "en": "12.4 × 3 mm"}},
-   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Akım yoğunluğu", "en": "Current density", "q": "amps/37.2", "unit": "A/mm²", "digits": 1, "src": "computed", "ref": {"tr": "12,4 × 3 mm", "en": "12.4 × 3 mm"}}
   ]},
  {"part": ["terminal_block*"],
   "tr": "Üç fazı birbirinden ve gövdeden ayırır: evirici gerilimi her açıp kapadığında bu plastik 800 V'u tutar. Taşıdığı bakır şimdi {T.terminals|0} °C.",
   "en": "It keeps the three phases apart from each other and from the housing: each time the inverter switches, this plastic holds 800 V. The copper it carries is now at {T.terminals|0} °C.",
   "live": [
-   {"tr": "Malzemesinin sınırına kalan", "en": "Left to its material's limit", "q": "220-T.terminals", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "PPS-GF40, 20 000 saat için 220 °C (MCAM Techtron GF40)", "en": "PPS-GF40, 220 °C for 20 000 hours (MCAM Techtron GF40)"}},
+   {"tr": "Dayanacağı sıcaklığa kalan", "en": "Left to the warmth it stands", "q": "220-T.terminals", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "PPS-GF40, 20 000 saat için 220 °C (MCAM Techtron GF40)", "en": "PPS-GF40, 220 °C for 20 000 hours (MCAM Techtron GF40)"}},
    {"tr": "Her fazdan geçen akım", "en": "Current in each phase", "q": "amps", "unit": "A", "digits": 0, "src": "computed"}
   ]},
  {"part": ["terminal_screw*"],
   "tr": "Kıpırdamaz: klemens bloğunu gövdeye 359 kilogramlık bir kuvvetle bağlı tutar. Akım ona uğramaz; çevresi {T.terminals|0} °C.",
   "en": "It does not stir: it holds the terminal block to the housing with a force of 359 kilograms. No current comes near it; around it, it is {T.terminals|0} °C.",
   "live": [
-   {"tr": "Çekme kuvveti, sıkıldığında", "en": "Its pull when tightened", "q": "3.52", "unit": "kN", "digits": 2, "src": "assumed", "ref": {"tr": "3 Nm, sürtünme 0,12 (varsayım)", "en": "3 Nm, friction 0.12 (assumed)"}},
-   {"tr": "Gövdenin sıcaklığı", "en": "Temperature of the housing", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Gövdenin sıcaklığı", "en": "Temperature of the housing", "q": "T.housing", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Dayanacağının ne kadarıyla gerili", "en": "Share of its strength the pull takes", "q": "38.8", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "8.8 sınıfı 640 MPa'da akar (ISO 898-1)", "en": "class 8.8 yields at 640 MPa (ISO 898-1)"}}
   ]},
  {"part": ["link_cap*"],
   "tr": "Yük taşımaz; altında {T.leads|0} °C'lik bağlantı var. O cıvatanın başı fazın gerilimindedir, bu küçük kapak gerilimin havadan kutunun duvarına atlamasını önler.",
   "en": "It carries no load; the joint under it is at {T.leads|0} °C. The head of that bolt stands at the phase's voltage, and this small cap keeps it from jumping through the air to the wall of the box.",
   "live": [
-   {"tr": "Altından geçen akım", "en": "Current passing under it", "q": "amps", "unit": "A", "digits": 0, "src": "computed"},
-   {"tr": "Çevresinin sıcaklığı", "en": "Temperature around it", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"}
+   {"tr": "Çevresinin sıcaklığı", "en": "Temperature around it", "q": "T.terminals", "unit": "°C", "digits": 0, "src": "computed"},
+   {"tr": "Altından geçen akım", "en": "Current passing under it", "q": "amps", "unit": "A", "digits": 0, "src": "computed"}
   ]},
  {"part": ["oring_terminal*"],
   "tr": "Kapağın altında ezili durur ve kıpırdamaz: yüksek gerilim kutusuna su girmesini önler. Gövde burada {T.housing|0} °C, kauçuğunun sınırı 150 °C.",
   "en": "It lies squeezed under the lid and does not stir: it keeps water out of the high-voltage box. The housing here is at {T.housing|0} °C, and its rubber stands 150 °C.",
   "live": [
-   {"tr": "Dayanma sınırına kalan", "en": "Left to its limit", "q": "150-T.housing", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "HNBR 150 °C'ye dayanır (ERIKS)", "en": "HNBR stands 150 °C (ERIKS)"}},
+   {"tr": "Dayanacağı sıcaklığa kalan", "en": "Left to the warmth it stands", "q": "150-T.housing", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "HNBR 150 °C'ye dayanır (ERIKS)", "en": "HNBR stands 150 °C (ERIKS)"}},
    {"tr": "Ezilmesi", "en": "Its squeeze", "q": "29", "unit": "%", "digits": 0, "src": "computed", "ref": {"tr": "2,4 mm kordon, 1,7 mm oluk", "en": "2.4 mm cord, 1.7 mm groove"}}
   ]},
  {"part": ["window_frame*"],
   "tr": "Kıpırdamaz: sargının çıplak pabuçlarıyla gövdenin arasında durur ve gerilimin gövdeye atlamasını önler. Pabuçlar şimdi {T.leads|0} °C.",
   "en": "It does not stir: it stands between the winding's bare lugs and the housing and keeps the voltage from jumping across. The lugs are now at {T.leads|0} °C.",
   "live": [
-   {"tr": "Malzemesinin sınırına kalan", "en": "Left to its material's limit", "q": "220-T.leads", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "PPS-GF40, 20 000 saat için 220 °C (MCAM Techtron GF40)", "en": "PPS-GF40, 220 °C for 20 000 hours (MCAM Techtron GF40)"}},
+   {"tr": "Dayanacağı sıcaklığa kalan", "en": "Left to the warmth it stands", "q": "220-T.leads", "unit": "°C", "digits": 0, "src": "published", "ref": {"tr": "PPS-GF40, 20 000 saat için 220 °C (MCAM Techtron GF40)", "en": "PPS-GF40, 220 °C for 20 000 hours (MCAM Techtron GF40)"}},
    {"tr": "Her pabuçtan geçen akım", "en": "Current in each lug", "q": "amps", "unit": "A", "digits": 0, "src": "computed"}
   ]}
 ]
