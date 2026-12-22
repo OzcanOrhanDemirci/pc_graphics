@@ -6,7 +6,7 @@
 ## Özcan'ın bakacağı yer
 
 - Açılış: `build\pc_graphics.exe --scene motor` (ilk açılış ~15 sn). İlk saniyelerde ışıktan çizgilerle bir araba görünür,
-  motor onun arka aksında durur ve döner; sonra göz motora iner.
+  motor onun ön aksında durur ve döner; sonra göz motora iner.
 - **Fare tekerleği:** parçalarına ayırır, geri toplar (14 adım; adımın adı ve bir cümlesi altta). ← → adım adım.
 - **Fare ve W A S D:** etrafında yürünür, yaklaştıkça yavaşlar. E yükselir, Q alçalır, Shift hızlandırır, sağ tık dürbün.
 - **Sol tık:** ortadaki parçaya gidilir. Yakından bakılan parça tekerlekle kayarsa göz onunla gider.
@@ -15,6 +15,9 @@
   Mavi ışık akım, kızıl ışık ısınan yer.
   Araba kalkar, seçilen yolda (**Y**: şehir, otoyol, yokuş, son hız, tam yük) gider; yine Boşluk frenler, motor üreteç olur,
   durunca soğur. **PgUp / PgDn:** ağır çekim (dönüş 500, titreşim 1.000 kat yavaş açılır).
+- **V (ya da paneldeki Verim haritası):** hıza ve torka göre elektriğin yüzde kaçının harekete dönüştüğü; motorun noktası
+  üstünde yürür, izi arkasında kalır. Düz çizgi akımın ve gerilimin sınırı, kesik çizgi ısının izin verdiği; beş yol üstünde
+  işaretli. İmleç serbestken (Tab) gösterdiği yerin verimi, gücü, ısısı yazılır.
 - **1 2 3 4 5:** metal, manyetik alan, gerilme, sıcaklık, titreşim; kapalı motor kendiliğinden kesilir. **0:** hesapların
   doğrulaması ve varsayımları, üç sayfa. **X:** kesit (eksene dik, eksen boyunca, çeyrek, yok); yeri panelden sürülür.
 - Kartlar çalışırken "Çalışırken buna ne oluyor?" sorusunu bir cümle ve canlı sayılarla yanıtlar. **R:** başa döner.
@@ -25,7 +28,7 @@
   işlendiğini taşır; izler `device/motor.cu`'nun `machine()` işlevinde bakılan noktada hesaplanır.
 - Söküm sırası veri: `scenes/motor_sequence.json`. Işık, malzeme, görüntü: `scenes/motor.cfg` (F5 yeniden okur).
 - Çalışan motor `tools/motor/RUNNING.md`'de anlatılır: araba, kayıplar ve ısı ağı `motor_run.cpp`'de (kartsız sınama
-  `--scene motor --headless --run-test`), kart cümleleri `scenes/motor_running.json`'da. Titreşim için ağlar bükülmez,
+  `--scene motor --headless --run-test`, harita için `--map-test`), kart cümleleri `scenes/motor_running.json`'da. Titreşim için ağlar bükülmez,
   gözün ışınları parçanın kaymasına göre kaydırılır. Penceresiz arayüz sınaması: `--autotest-only motor/calis --hidden`;
   hareket hâlinde bakmak için `--autotest-only motor/izle --hidden --step 60` (her durum bir film, `captures/film`).
 - Tanıtım filmleri çekim listesinden: `--scene motor --headless --film scenes/motor_running_film.json --size 1920x1080 --out <klasör>`

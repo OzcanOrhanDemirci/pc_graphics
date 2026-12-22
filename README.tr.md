@@ -631,6 +631,8 @@ Tek dar hedef: **gerçek bir makineye mühendis gözüyle bakmak.** Elektrikli b
 sırasıyla söker; çevirmeye devam edince fabrika hattı tersine işler: kaynaklar ayrılır, tel uçlarının bükümü açılır, saç tokaları
 oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplanır ve yeniden döner.
 
+![Sahne ekranda: solda motorun verim haritası, yatayda hız, yukarı çekiş, aşağı fren; çalışan motorun noktası tam yükten frene iniyor; sağda bir çeyreği kesilmiş motorun kendisi](docs/images/motor-verim-tr.jpg)
+
 - **Ölçülerinden kuruldu.** 81 çeşitten 613 parça, hepsi tek bir ölçü tablosundan betikle yapıldı; dişleri, kama dişi, sıkı geçmeleri
   ve boşlukları gerçek. Model dosyası yok, indirilen bir şey yok. Her parça neden, nasıl yapıldığını ve nasıl oturduğunu söyler;
   kartındaki her sayı standart, yayımlanmış, varsayım ya da bizim hesabımız diye işaretlidir.
@@ -658,6 +660,11 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   her dişi ne kadar çektiği ve halkanın esnek yanıtı. Tam yükte sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve motorun
   elektroniği, arabada olacağı gibi, gücü kısar. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla uygulandığında
   80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
+- **Verim haritası, motor üstünde yürürken.** Tek tuş, bir motor mühendisinin ilk soracağı şeyi açar: her hızda ve torkta elektriğin ne
+  kadarı harekete dönüşüyor. Üst yarı çekiş, alt yarı fren; çevresinde akımın, gerilimin ve kesik çizgiyle ısının sınırı. Çalışan motorun
+  noktası üstünde yürür: araba kalkarken akım sınırı boyunca, tam yükte sargı ısındıkça dümdüz aşağı, frende alt yarıya. Aynı yöntem, Oak
+  Ridge'in 2004 Prius motorunda ölçtüğü 428 noktada verimi ağır yükte 0,9, hafif yükte 7,6 puan fazla buluyor; haritanın kendisi bunu
+  söyler, doğrulama sayfası da ölçülen her noktayı bizimkinin yanında gösterir.
 - **Hatamız ekranda.** Oak Ridge Ulusal Laboratuvarı'nın 2004 Prius motorunda ölçtükleriyle, hiçbir şey ayarlanmadan kıyaslandı: tepe
   torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark
   %1,7'ye iner. Bağımsız bir çözücü (NGSolve)

@@ -8,36 +8,18 @@ page is changed.
 The measure stays: a motor engineer finds nothing false, and Özcan and his uncle see within seconds what is going on. Each of the three
 is one button or one key; nothing opens by itself.
 
-## 1. The efficiency map
+## 1. The efficiency map: done, 22 December
 
-*What he sees:* a panel (one key) with speed along the bottom, torque upwards (driving) and downwards (braking), the efficiency as a
-filled field with lines at 80, 85, 90, 92, 94, 95, 96, 97 %, and the motor's own point walking over it with a tail while the car pulls
-away, cruises and brakes. The five roads stand on it as small marks, so that one sees why the town is worse than the motorway.
+`V` or the button; `motor_map.*`, `MotorRun::sheet()`, `lasting()`; numbers without a card by `--map-test`; the panel in every state by
+`--autotest-only motor/harita --hidden`. Left out on purpose: lines of equal power and the line where the field starts to be weakened (the
+map says more with fewer lines). The heat's limit is the drive's own rule settled, so the point comes to rest on the dashed line by itself.
 
-*Where it comes from:* `run_map.json` holds every loss over 37 speeds x 77 torques. Driving: shaft power / (shaft power + losses);
-braking: electrical / mechanical. The map is drawn at the reference temperatures (copper 120, magnets 100 C); the point's own number is
-the live one, with the copper as warm as it is now, and the panel says so.
-
-*The limits, as an engineer expects them:* the current's (flat, 500 A), the voltage's (where the field has to be weakened, for full load
-and for none), the most torque at each speed between them, the speed's (18,000 rpm), and the heat's: the torque that can be held for
-ever at each speed, from the heat network settled (`RunHeat::settle`) until the first limit is reached (winding, magnets), with the name
-of what limits it. Thin lines of equal power. Nothing drawn outside what was computed.
-
-*Held against:* our method on a motor that was measured. The 2004 Prius is solved already (`em_prius.py`, same solver, same loss
-rules), and ORNL/TM-2006/423 prints in its appendix (table B-1) the 428 measured points behind its efficiency map: speed, torque,
-shaft and electrical power, current, and the winding's temperature at each (44 to 207 C, 297 to 6,005 rpm, 19 to 375 Nm, 500 V). So:
-the Prius's loss at every one of those points, with the copper at that point's own temperature and the resistance as published, against
-the loss that was measured; the error as mean and spread, in watts and in points of efficiency, because half a point at 96 % is an
-eighth of the loss. The points were read out of the report and checked: torque times speed gives the shaft power, and the powers give
-the efficiencies, in all 428 rows; the printed contours (ORNL/TM-2007/190, fig. 3.19) agree with them to 0.13 points on average. The
-2012 Leaf's and the 2007 Camry's contours are read as well (0.1 to 0.2 points), for the shape and the best region: their fields are not
-solved here. A page of the checks (0), and one line on the panel.
-
-What the test includes: the motor alone on its own bearings, the inverter's ripple in the current, a voltage limit of 500 V. Where
-our error comes from (iron, ripple, friction) is looked for by its pattern over speed and torque and not tuned away.
-
-*Traps:* efficiency near zero torque runs to 0 and the lines crowd there: start the field at 80 %. The iron loss carries a build factor
-of 1.3: the check must not have been used to set it (say so where it was). Torque in the map is the gap's; at the shaft it is less.
+What the Prius check brought (`map_prius.py`, 428 points, nothing adjusted): efficiency 3.4 points too high on average, 0.9 above 200 Nm,
+7.6 up to 40 Nm; above 100 Nm the loss is 15 % low, 3 % with the measured current. The difference has the shape of a drag of 1.8 to 2 Nm at
+every speed plus something that grows quickly above 3,800 rpm: oil in the measured motor's casing, the ripple of a 500 V inverter, the
+torque sensor's zero; the report does not let them be told apart. Beside the 2012 Leaf's printed contours (another motor, dry, water jacket)
+our map stands within a point above 80 Nm and 1 to 8 points higher at 20 Nm: light load is where a real motor loses more than this one
+says, and the panel says that.
 
 ## 2. The stator's hold, before and after
 

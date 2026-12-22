@@ -643,6 +643,8 @@ One narrow goal: **an engineer's look at a real machine.** The traction motor of
 would; turned further, it runs the factory line backwards: the welds part, the wire ends untwist, the hairpins slide out, the stack opens
 into its sheets. Turned back, the motor goes together and runs again.
 
+![The scene on the screen: at the left the motor's efficiency map, speed along, torque up for driving and down for braking, the running motor's own point walking over it from full load down into braking; at the right the motor itself, a quarter of it cut open](docs/images/motor-verim.jpg)
+
 - **Built from its dimensions.** 613 pieces of 81 kinds, all made by script from one table of dimensions, with real threads, a real
   spline, press fits and clearances. No model file, nothing downloaded. Every piece says what it is made of, how it is made and how it
   sits, and each number on its card is marked as standard, published, assumed or computed by us.
@@ -670,6 +672,12 @@ into its sheets. Turned back, the motor goes together and runs again.
   magnets' pull on each tooth and the ring's elastic answer. At full load the winding nears its 180 °C within twenty seconds and the
   drive cuts the torque back, as it would in the car. Put to the 2012 Nissan Leaf's motor, with the losses its
   measured efficiency gives, the same method finds 130 °C at the hottest place after an hour at 80 kW; Oak Ridge measured 136.
+- **The efficiency map, with the motor on it.** One key opens what a motor engineer asks for first: how much of the electricity becomes
+  motion at every speed and torque, driving in the upper half and braking in the lower, inside the limits that the current, the voltage
+  and (dashed) the heat set. The running motor's own point walks over it: along the current's limit as the car pulls away, straight down
+  at full load as the winding warms, into the lower half under the brake. Put to the 428 points Oak Ridge measured on the 2004 Prius
+  motor, the same method gives its efficiency 0.9 points too high at heavy load and 7.6 at light load; the map says so itself, and a page
+  of the checks shows every measured point beside ours.
 - **How far off it is, on the screen.** Held against Oak Ridge National Laboratory's measurements of the 2004 Prius motor with nothing
   adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage
   alone, the average difference, up or down, falls to 1.7 %.
