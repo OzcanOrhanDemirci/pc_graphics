@@ -181,6 +181,7 @@ public:
             noWindow_ = false;
         }
         sinceWheel_ = 1e3f;
+        sinceRead_ = 1e3f;                                            // (the sentence below answers in this same frame)
     }
     void endIntro() {
         intro_ = kIntro;
