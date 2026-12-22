@@ -620,10 +620,13 @@ def build(p=None):
     rc = 0.5 * (rc[1:] + rc[:-1])
     N.heat("fe_rotor", ro_, dz[:, None] * spread(rr, rc, o["r_rotor_none"] / o["r_rotor_none"].sum() + o["r_rotor_some"] / o["r_rotor_some"].sum())[None])
     N.heat("magnets", mg, np.repeat(dz[:, None], 3, 1))
-    # the ripple's loss: small loops in the iron nearest the gap and eddy currents in the magnets; the split is assumed
-    k = nl + 1
-    N.heat("pwm", np.r_[st[:, :k].ravel(), st[:, k:].ravel(), ro_[:, -2:].ravel(), mg.ravel()],
-           np.r_[0.45 * np.repeat(dz / k, k), 0.20 * np.repeat(dz / (len(rs) - k), len(rs) - k), 0.20 * np.repeat(dz / 2, 2), 0.15 * np.repeat(dz / 3, 3)])
+    # the ripple's loss: in teeth and yoke where the field's own falls, in the rotor's sheets near the gap, in the magnets, and in the bars
+    # by em_ripple.py's shares: most in those nearest the gap
+    for name, m in (("pwm_teeth", rs < D.SLOT_BOTTOM_R), ("pwm_yoke", rs >= D.SLOT_BOTTOM_R)):
+        N.heat(name, st[:, m], np.repeat(dz[:, None], m.sum(), 1) * rs[m][None])
+    N.heat("pwm_rotor", ro_[:, -2:], np.repeat(dz[:, None], 2, 1))
+    N.heat("pwm_magnets", mg, np.repeat(dz[:, None], 3, 1))
+    N.heat("pwm_copper", w[j0:j0 + len(Z), :], dz[:, None] * np.array(json.loads((GEN / "run_map.json").read_text(encoding="utf-8"))["pwm_copper_by_layer"])[None])
     N.heat("gap_air", np.r_[ro_[:, -1], st[:, 0]], np.r_[dz, dz])
     N.heat("end_air", [airs[1], airs[-1]])
     N.heat("seal", [lip])

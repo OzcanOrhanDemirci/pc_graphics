@@ -19,10 +19,12 @@ WHAT THIS FILE DOES
          em_loss.BUILD = 1.3 unchanged (identical to run_map.check_iron());
        - magnets: run_map.py's closed-form plate eddy-current model with reaction on 16 undivided sintered NdFeB bars
          (18.9 x 6.5 x 83.1 mm, rho = 1.5e-6 ohm m, mu_r = 1.05);
-       - friction and windage: SKF bearing friction + NASA gap drag + Daily-Nece end-disc drag (no bearing sizes are
+       - friction and windage: SKF bearing friction, NASA gap drag, Daily-Nece end-disc drag (no bearing sizes are
          published in the ORNL reports, so two 6208 deep-groove bearings on the 10.2 kg rotor are assumed);
-       - inverter ripple (pwm): run_map.py's 3 % rule (ramped 0..1000 rpm), kept separate so every figure is read with
-         and without it.
+       - inverter ripple (pwm): em_ripple.py, the machine's own answer to it. With our own current its size comes from the closed
+         formula our map uses (two levels on 500 V); with the measured current from the voltage the report measured, less the sine.
+         Kept separate so every figure is read with and without it.
+       - the shaft's lip seal, by the formula of run_map.py: oil stood in the casing, so the shaft left it through one.
   3. Evaluates both (a) our map's minimum-loss current inside the six-step voltage limit (0.45 x 500 V = 225 V phase
      fundamental rms) delivering the measured shaft torque, and (b) the measured rms current with angle from torque
      and voltage feasibility.
@@ -40,7 +42,9 @@ WHAT IS ASSUMED (not in the ORNL reports)
   * Bearing size not published in ORNL reports: assumed 2 x SKF 6208 (d=40 mm, D=80 mm, C0=19 kN), 50 N axial load,
     12 mm2/s lubricant viscosity; air drag in 60 C air; no transaxle oil-churning model (investigated in Step 5).
   * 2D magnetostatics: end-winding leakage inductance and axial end effects are left out, as in field.py / run_map.py.
-  * Pure sinusoidal phase currents in the FEM solver; switching harmonics represented only by the separate 3 % rule.
+  * Pure sinusoidal phase currents in the FEM solver, the ripple a small motion about them. The report does not give the switching
+    frequency: 5 kHz assumed; between 2.5 and 10 kHz the light-load result moves by some tenths of a point (printed).
+  * The seal's shaft diameter, 50 mm.
 """
 import json
 import os
@@ -64,6 +68,7 @@ sys.path.insert(0, str(ROOT / "tools" / "motor"))
 
 import em_loss as EL
 import em_prius as PR
+import em_ripple as RP
 import field as F
 import run_map as RM
 from em_export import dump
@@ -98,6 +103,9 @@ RHO_MAGNET = RM.RHO_MAGNET                 # 1.5e-6 ohm m
 V_DC_NOM = 500.0
 V_RMS_MAX = 0.45 * V_DC_NOM                # 225.0 V rms phase fundamental
 V_PK_MAX = V_RMS_MAX * sqrt(2)             # 318.198 V peak phase fundamental
+
+SWITCHING_HZ = 5000.0                      # assumed: not in the report
+SEAL_D_MM = 50.0                           # assumed
 
 # State grid: 9 currents (A peak) x 9 angles (deg elec from +q toward -d)
 I_PK_GRID = np.array([0.0, 25.0, 55.0, 90.0, 130.0, 175.0, 220.0, 265.0, 315.0])
@@ -444,7 +452,7 @@ def prius_mechanical(rpm, air_c=60.0):
     Bearing sizes are not published in ORNL reports: two SKF 6208 (d=40, D=80, C0=19 kN) on 10.2 kg rotor assumed."""
     w = rpm * 2 * pi / 60.0
     if w <= 0:
-        return dict(bearings=0.0, gap_air=0.0, end_air=0.0, total=0.0)
+        return dict(bearings=0.0, seal=0.0, gap_air=0.0, end_air=0.0, total=0.0)
     Fr = ROTOR_KG * 9.81 / 2.0
     brg = float(2.0 * RM.bearing(rpm, 40.0, 80.0, Fr, 50.0, 12.0, 19000.0) * 1e-3 * w)
     rho, mu, _ = RM.air(air_c)
@@ -460,7 +468,8 @@ def prius_mechanical(rpm, air_c=60.0):
     face = cm / 2 * rho * w ** 3 * r ** 5
     rim = 0.0325 * 2 * pi / 2 * rho * w ** 3 * r ** 4 * 5e-3 / Re_e ** 0.2 * 2
     end = float(2 * (face + rim))
-    return dict(bearings=brg, gap_air=gap, end_air=end, total=brg + gap + end)
+    seal = RM.SEAL_NM_PER_MM * SEAL_D_MM * w
+    return dict(bearings=brg, seal=seal, gap_air=gap, end_air=end, total=brg + seal + gap + end)
 
 
 # --------------------------------------------------------------------------------------------- smooth interpolation model
@@ -532,9 +541,23 @@ class PriusModel:
         mag = np.maximum(fmag(I_c, g_c, grid=False), 0.0)
         mech = prius_mechanical(rpm)["total"]
         base = cu_dc + cu_eddy + fe_t + fe_y + fe_r + mag + mech
-        pwm = RM.PWM * min(1.0, rpm / RM.PWM_FULL_RPM) * base
         return dict(cu_dc=cu_dc, cu_eddy=cu_eddy, fe_teeth=fe_t, fe_yoke=fe_y, fe_rotor=fe_r,
-                    magnets=mag, mech=mech, base=base, pwm=pwm, total=base + pwm)
+                    magnets=mag, mech=mech, base=base)
+
+
+def add_ripple(model, res_rows, measured=False, switching_hz=SWITCHING_HZ):
+    """The ripple's loss for every row, W: its volts from the measured voltage less the sine's, or from the closed formula our own map uses."""
+    d = RP.plane("prius", RP.SOLVED)
+    cost = RP.Cost(d["hz"], switching_hz, fit_m270()["a"])
+    a = lambda k: np.array([r[k] for r in res_rows], float)
+    I, g, V1 = np.clip(a("I_rms") * sqrt(2), 0, model.Is[-1]), np.clip(a("gamma_deg"), 0, 90), a("V_rms")
+    ans = np.stack([np.stack([model._spline(d["answer"][:, :, f, k])(I, g, grid=False) for k in range(17)], -1) for f in range(len(d["hz"]))], -2)
+    V = np.sqrt(np.maximum(np.array([TABLE_B1[r["idx"]]["ac_V_rms"] for r in res_rows]) ** 2 - V1 ** 2, 0.0)) if measured else RP.ripple(V_DC_NOM, V1)
+    o = cost(ans, V, V1 * sqrt(2) / V_DC_NOM)
+    for i, r in enumerate(res_rows):
+        r.update(ripple_V=float(V[i]), pwm_places={k: float(o[k][i]) for k in RP.PLACES[:4]}, pwm=float(sum(o[k][i] for k in RP.PLACES)))
+        r["total"] = r["base"] + r["pwm"]
+    return res_rows
 
 
 # --------------------------------------------------------------------------------------------- Step 3: two current rules
@@ -963,8 +986,8 @@ def make_plot(opt_rows, meas_rows):
         y_fe = np.array([by_sp[s][0]["fe_teeth"] + by_sp[s][0]["fe_yoke"] + by_sp[s][0]["fe_rotor"] for s in sps])
 
         ax.plot(x, ym, "ko-", ms=3.5, lw=1.6, label="Measured (Table B-1)")
-        ax.plot(x, yo_tot, "s-", color="#1f77b4", ms=3.2, lw=1.4, label="Ours (opt I, +3% PWM)")
-        ax.plot(x, y_measI, "^--", color="#d62728", ms=3.0, lw=1.1, alpha=0.85, label="Ours (meas I, +3% PWM)")
+        ax.plot(x, yo_tot, "s-", color="#1f77b4", ms=3.2, lw=1.4, label="Ours (opt I, ripple)")
+        ax.plot(x, y_measI, "^--", color="#d62728", ms=3.0, lw=1.1, alpha=0.85, label="Ours (meas I, ripple)")
         ax.plot(x, y_cu, ":", color="#ff7f0e", lw=1.1, label="Ours copper")
         ax.plot(x, y_fe, "-.", color="#2ca02c", lw=1.1, label="Ours iron")
         if k == 0:
@@ -989,7 +1012,7 @@ def make_plot(opt_rows, meas_rows):
 
 
 def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, reg_meas_pwm, reg_cat_pwm,
-               st_tab, reg_fits, reg_fits_clean, scatter, proof):
+               st_tab, reg_fits, reg_fits_clean, scatter, proof, left):
     tr = lambda x, n=1: f"{x:.{n}f}".replace(".", ",")
     src = "ORNL/TM-2006/423 (2006), Table B-1, pp. 70-85; Table 2.8 of ORNL/TM-2007/190"
     whole, light, heavy, hard, fast = (reg_opt_pwm[k] for k in ("all", "light_le_40Nm", "heavy_gt_200Nm", "hard_gt_100Nm", "fw_gt_2300rpm"))
@@ -1088,6 +1111,18 @@ def main():
 
     opt_rows, meas_rows = evaluate_table(m_cal, rows)
     cat_opt_rows, cat_meas_rows = evaluate_table(m_cat, rows)
+    for fs in (2500.0, 10000.0, SWITCHING_HZ):
+        add_ripple(m_cal, opt_rows, False, fs), add_ripple(m_cal, meas_rows, True, fs)
+        light = [np.mean([100 * r["mech_W"] / (r["mech_W"] + r["total"]) - 100 * r["mech_W"] / r["ac_W"] for r in q if r["torque_Nm"] <= 40]) for q in (opt_rows, meas_rows)]
+        print(f"switching at {fs:.0f} Hz: up to 40 Nm {light[0]:+.2f} points with our current, {light[1]:+.2f} with the measured")
+    add_ripple(m_cal, cat_opt_rows), add_ripple(m_cal, cat_meas_rows, True)
+    # what is left at light load with the measured current, as a torque: the same at every speed up to 3,800 rpm
+    rest = [(r["rpm"], (r["meas_loss_W"] - r["total"]) / (r["rpm"] * pi / 30)) for r in meas_rows if r["torque_Nm"] <= 30.0]
+    by_speed = {n: float(np.median([t for k, t in rest if round(k / 100) == round(n / 100)])) for n in sorted({round(k / 100) * 100 for k, _ in rest})}
+    slow = np.array([v for n, v in by_speed.items() if n <= 3900])
+    fast_rest = np.array([v for n, v in by_speed.items() if n > 3900])
+    left = dict(by_speed_Nm=by_speed, up_to_3900_rpm_Nm=[float(np.percentile(slow, 10)), float(np.median(slow)), float(np.percentile(slow, 90))], above_Nm=[float(fast_rest.min()), float(fast_rest.max())])
+    print("left at light load, as a torque:", {k: round(v, 2) for k, v in by_speed.items()}, "median to 3900 rpm %.2f Nm" % np.median(slow))
 
     reg_opt_pwm = region_breakdown(opt_rows, use_pwm=True)
     reg_opt_nopwm = region_breakdown(opt_rows, use_pwm=False)
@@ -1128,12 +1163,12 @@ def main():
 
     print("\n=== STEP 4: SUMMARY ACROSS VARIANTS (ours - measured) ===")
     for name, reg in [
-        ("Opt I, mag=0.8597, +3% PWM", reg_opt_pwm),
-        ("Opt I, mag=0.8597, NO PWM ", reg_opt_nopwm),
-        ("Meas I, mag=0.8597, +3% PWM", reg_meas_pwm),
-        ("Meas I, mag=0.8597, NO PWM ", reg_meas_nopwm),
-        ("Opt I, mag=1.0000, +3% PWM", reg_cat_pwm),
-        ("Meas I, mag=1.0000, +3% PWM", reg_cat_meas_pwm),
+        ("Opt I, mag=0.8597, ripple", reg_opt_pwm),
+        ("Opt I, mag=0.8597, without", reg_opt_nopwm),
+        ("Meas I, mag=0.8597, ripple", reg_meas_pwm),
+        ("Meas I, mag=0.8597, without", reg_meas_nopwm),
+        ("Opt I, mag=1.0000, ripple", reg_cat_pwm),
+        ("Meas I, mag=1.0000, ripple", reg_cat_meas_pwm),
     ]:
         s = reg["all"]
         print(f"  {name:28s} | dW mean={s['loss_W']['mean']:+7.1f} med={s['loss_W']['median']:+7.1f} "
@@ -1142,7 +1177,7 @@ def main():
               f"IQR=[{s['loss_pct']['q25']:+5.1f},{s['loss_pct']['q75']:+5.1f}] | "
               f"deff mean={s['eff_pts']['mean']:+4.2f} med={s['eff_pts']['median']:+4.2f} pts")
 
-    print("\n=== STEP 4: BY REGION (Opt I, mag=0.8597, +3% PWM) ===")
+    print("\n=== STEP 4: BY REGION (Opt I, mag=0.8597, ripple) ===")
     for k, s in reg_opt_pwm.items():
         print(f"  {k:16s} (n={s['loss_W']['n']:3d}) | dW {s['loss_W']['mean']:+7.1f} (med {s['loss_W']['median']:+7.1f}, "
               f"IQR {s['loss_W']['q25']:+6.0f}..{s['loss_W']['q75']:+6.0f}) | "
@@ -1151,14 +1186,14 @@ def main():
               f"deff {s['eff_pts']['mean']:+4.2f} (med {s['eff_pts']['median']:+4.2f}) | "
               f"dI {s['I_pct']['mean']:+5.1f}% ({s['I_A']['mean']:+5.1f} A)")
 
-    print("\n=== STEP 4: BY REGION (Meas I, mag=0.8597, +3% PWM) ===")
+    print("\n=== STEP 4: BY REGION (Meas I, mag=0.8597, ripple) ===")
     for k, s in reg_meas_pwm.items():
         print(f"  {k:16s} (n={s['loss_W']['n']:3d}) | dW {s['loss_W']['mean']:+7.1f} (med {s['loss_W']['median']:+7.1f}) | "
               f"d% {s['loss_pct']['mean']:+5.1f}% (med {s['loss_pct']['median']:+5.1f}%, "
               f"IQR {s['loss_pct']['q25']:+5.1f}..{s['loss_pct']['q75']:+5.1f}) | "
               f"deff {s['eff_pts']['mean']:+4.2f} (med {s['eff_pts']['median']:+4.2f})")
 
-    print("\n=== STEP 4: SPEED x TORQUE TABLE (mean dW / d% / deff, Opt I +3% PWM) ===")
+    print("\n=== STEP 4: SPEED x TORQUE TABLE (mean dW / d% / deff, Opt I ripple) ===")
     for row in st_tab:
         cells = []
         for tl in ("<=40", "40-100", "100-200", ">200"):
@@ -1204,7 +1239,7 @@ def main():
 
     make_plot(opt_rows, meas_rows)
     write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, reg_meas_pwm, reg_cat_pwm,
-               st_tab, reg_fits_nopwm, reg_fits_clean, scatter, proof)
+               st_tab, reg_fits_nopwm, reg_fits_clean, scatter, proof, left)
     print(f"\nWrote {OUT_JSON} and {OUT_PNG} (elapsed {time.time() - t0:.1f} s)")
 
 

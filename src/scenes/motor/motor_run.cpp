@@ -922,7 +922,7 @@ double MotorRun::value(const std::string& n) const {
     if (n == "loss_copper" || n == "loss_iron" || n == "loss_rubbing") {
         double s = 0.0;
         for (const auto& [name, w] : watts_) {
-            const char* k = name.compare(0, 3, "cu_") == 0 ? "loss_copper" : name.compare(0, 3, "fe_") == 0 || name == "magnets" || name == "pwm" ? "loss_iron" : name == "resolver" ? "" : "loss_rubbing";
+            const char* k = name.compare(0, 3, "cu_") == 0 || name == "pwm_copper" ? "loss_copper" : name.compare(0, 3, "fe_") == 0 || name == "magnets" || name.compare(0, 4, "pwm_") == 0 ? "loss_iron" : name == "resolver" ? "" : "loss_rubbing";
             if (n == k) s += w;
         }
         return watts_.empty() ? kNone : s;

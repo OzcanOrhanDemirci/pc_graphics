@@ -24,10 +24,8 @@ WHERE EACH LOSS COMES FROM
   gap_air, end_air   the drag NASA measured on a cylinder in a housing of this very gap ratio and Reynolds number (TM X-52851,
         1970); a disc in a casing, Daily and Nece 1960.
   resolver   what excites it.
-  pwm   what the ripple of the inverter's switching adds in the iron and the magnets: 3 % of all other losses. Measured on a
-        60 kW car motor of this kind, 8 kHz two-level against a nearly sinusoidal supply: 2 to 4 % in most operating points,
-        less at low speed, nothing worth naming in the copper (Rollbuehler et al., KIT, ICPE 2019, sec. V). Carried over, not
-        computed: our inverter's frequency and voltage would shift it.
+  pwm_teeth .. pwm_copper   what the ripple of the inverter's switching adds in each place, computed: the solved field's answer to
+        the pulses of a two-level inverter on 800 V (em_ripple.py). Its switching frequency is assumed.
   LEFT OUT: eddy currents the end windings' field drives in the housing and shields, contact resistances of the terminals.
 
 The current at a point is the one of least total loss that gives the torque inside 500 A and 800 V, as a well tuned drive
@@ -48,6 +46,7 @@ import numpy as np
 
 import dims as D
 import em_loss as EL
+import em_ripple as RP
 import em_tables as T
 import field as F
 import lamination as L
@@ -66,6 +65,7 @@ TORQUE = np.array(sorted({s * t for t in [0, 2.5, 5, 7.5, *range(10, 351, 10)] f
 SLOT_LAYERS = [f"cu_slot_{k}" for k in range(1, D.LAYERS + 1)]
 CU = SLOT_LAYERS + ["cu_end_de", "cu_end_nde", "cu_leads"]
 FE = ["fe_teeth", "fe_yoke", "fe_rotor"]
+PWM = ["pwm_teeth", "pwm_yoke", "pwm_rotor", "pwm_magnets", "pwm_copper"]     # what the inverter's ripple adds to each (em_ripple.py)
 MECH = ["bearing_de", "bearing_nde", "seal", "gap_air", "end_air", "resolver"]
 
 # ------------------------------------------------------------------------------------------------------- what is assumed
@@ -372,9 +372,10 @@ def end_drag(rpm, t=90.0):
 
 
 ROTOR_KG = 16.0
+SEAL_NM_PER_MM = 3.737e-3                                                    # ISO/TR 14179-1:2001: a fluoro-rubber lip on a shaft of d mm drags with this times d
 PRELOAD = 250.0                                                              # N, the wave spring (its card)
 GREASE = 12.0                                                                 # mm2/s at the bearing's temperature
-PWM, PWM_FULL_RPM = 0.03, 1000.0                                              # share of all other losses; from this speed on whole
+SWITCHING_HZ = 10000.0                                                       # assumed: inverters for 800 V switch at 10 to 20 kHz
 
 
 def mechanical(rpm):
@@ -384,7 +385,7 @@ def mechanical(rpm):
     Fd, Fn = ROTOR_KG * 9.81 * b / (a + b), ROTOR_KG * 9.81 * a / (a + b)
     de = bearing(rpm, D.BEARING_DE["d"], D.BEARING_DE["D"], Fd, PRELOAD, GREASE, 15300) * 1e-3 * w
     nde = bearing(rpm, D.BEARING_NDE["d"], D.BEARING_NDE["D"], Fn, PRELOAD, GREASE, 11200) * 1e-3 * w
-    seal = 3.737e-3 * D.SEAL["d"] * w                                        # ISO/TR 14179-1:2001, fluoro-rubber lip: 3.737e-3 d Nm
+    seal = SEAL_NM_PER_MM * D.SEAL["d"] * w
     return dict(bearing_de=de, bearing_nde=nde, seal=seal, gap_air=gap_drag(rpm), end_air=end_drag(rpm), resolver=0.3)
 
 
@@ -460,6 +461,12 @@ def direct(t=D.COPPER_C):
 
 
 # --------------------------------------------------------------------------------------------------------------- the table
+def _spread(x, y, few, X, Y):
+    """A plane known at some points of a grid, straight between them (x falls)."""
+    row = np.array([np.interp(Y, y, r) for r in few])
+    return np.array([np.interp(-X, -x, c) for c in row.T]).T
+
+
 def tables(log=print):
     """Every loss over the current plane, then for each speed and torque the current of least loss."""
     o = drawn(log)
@@ -470,9 +477,9 @@ def tables(log=print):
     vmax = D.V_DC / sqrt(3)
     amax = D.I_MAX_RMS * sqrt(2)
     iron = [[Plane(m, o["iron"][:, :, p, t]) for t in range(3)] for p in range(3)]
-    names = CU + FE + ["magnets"]
+    names = CU + FE + ["magnets"] + PWM
     nT, nR = len(TORQUE), len(RPM)
-    out = {k: np.zeros((nT, nR)) for k in ["I_rms", "gamma_deg", "V_peak", "torque", "pwm"] + names}
+    out = {k: np.zeros((nT, nR)) for k in ["I_rms", "gamma_deg", "V_peak", "torque"] + names}
     tmax, tmin = np.zeros(nR), np.zeros(nR)
     # the current plane, id from 0 to the limit, iq both ways
     idg = -np.linspace(0, amax, 354)
@@ -485,6 +492,11 @@ def tables(log=print):
     ld, lq, Tq = dr.linkages(Ic, g)
     slot_dc = {k: dc[k] * Ic ** 2 for k in CU}
     fe_terms = np.array([[iron[p][t](Ic, g) for t in range(3)] for p in range(3)])
+    # the ripple's answer changes slowly over the plane: read at every sixth point of it
+    rp = RP.plane("ours", RP.SOLVED, log=log)
+    cost, some = RP.Cost(rp["hz"], SWITCHING_HZ, EL.fit()["a"]), (slice(None, None, 6), slice(None, None, 6))
+    answer = np.stack([np.stack([Plane(m, rp["answer"][:, :, f, k])(Ic[some], g[some]) for k in range(rp["answer"].shape[-1])], -1) for f in range(len(rp["hz"]))], -2)
+    layers = np.zeros(D.LAYERS)
     for j, rpm in enumerate(RPM):
         w, hz = rpm * 2 * pi / 60, rpm * P2 / 60
         L_ = {}
@@ -499,8 +511,12 @@ def tables(log=print):
         for p, k in enumerate(FE):
             L_[k] = EL.BUILD * np.maximum(fe_terms[p][0] * hz + fe_terms[p][1] * hz ** 2 + fe_terms[p][2] * hz ** 1.5, 0)
         L_["magnets"] = np.maximum(Plane(m, mg)(Ic, g), 0) if hz else 0 * Ic
-        tot = sum(L_.values())
         v = np.hypot(R * ID - w * P2 * lq, R * IQ + w * P2 * ld)
+        few = cost(answer, RP.ripple(D.V_DC, np.minimum(v[some], vmax) / sqrt(2)), np.minimum(v[some], vmax) / D.V_DC)
+        for k, name in zip(PWM, RP.PLACES):
+            L_[k] = _spread(idg[some[0]], iqg[some[1]], few[name], idg, iqg)
+        layers += few["layers"].reshape(-1, D.LAYERS).sum(0)
+        tot = sum(L_.values())
         ok = inside & (v <= vmax)
         up, dn = np.where(ok, Tq, -1e9), np.where(ok, Tq, 1e9)
         tmax[j], tmin[j] = up.max(), dn.min()
@@ -543,16 +559,15 @@ def tables(log=print):
             out["torque"][i, j] = t
             for kk, val in zip(names, f):
                 out[kk][i, j] = val
-        out["pwm"][:, j] = PWM * min(1.0, rpm / PWM_FULL_RPM) * (sum(out[kk][:, j] for kk in names) + sum(mechanical(float(rpm)).values()))
         log(f"{rpm:6d} rpm: torque {tmin[j]:7.1f} .. {tmax[j]:6.1f} Nm")
-    return dict(tab=out, tmax=tmax, tmin=tmin, dc=dc, names=names + ["pwm"], R=R, low=o["low"], Is=m.Is, gs=m.gs)
+    return dict(tab=out, tmax=tmax, tmin=tmin, dc=dc, names=names, R=R, low=o["low"], Is=m.Is, gs=m.gs, layers=layers / layers.sum())
 
 
 KIND = dict(
     I_rms="computed", gamma_deg="computed", copper="computed", iron="computed from published loss data, build factor assumed",
     magnets="computed, resistivity assumed", bearings="published friction model (SKF), loads computed, grease assumed",
     seal="published formula (ISO/TR 14179-1)", air="published measurement (NASA TM X-52851) and formula (Daily and Nece 1960)", resolver="assumed",
-    pwm="published measurement on another motor of the class (KIT, ICPE 2019), carried over as 3 % of all other losses")
+    pwm="computed: the field's answer to the ripple of a two-level inverter (em_ripple.py); switching frequency assumed")
 
 
 def write(log=print):
@@ -562,7 +577,7 @@ def write(log=print):
     mech = [mechanical(float(n)) for n in RPM]
     dump(F.GEN / "run_map.json", dict(
         what="the motor at work: for every speed and torque the current and each loss by its place (RUNNING.md)",
-        rpm=RPM, torque_Nm=TORQUE, torque_is="at the air gap; at the shaft less by (fe_rotor + magnets + the losses of loss_rpm_W except resolver) / w; pwm comes from the electric side",
+        rpm=RPM, torque_Nm=TORQUE, torque_is="at the air gap; at the shaft less by (fe_rotor + magnets + the losses of loss_rpm_W except resolver) / w; what the ripple costs (pwm_*) comes from the electric side",
         max_torque_Nm=r["tmax"], min_torque_Nm=r["tmin"],
         I_rms=tab["I_rms"], gamma_deg=tab["gamma_deg"], loss_W={k: tab[k] for k in r["names"]},
         loss_rpm_W={k: [m[k] for m in mech] for k in MECH},
@@ -571,7 +586,7 @@ def write(log=print):
             dc_W_per_A2=r["dc"],
             copper_rule="r = (1 + alpha (T - 20)) / (1 + alpha (copper_C - 20)); dc = dc_W_per_A2 * I_rms^2; loss(T) = dc * r + (loss - dc) / r",
             phase_resistance_ohm=r["R"], air_C=90.0, grease_mm2_s=GREASE, iron="independent of temperature here"),
-        limits=dict(V_dc=D.V_DC, I_rms=D.I_MAX_RMS),
+        limits=dict(V_dc=D.V_DC, I_rms=D.I_MAX_RMS), switching_Hz=SWITCHING_HZ, pwm_copper_by_layer=r["layers"],
         left_out=dict(en="eddy currents of the end windings' field in housing and shields, contact resistances of the terminals",
                       tr="sargı başlarının alanının gövde ve kapaklarda sürdüğü girdap akımları, bağlantıların temas dirençleri"),
         kind=KIND, build_factor=EL.BUILD, geometry=F.geometry_key()))
@@ -745,7 +760,7 @@ def check_magnets():
 
 def check_seal():
     from verify import entry
-    v = 3.737e-3 * (90 + 55)
+    v = SEAL_NM_PER_MM * (90 + 55)
     return [entry("seal_friction", "Keçenin sürtünme torku", "The lip seal's friction torque", v, 0.58, "Nm", 100 * (v / 0.58 - 1), "published measurement",
                   "Knauder, Allmaier, Sander, Sams, Measurement of the Crankshaft Seals Friction Losses, 2019, https://engrxiv.org/preprint/view/873",
                   "Kullandığımız formül (ISO/TR 14179-1) bir otomobil motorunun iki krank keçesinde (90 ve 55 mm, floro-kauçuk); 2000 d/dk üstünde ölçülen tork hızdan bağımsız, 0,56-0,60 Nm",
