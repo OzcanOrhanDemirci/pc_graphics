@@ -134,7 +134,7 @@ void App::loadProgress(float fraction, const std::string& label) {
 
 void App::toast(const std::string& text) {
     std::lock_guard<std::mutex> lock(toastMx_);
-    toasts_.push_back({text, nowSec()});
+    toasts_.push_back({text, nowSec() - lag_});
     if (toasts_.size() > 3) toasts_.erase(toasts_.begin());
     std::printf("%s\n", text.c_str());
     std::fflush(stdout);
@@ -168,6 +168,31 @@ void App::saveFramebuffer(const std::string& path) {
     std::printf("arayuz goruntusu: %s\n", path.c_str());
 }
 
+void App::filmStart(const std::string& name) {
+    filmEnd();
+    const std::string dir = opt_.root + "/captures/film";
+    std::filesystem::create_directories(dir);
+    filmW_ = fbw_;
+    filmH_ = fbh_;
+    char cmd[640];
+    std::snprintf(cmd, sizeof(cmd), "ffmpeg -y -loglevel error -f rawvideo -pix_fmt rgb24 -s %dx%d -r %g -i - -vf vflip,scale=1280:-2:flags=area -c:v libx264 -preset veryfast -crf 14 -pix_fmt yuv420p \"%s/%s.mp4\"",
+                  filmW_, filmH_, opt_.step > 0.0 ? opt_.step : 60.0, dir.c_str(), name.c_str());
+    film_ = _popen(cmd, "wb");
+    std::printf("film: %s/%s.mp4\n", dir.c_str(), name.c_str());
+}
+void App::filmFrame() {
+    if (!film_ || fbw_ != filmW_ || fbh_ != filmH_) return;
+    filmPx_.resize(size_t(filmW_) * filmH_ * 3);
+    glReadBuffer(GL_BACK);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, filmW_, filmH_, GL_RGB, GL_UNSIGNED_BYTE, filmPx_.data());
+    std::fwrite(filmPx_.data(), 1, filmPx_.size(), film_);
+}
+void App::filmEnd() {
+    if (film_) _pclose(film_);
+    film_ = nullptr;
+}
+
 // ---------------------------------------------------------------------------------------------------
 void App::openScene(int index) {
     sceneIndex_ = index;
@@ -180,7 +205,7 @@ void App::openScene(int index) {
         loadShared_.label = L("Hazırlanıyor", "Preparing");
     }
     mode_ = Mode::Loading;
-    modeT0_ = nowSec();
+    modeT0_ = nowSec() - lag_;
     cancelLoad_ = false;
     loading_ = true;
     Scene* sc = scene_.get();
@@ -237,7 +262,7 @@ void App::closeScene() {
     dragControl_ = hotHit_ = -1;
     pressOnPanel_ = false;
     mode_ = Mode::Gallery;
-    modeT0_ = nowSec();
+    modeT0_ = nowSec() - lag_;
     pacePeriod_ = 0.0;
     paceInterval_ = 0;
     glfwSwapInterval(1);
@@ -422,6 +447,8 @@ void App::autotestStep(double now) {
         case 8: leftClick_ = true; return;   // seen by this frame
         case 9: virtualRight_ = s.key != 0; break;
         case 14: scroll_ += s.fx; break;   // the wheel, fx notches (+ away from the user: in)
+        case 15: filmStart(s.name); break;
+        case 16: filmEnd(); break;
         case 13: {   // hold a key (fx 1) or let it go (fx 0)
             const auto it = std::find(virtualHeld_.begin(), virtualHeld_.end(), s.key);
             if (s.fx > 0.5f && it == virtualHeld_.end()) virtualHeld_.push_back(s.key);
@@ -525,6 +552,8 @@ int App::run(const Options& opt) {
         auto slide = [&](const std::string& id, float v) { Step st{12, 0, 0, id}; st.fx = v; script_.push_back(st); };
         auto hold = [&](int k, bool down) { Step st{13, 0, k, ""}; st.fx = down ? 1.0f : 0.0f; script_.push_back(st); };
         auto wheel = [&](float notches) { Step st{14, 0, 0, ""}; st.fx = notches; script_.push_back(st); };
+        auto film = [&](const std::string& n) { script_.push_back({15, 0, 0, n}); };
+        auto cutFilm = [&] { script_.push_back({16, 0, 0, ""}); };
         wait(1.5); shot("galeri_1");
         key(GLFW_KEY_DOWN); wait(0.8); shot("galeri_2");
         key(GLFW_KEY_DOWN); wait(0.8); shot("galeri_3");
@@ -558,6 +587,26 @@ int App::run(const Options& opt) {
             if (infos_[s].id == "yikim") { control("@ac", 1); wait(0.3); shot("galeri_dugme"); control("@ac", 0); }   // the Open button
             else key(GLFW_KEY_ENTER);
             wait(0.25); shot(infos_[s].id + "_yukleniyor");
+            if (infos_[s].id == "motor" && part == "izle") {
+                // the running motor watched as films (--autotest-only motor/izle --hidden --step 60): pulling away shut, each
+                // view, taken apart by the wheel meanwhile, laid out, at full load, braked
+                running(); key(GLFW_KEY_1); wait(3.0);
+                film("1_kalkis"); wait(0.5); key(GLFW_KEY_SPACE); wait(9.0); cutFilm();
+                film("2_titresim"); key(GLFW_KEY_5); wait(7.0); cutFilm();
+                film("3_sicaklik"); key(GLFW_KEY_4); wait(5.0); cutFilm();
+                film("4_alan"); key(GLFW_KEY_2); wait(4.0); cutFilm();
+                film("5_acilis"); key(GLFW_KEY_1); wait(1.0);
+                for (int k = 0; k < 104; ++k) { wheel(-1.0f); wait(0.10); }
+                wait(3.0); cutFilm();
+                film("6_acik"); wait(2.0); key(GLFW_KEY_5); wait(4.0); cutFilm();
+                film("7_tam_yuk"); key(GLFW_KEY_1); wait(0.2); key(GLFW_KEY_Y); wait(0.1); key(GLFW_KEY_Y); wait(5.0); key(GLFW_KEY_4); wait(2.0); cutFilm();
+                film("8_fren"); key(GLFW_KEY_1); wait(0.5); key(GLFW_KEY_SPACE); wait(3.0); cutFilm();
+                film("9_toplanma"); key(GLFW_KEY_SPACE);
+                for (int k = 0; k < 104; ++k) { wheel(1.0f); wait(0.05); }
+                wait(7.0); cutFilm();
+                key(GLFW_KEY_ESCAPE); gallery();
+                continue;
+            }
             running(); wait(5.0); log(infos_[s].id); shot(infos_[s].id + "_arayuz");
             key(GLFW_KEY_F1); wait(0.5); shot(infos_[s].id + "_yardim"); key(GLFW_KEY_F1);
             if (infos_[s].id == "altinsaat") { key(GLFW_KEY_SPACE); wait(6.0); log("altinsaat canli"); shot("altinsaat_canli"); }
@@ -908,8 +957,11 @@ int App::run(const Options& opt) {
     fpsT0_ = last;
     while (!glfwWindowShouldClose(win_) && !quit_) {
         glfwPollEvents();
-        const double now = nowSec(), dt = now - last;
-        last = now;
+        // (a stepped test: each frame of a running scene is as long as the step says, however long it takes to draw)
+        const double real = nowSec(), dt = opt.autotest && opt.step > 0.0 && mode_ == Mode::Running ? 1.0 / opt.step : real - last;
+        lag_ += real - last - dt;
+        last = real;
+        const double now = real - lag_;
         if (opt.autotest) autotestStep(now);
         if (glfwGetWindowAttrib(win_, GLFW_ICONIFIED)) { glfwWaitEventsTimeout(0.05); last = nowSec(); continue; }
         glfwGetCursorPos(win_, &mouseX_, &mouseY_);
@@ -947,6 +999,7 @@ int App::run(const Options& opt) {
             saveFramebuffer(opt_.root + "/captures/arayuz/" + pendingShot_ + ".png");
             pendingShot_.clear();
         }
+        filmFrame();
         frameMs_ = float((nowSec() - f0) * 1000.0);
         ++fpsFrames_;
         if (now - fpsT0_ > 0.5) { fps_ = float(fpsFrames_ / (now - fpsT0_)); fpsFrames_ = 0; fpsT0_ = now; }
@@ -962,6 +1015,7 @@ int App::run(const Options& opt) {
         glfwSwapBuffers(win_);
         lastPresent_ = nowSec();
     }
+    filmEnd();
     closeScene();
     for (Picture& p : pictures_) { ui::freeImage(p.sharp); ui::freeImage(p.soft); }
     ui::shutdown();

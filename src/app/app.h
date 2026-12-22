@@ -25,6 +25,7 @@ struct Options {
     bool autotest = false;
     bool hidden = false;                 // no window on the screen, a few frames a second: a test while someone works
     std::string autotestOnly;             // --autotest-only id: the gallery steps, then only that scene
+    double step = 0.0;                    // --step fps (a test): a running scene's frame is 1/fps of its time, however long it takes
     std::string startScene;               // --scene id: straight into it
     std::string lang;                     // --lang tr|en (empty: the one remembered in user.cfg)
     std::vector<std::string> overrides;   // --set key=value, handed to the scenes
@@ -79,6 +80,9 @@ private:
     float keyCapsWidth(const std::string& keys, float height);   // what keyCaps draws, without drawing it
     float keyHint(float x, float y, const std::string& keys, const std::string& what);
     void saveFramebuffer(const std::string& path);
+    void filmStart(const std::string& name);   // a test's screen as a film, frame by frame (ffmpeg on the path)
+    void filmFrame();
+    void filmEnd();
     bool consume(int key);
     void autotestStep(double now);
     std::vector<ControlEvent> panelInput(bool& clickTaken, bool& pressTaken);   // the panel's controls, before the scene's frame
@@ -167,7 +171,8 @@ private:
     struct Step {
         // 0 wait s, 1 key, 2 capture name, 3 wait until running, 4 wait until gallery, 5 log, 6 quit,
         // 7 mouse to (fx, fy) of the screen, 8 left click, 9 right button (key: 1 down, 0 up), 10 left button held
-        // (key: 1 down, a press; 0 up), 11 a panel control, 12 a slider, 13 a key held, 14 the wheel (fx notches)
+        // (key: 1 down, a press; 0 up), 11 a panel control, 12 a slider, 13 a key held, 14 the wheel (fx notches),
+        // 15 a film of the screen from here (name), 16 its end
         int kind;
         double seconds;
         int key;
@@ -179,6 +184,10 @@ private:
     double scriptWaitUntil_ = 0.0;
     bool quit_ = false;
     std::string pendingShot_;
+    double lag_ = 0.0;                    // how far a stepped test's clock runs behind the wall's
+    FILE* film_ = nullptr;
+    int filmW_ = 0, filmH_ = 0;
+    std::vector<unsigned char> filmPx_;
 };
 
 }   // namespace app
