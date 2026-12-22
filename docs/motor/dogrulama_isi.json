@@ -491,6 +491,53 @@
    ]
   },
   {
+   "id": "section",
+   "name": {
+    "tr": "Olukta en sıcak bakır, kesitte",
+    "en": "The slot's hottest copper, in section"
+   },
+   "value": 56.2498,
+   "value_kind": "computed",
+   "reference": 55.9198,
+   "reference_kind": "computed another way",
+   "unit": "K",
+   "error_pct": 0.590066,
+   "source": "iki boyutlu sonlu elemanlar, bizim ağımız",
+   "text": {
+    "tr": "Yokuşta, paketin ortasından bir dilim: bakırın sacın dış kenarından ne kadar sıcak olduğu, ağın halkalarıyla ve kesitin kendisinde çözülerek. Altı katmanda ve dişte fark %0 ile %1 arasında",
+    "en": "Uphill, a slice from the middle of the core: how much hotter the copper is than the sheets' outer edge, by the network's rings and solved on the section itself. In the six layers and the tooth 0 to 1 % apart"
+   },
+   "table": {
+    "what": [
+     "layer 1",
+     "layer 2",
+     "layer 3",
+     "layer 4",
+     "layer 5",
+     "layer 6",
+     "tooth"
+    ],
+    "ours_K": [
+     56.2498,
+     53.5966,
+     48.8347,
+     43.2999,
+     37.276,
+     30.2626,
+     31.0897
+    ],
+    "elements_K": [
+     55.9198,
+     53.3477,
+     48.6959,
+     43.2735,
+     37.3457,
+     30.4028,
+     31.5443
+    ]
+   }
+  },
+  {
    "id": "rotor_sheet",
    "name": {
     "tr": "Rotor sacında ısı yolu",

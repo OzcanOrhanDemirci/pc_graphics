@@ -280,6 +280,63 @@ Z = np.array([-70, -65, -58, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 58,
 CROWN, WELDS = 96.3, 103.4
 
 
+def stator(N, v, z, ends=True):
+    """Teeth and yoke, the winding's copper layer by layer and the liner between them. ends=False: a slice of the core."""
+    from types import SimpleNamespace
+    dz = np.diff(edges_of(z)) * 1e-3
+    a_cu = R.BAR_AREA * 1e-6
+    # -------------------------------------------------------------------------------- the stator's sheets: teeth and yoke
+    sf = D.STACK_FACTOR
+    def tooth(r):
+        w = D.SLOT_OPEN_W if r < 74.7 else np.interp(r, [74.7, D.SLOT_TOP_R], [D.SLOT_OPEN_W, D.SLOT_W]) if r < D.SLOT_TOP_R else D.SLOT_W if r < D.SLOT_BOTTOM_R else 0.0
+        return 1 - D.SLOTS * w / (2 * pi * r)
+    kz = D.STACK_L / D.SHEETS * 1e-3 / (D.SHEET_T * 1e-3 / v["k_sheet"] + v["r_sheets"])
+    rs = np.r_[F.RS, LAYERS, 95.0, 98.5, 102.0, 106.0, D.STATOR_OD / 2]
+    st = N.body("stator_iron", rs, z, (v["k_sheet"] * sf, F.NO27_DENSITY * sf, SHEET_CP), tooth, kz=kz)
+    nl = len(LAYERS)
+
+    # ------------------------------------------------------------------------------------------------- the winding's copper
+    de, nde = R.copper_ends()
+    zw = np.r_[-WELDS, -96.0, -88.0, -79.0, z, 77.0, 84.0, 90.5, CROWN] if ends else np.asarray(z, float)
+    zbw = edges_of(zw)
+    s_de, s_nde = de / (CROWN - 70), nde / (WELDS - 70)
+    path = (lambda a, b: max(0, min(b, 70) - max(a, -70)) + s_de * max(0, b - max(a, 70)) + s_nde * max(0, min(b, -70) - a)) if ends else (lambda a, b: b - a)
+    w = N.domain("winding", LAYERS, zw)
+    j0 = 4 if ends else 0                                                     # where the stack's first z stands in zw
+    for j in range(len(zw)):
+        for l in range(nl):
+            N.C[w[j, l]] += D.SLOTS * a_cu * path(zbw[j], zbw[j + 1]) * 1e-3 * CU[1] * CU[2] * 1.03         # 3 % for the film
+            if j + 1 < len(zw):
+                N.edge(w[j, l], w[j + 1, l], D.SLOTS * CU[0] * a_cu / (path(zw[j], zw[j + 1]) * 1e-3))
+    for j, l in [(j, l) for j in (0, len(zw) - 1) for l in (0, 2, 4) if ends]:   # the crown's bend, the welds
+        N.edge(w[j, l], w[j, l + 1], D.SLOTS * CU[0] * a_cu / 6e-3)
+    film, play, lin = D.WIRE_INS * 1e-3 / v["k_enamel"], 0.03e-3 / v["k_fill"], D.LINER_T * 1e-3 / v["k_liner"]
+    # the liner between copper and tooth, a node for each layer
+    zl = np.r_[-74.0, z, 74.0] if ends else np.r_[z[0] - 1e-3, z, z[-1] + 1e-3]
+    li = N.domain("liner", LAYERS, zl)
+    m_l = card_mass("liner", 0.0826)
+    side = 2 * (D.WIRE_H + D.WIRE_INS) * 1e-3 * D.SLOTS                          # m2 per m of stack: both sides of every bar
+    wide = (D.WIRE_W + D.WIRE_INS) * 1e-3 * D.SLOTS
+    for j in range(len(zl)):
+        for l in range(nl):
+            N.C[li[j, l]] += m_l * 1300 / li.size
+            if j + 1 < len(zl):
+                N.edge(li[j, l], li[j + 1, l], 0.18 * D.SLOTS * 2 * D.LINER_T * 1e-3 * 2.9e-3 / ((zl[j + 1] - zl[j]) * 1e-3))
+    for l in range(nl):
+        N.edge(li[0, l], w[j0, l], side * 2e-3 / (film + play + lin / 2))
+        N.edge(li[-1, l], w[j0 + len(z) - 1, l], side * 2e-3 / (film + play + lin / 2))
+    for j in range(len(z)):
+        c = j0 + j
+        for l in range(nl):
+            N.edge(w[c, l], li[j + 1, l], side * dz[j] / (film + play + lin / 2))
+            N.edge(li[j + 1, l], st[j, l + 1], side * dz[j] / (play + lin / 2))
+            if l + 1 < nl:
+                N.edge(w[c, l], w[c, l + 1], wide * dz[j] / (2 * film + 0.07e-3 / v["k_fill"]))
+        N.edge(w[c, nl - 1], st[j, nl + 1], wide * dz[j] / (film + 2 * play + lin + 0.75e-3 / v["k_sheet"]))    # the slot's bottom
+        N.edge(w[c, 0], st[j, 0], wide * 0.7 * dz[j] / (film + 2 * play + 2 * lin))                       # its lips, liner lapped
+    return SimpleNamespace(st=st, w=w, li=li, zw=zw, zbw=zbw, path=path, j0=j0, rs=rs, tooth=tooth, kz=kz)
+
+
 def rotor_sheets(N, v, z):
     """The packs and their magnets. Round the lightening holes and past the magnets' pockets heat does not go straight out:
     AROUND is what the sheet's own two-dimensional solution leaves of each ring's conductance (check_rotor solves it again)."""
@@ -310,60 +367,13 @@ def build(p=None):
     v.update(p or {})
     N = Net()
     dz = np.diff(edges_of(Z)) * 1e-3
-    a_cu = R.BAR_AREA * 1e-6
     hall = N.domain("hall", [200], [0])[0, 0]
     N.C[hall] = 1e9
     N.fixed.append((hall, HALL_C, "the hall's air"))
 
-    # -------------------------------------------------------------------------------- the stator's sheets: teeth and yoke
-    sf = D.STACK_FACTOR
-    def tooth(r):
-        w = D.SLOT_OPEN_W if r < 74.7 else np.interp(r, [74.7, D.SLOT_TOP_R], [D.SLOT_OPEN_W, D.SLOT_W]) if r < D.SLOT_TOP_R else D.SLOT_W if r < D.SLOT_BOTTOM_R else 0.0
-        return 1 - D.SLOTS * w / (2 * pi * r)
-    kz = D.STACK_L / D.SHEETS * 1e-3 / (D.SHEET_T * 1e-3 / v["k_sheet"] + v["r_sheets"])
-    rs = np.r_[F.RS, LAYERS, 95.0, 98.5, 102.0, 106.0, D.STATOR_OD / 2]
-    st = N.body("stator_iron", rs, Z, (v["k_sheet"] * sf, F.NO27_DENSITY * sf, SHEET_CP), tooth, kz=kz)
+    G = stator(N, v, Z)
+    st, w, li, zw, zbw, path, j0, rs, tooth, kz = (getattr(G, k) for k in "st w li zw zbw path j0 rs tooth kz".split())
     nl = len(LAYERS)
-
-    # ------------------------------------------------------------------------------------------------- the winding's copper
-    de, nde = R.copper_ends()
-    zw = np.r_[-WELDS, -96.0, -88.0, -79.0, Z, 77.0, 84.0, 90.5, CROWN]
-    zbw = edges_of(zw)
-    s_de, s_nde = de / (CROWN - 70), nde / (WELDS - 70)
-    path = lambda a, b: max(0, min(b, 70) - max(a, -70)) + s_de * max(0, b - max(a, 70)) + s_nde * max(0, min(b, -70) - a)
-    w = N.domain("winding", LAYERS, zw)
-    j0 = 4                                                                    # where the stack's first z stands in zw
-    for j in range(len(zw)):
-        for l in range(nl):
-            N.C[w[j, l]] += D.SLOTS * a_cu * path(zbw[j], zbw[j + 1]) * 1e-3 * CU[1] * CU[2] * 1.03         # 3 % for the film
-            if j + 1 < len(zw):
-                N.edge(w[j, l], w[j + 1, l], D.SLOTS * CU[0] * a_cu / (path(zw[j], zw[j + 1]) * 1e-3))
-    for j, l in [(j, l) for j in (0, len(zw) - 1) for l in (0, 2, 4)]:           # the crown's bend, the welds
-        N.edge(w[j, l], w[j, l + 1], D.SLOTS * CU[0] * a_cu / 6e-3)
-    film, play, lin = D.WIRE_INS * 1e-3 / v["k_enamel"], 0.03e-3 / v["k_fill"], D.LINER_T * 1e-3 / v["k_liner"]
-    # the liner between copper and tooth, a node for each layer
-    zl = np.r_[-74.0, Z, 74.0]
-    li = N.domain("liner", LAYERS, zl)
-    m_l = card_mass("liner", 0.0826)
-    side = 2 * (D.WIRE_H + D.WIRE_INS) * 1e-3 * D.SLOTS                          # m2 per m of stack: both sides of every bar
-    wide = (D.WIRE_W + D.WIRE_INS) * 1e-3 * D.SLOTS
-    for j in range(len(zl)):
-        for l in range(nl):
-            N.C[li[j, l]] += m_l * 1300 / li.size
-            if j + 1 < len(zl):
-                N.edge(li[j, l], li[j + 1, l], 0.18 * D.SLOTS * 2 * D.LINER_T * 1e-3 * 2.9e-3 / ((zl[j + 1] - zl[j]) * 1e-3))
-    for l in range(nl):
-        N.edge(li[0, l], w[j0, l], side * 2e-3 / (film + play + lin / 2))
-        N.edge(li[-1, l], w[j0 + len(Z) - 1, l], side * 2e-3 / (film + play + lin / 2))
-    for j in range(len(Z)):
-        c = j0 + j
-        for l in range(nl):
-            N.edge(w[c, l], li[j + 1, l], side * dz[j] / (film + play + lin / 2))
-            N.edge(li[j + 1, l], st[j, l + 1], side * dz[j] / (play + lin / 2))
-            if l + 1 < nl:
-                N.edge(w[c, l], w[c, l + 1], wide * dz[j] / (2 * film + 0.07e-3 / v["k_fill"]))
-        N.edge(w[c, nl - 1], st[j, nl + 1], wide * dz[j] / (film + 2 * play + lin + 0.75e-3 / v["k_sheet"]))    # the slot's bottom
-        N.edge(w[c, 0], st[j, 0], wide * 0.7 * dz[j] / (film + 2 * play + 2 * lin))                       # its lips, liner lapped
 
     # ---------------------------------------------------------------------------------- the sleeve, its channel, the coolant
     q = COOLANT["flow_l_min"] / 60e3
@@ -1185,6 +1195,63 @@ def check_rotor():
                   "If 600 W went from the rotor's rim to the shaft the rim would be this much hotter: heat finding its way round pockets and holes, by the network's rings and solved on the sheet itself")]
 
 
+def check_section():
+    """A slot, its bars and its share of iron, solved in two dimensions on the field's own mesh, against the network's slice."""
+    import em_fem as E
+    from verify import entry
+    # one filling for everything between copper and iron, so that both can say it exactly: what our film, liner and play make
+    v = {k: x[0] for k, x in P.items()}
+    k_ = (2 * D.WIRE_INS + 2 * D.LINER_T + 0.12) / 2 / (D.WIRE_INS / v["k_enamel"] + 0.06 / v["k_fill"] + D.LINER_T / v["k_liner"])
+    v.update(k_enamel=k_, k_fill=k_, k_liner=k_)
+    ks = v["k_sheet"] * D.STACK_FACTOR
+    m = F.stator_mesh(1.0)
+    deg = np.degrees(np.arctan2(*m.P[m.T[:, :3]].mean(1).T[::-1]))
+    on = (np.abs(deg) < 3.75) & (m.R != 13)
+    X, T, reg = m.P * 1e-3, m.T[on], m.R[on]
+    Ns, gx, gy, w, xq = E.geometry(X, T)
+    bars = (reg > 100) & (reg < 107)
+    k = np.where(reg == 11, ks, np.where(bars, CU[0], k_))
+    n = len(X)
+    K = sp.csc_matrix(((np.einsum("eq,e,eqi,eqj->eij", w, k, gx, gx) + np.einsum("eq,e,eqi,eqj->eij", w, k, gy, gy)).ravel(),
+                       (np.repeat(T, 6, 1).ravel(), np.tile(T, (1, 6)).ravel())), shape=(n, n))
+    # the hill's losses in the core, W per metre and slot: bars by layer, teeth, yoke; the outer edge held at 0
+    loss, _, _ = Map().at(*R.DUTIES["yokus"])
+    per = 1 / (D.SLOTS * D.STACK_L * 1e-3)
+    r = np.hypot(*xq.mean(1).T) * 1e3
+    groups = [(reg == 101 + l, loss[f"cu_slot_{l + 1}"] * per) for l in range(D.LAYERS)] + [((reg == 11) & (r < D.SLOT_BOTTOM_R), loss["fe_teeth"] * per), ((reg == 11) & (r >= D.SLOT_BOTTOM_R), loss["fe_yoke"] * per)]
+    f = np.zeros(n)
+    for g, q in groups:
+        np.add.at(f, T[g].ravel(), (np.einsum("eq,qi->ei", w[g], Ns) * q / w[g].sum()).ravel())
+    used = np.unique(T)
+    free = used[np.abs(np.hypot(*X[used].T) * 1e3 - D.STATOR_OD / 2) > 1e-3]
+    u = np.zeros(n)
+    u[free] = spl.spsolve(K[free][:, free], f[free])
+    mean = lambda g: float((np.einsum("qi,ei->eq", Ns, u[T[g]]) * w[g]).sum() / w[g].sum())
+    sheet = [mean(reg == 101 + l) for l in range(D.LAYERS)] + [mean((reg == 11) & (r < D.SLOT_BOTTOM_R))]
+    N = Net()
+    G = stator(N, v, [0.0, 1000.0], ends=False)
+    N.fixed += [(int(i), 0.0, "edge") for i in G.st[:, -1]]
+    for l in range(D.LAYERS):
+        N.heat(f"b{l}", G.w[:, l])
+    # iron: evenly by its section, as in the solution beside it
+    rb = edges_of(G.rs)
+    area = np.array([np.trapezoid([2 * pi * x * G.tooth(x) for x in np.linspace(a, b, 41)], np.linspace(a, b, 41)) for a, b in zip(rb[:-1], rb[1:])])
+    t = np.arange(len(G.rs)) <= D.LAYERS
+    N.heat("teeth", G.st[:, t], np.repeat(area[t][None], 2, 0))
+    N.heat("yoke", G.st[:, ~t], np.repeat(area[~t][None], 2, 0))
+    N.freeze()
+    q = {f"b{l}": groups[l][1] * D.SLOTS for l in range(D.LAYERS)}
+    q.update(teeth=groups[-2][1] * D.SLOTS, yoke=groups[-1][1] * D.SLOTS)
+    T_ = settle(N, q)
+    net = [float(T_[G.w[:, l]].mean()) for l in range(D.LAYERS)] + [float((T_[G.st[:, t]] * area[t]).sum() / area[t].sum() / 2)]
+    h = int(np.argmax(sheet[:-1]))
+    e = [100 * (a / b - 1) for a, b in zip(net, sheet)]
+    return [entry("section", "Olukta en sıcak bakır, kesitte", "The slot's hottest copper, in section", net[h], sheet[h], "K", e[h], "computed another way", "iki boyutlu sonlu elemanlar, bizim ağımız",
+                  f"Yokuşta, paketin ortasından bir dilim: bakırın sacın dış kenarından ne kadar sıcak olduğu, ağın halkalarıyla ve kesitin kendisinde çözülerek. Altı katmanda ve dişte fark %{min(map(abs, e)):.0f} ile %{max(map(abs, e)):.0f} arasında",
+                  f"Uphill, a slice from the middle of the core: how much hotter the copper is than the sheets' outer edge, by the network's rings and solved on the section itself. In the six layers and the tooth {min(map(abs, e)):.0f} to {max(map(abs, e)):.0f} % apart",
+                  table=dict(what=[f"layer {l + 1}" for l in range(D.LAYERS)] + ["tooth"], ours_K=net, elements_K=sheet))]
+
+
 def check_launch():
     """500 A for a moment: the copper by hand and in the network."""
     from verify import entry
@@ -1207,7 +1274,7 @@ def check_launch():
 if __name__ == "__main__":
     LIMITS.update(limits())
     if "--check" in sys.argv:
-        for c in (check_exact, check_leaf, check_rotor, check_launch):
+        for c in (check_exact, check_leaf, check_section, check_rotor, check_launch):
             R.store(c())
         raise SystemExit
     if "--sens" in sys.argv:
