@@ -187,6 +187,9 @@ public:
             sinceCut_ = 0.0f;
         }
         sinceCut_ += dt;
+        // what swings most is named once it has for a while: a speed passed in half a second would only flash its name
+        swingFor_ = a_.swingOf == swingSaid_ ? 0.0f : swingFor_ + dt;
+        if (swingFor_ > 1.5f || !a_.run.turning()) swingSaid_ = a_.swingOf, swingFor_ = 0.0f;
         if (a_.cut != 3) return;
         const float goal = ownCut_ && !wants ? 0.0f : 1.0f;
         a_.quarter += (goal - a_.quarter) * (1.0f - std::exp(-dt * (goal > 0.5f ? 2.2f : 5.0f)));
@@ -650,7 +653,7 @@ public:
         const float n1 = ui::measureWrapped(w, note, ns, 1.35f), nh = n1 + (second.empty() ? 0.0f : ui::measureWrapped(w, second, ns, 1.35f) + S(2.0f)), y = bottom - S(64.0f) - nh;
         const float tw = ui::measure(name, ts), hw = head.empty() ? 0.0f : ui::measure(head, hs) + S(18.0f);
         // (a section holds bright metal right behind the words: more shade there)
-        ui::rectGradient({o.view.x, bottom - S(300.0f), o.view.w, S(300.0f)}, ui::hex(0x000000, 0.0f), ui::hex(0x000000, (a_.cut == 1 || a_.cut == 2 ? 0.86f : 0.50f) * fade));
+        ui::rectGradient({o.view.x, bottom - S(300.0f), o.view.w, S(300.0f)}, ui::hex(0x000000, 0.0f), ui::hex(0x000000, (a_.cut == 1 || a_.cut == 2 ? 0.86f : a_.working() ? 0.66f : 0.50f) * fade));
         const float x0 = cx - 0.5f * (tw + hw);
         if (!head.empty()) ui::text(x0, y - S(46.0f) + ui::ascent(ts) - ui::ascent(hs), head, hs);
         ui::text(x0 + hw, y - S(46.0f), name, ts);
@@ -733,8 +736,12 @@ public:
             if (!t.empty()) t[0] = char(std::toupper((unsigned char)t[0]));
             return t;
         };
+        // (a magnet bears more when less current opposes it: its limit moves with the load, and says so)
+        const auto limit = [&](const MotorRun::Strain& q) {
+            return (q.byCurrent && r.amps() > 1.0 ? L("bu akımda sınırı ", "limit at this current ") : L("sınırı ", "limit ")) + say(q.limit, 0);
+        };
         const auto warm = [&](const MotorRun::Strain& q) {
-            return q.name[lang] + ", " + say(q.value, 0) + " °C" + (q.limit > 0.0 ? L(" (sınırı ", " (limit ") + say(q.limit, 0) + ")" : std::string());
+            return q.name[lang] + ", " + say(q.value, 0) + " °C" + (q.limit > 0.0 ? " (" + limit(q) + ")" : std::string());
         };
         const bool cut = r.cutBack();
         if (cut) {
@@ -743,12 +750,13 @@ public:
                 // a hill it bore for many minutes, till its heat ended it: one sentence for whoever has never heard of a motor's limits,
                 // and nothing before it (the power goes to the quieter line)
                 const std::string min = say(std::round(r.lasted() / 60.0), 0), up = say(std::round(r.climbed() / 100.0) * 100.0, 0), now = say(std::round(r.kmh()), 0);
-                s = lang ? "The car climbed " + up + " metres in " + min + " minutes; then " + h.name[1] + " grew too hot and the motor cut its power to protect itself: now " + now + " km/h. "
-                         : "Araba " + min + " dakikada " + up + " metre tırmandı; " + h.name[0] + " fazla ısınınca motor kendini korumak için gücünü kıstı, yokuşu artık saatte " + now + " kilometreyle çıkıyor. ";
-                figures.resize(figures.size() - 2);
-                figures += ", " + say(r.value("kW"), 0) + " kW; " + h.name[lang] + " " + say(h.value, 0) + L(" °C (sınırı ", " °C (limit ") + say(h.limit, 0) + "). ";
+                const bool rotor = h.id == "magnet";     // (they lie inside it, out of sight)
+                s = lang ? "The car climbed " + up + " metres in " + min + " minutes, then " + h.name[1] + (rotor ? " in the rotor" : "") + " grew too hot: the motor cut its power to protect itself, now " + now + " km/h. "
+                         : "Araba " + min + " dakikada " + up + " metre tırmandı, sonra " + (rotor ? "rotordaki " : "") + h.name[0] + " çok ısındı: motor kendini korumak için gücünü kıstı, hız saatte " + now + " kilometreye indi. ";
+                figures = (lang ? say(std::round(r.rpm() / 10.0) * 10.0, 0) + " rpm, " + say(std::fabs(r.torque()), 0) + " Nm, " : "Dakikada " + say(std::round(r.rpm() / 10.0) * 10.0, 0) + " tur, " + say(std::fabs(r.torque()), 0) + " Nm tork, ") +
+                          say(r.value("kW"), 0) + " kW; " + h.name[lang] + " " + say(h.value, 0) + " °C (" + limit(h) + "). ";
             } else if (h.share > 0.0)
-                s += big(h.name[lang]) + " " + say(h.value, 0) + L(" °C, sınırı ", " °C, limit ") + say(h.limit, 0) + L(": motorun elektroniği gücü kısıyor. ", ": the drive cuts the power back. ");
+                s += big(h.name[lang]) + " " + say(h.value, 0) + " °C, " + limit(h) + L(": motorun elektroniği gücü kısıyor. ", ": the drive cuts the power back. ");
         }
         // a view of its own says what it shows; the metal says what is nearest its limit
         const int v = a_.R.params.view;
@@ -773,9 +781,10 @@ public:
             if (a_.working() && std::isfinite(from[0].w) && from[0].w > 1.0) {
                 s += L("Isı en çok ", "Most of the heat arises in ") + std::string(lang ? from[0].en : from[0].tr);
                 if (from[1].w > 0.4 * from[0].w) s += L(", sonra ", ", then in ") + std::string(lang ? from[1].en : from[1].tr);
-                s += L(" doğuyor, dıştaki su kanalına akıyor. ", " and flows to the water channel outside. ");
+                s += L(" doğuyor, dıştaki su kanalına akıyor. ", ", and flows to the water channel outside. ");
             }
             if (!cut) s += L("En sıcak yer: ", "The hottest place: ") + warm(r.hottest()) + ".";
+            else if (r.holding().id == "magnet") s += L("Rotora su değmiyor: en zor soğuyan yer mıknatıslar.", "No water reaches the rotor, so the magnets cool the slowest.");
         } else if (v == 4 && std::isfinite(sway) && sway > 1e-4) {
             if (a_.cut == 1 && std::isfinite(pull)) s += L("Oklar, mıknatısların dişleri çektiği kuvvet; en uzunu ", "The arrows are the pull of the magnets on the teeth; the longest ") + (lang ? say(std::round(pull / 10.0) * 10.0, 0) + " N. " : say(tidyUp(pull / 9.80665), 0) + " kilogramlık bir çekiş. ");
             s += (a_.cut == 1 && std::isfinite(pull) ? L("Bu çekiş demiri ", "It bends the iron by ") : L("Mıknatısların çekişi demiri ", "The magnets' pull bends the iron by ")) + say(sway, sway < 0.095 ? 3 : 2) + L(" µm esnetiyor; bir saç teli bunun ", " µm; a hair is ") + say(tidyUp(70.0 / sway), 0) + L(" katı kalınlıkta.", " times as thick.");
@@ -793,7 +802,7 @@ public:
         s = figures;
         const bool turns = r.rpm() > 20.0;
         const std::string n = say(tidy(r.slowNow()), 0), fast = r.rate() < 9.95 ? say(r.rate(), 1) : say(std::round(r.rate()), 0);
-        if (turns && r.rate() > 1.05) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı ", " times slowed and the warming ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
+        if (turns && r.rate() > 1.05) s += L("Dönüşü ", "The turning is slowed ") + n + L(" kat yavaş, ısınmayı ", " times, the warming hurried ") + fast + L(" kat hızlı izliyorsun. ", " times. ");
         else if (turns) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı gerçek hızında izliyorsun. ", " times slowed and the warming in true time. ");
         else if (r.rate() > 1.05) s += L("Soğumayı ", "You see the cooling ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
         if (a_.cut == 3 && ownCut_ && a_.runShown > 0.05f && sinceCut_ < 9.0f) s += L("İçi görünsün diye duran parçalardan bir çeyrek kesildi. ", "A quarter of what stands still is cut away to show the inside. ");
@@ -858,9 +867,10 @@ public:
         if (hot.share > 0.0) row(ui::hex(0xE8402A), L("kızıl ışık: ısınan yer", "red light: where it warms"), L("en sıcağı ", "hottest ") + hot.name[lang] + ", " + say(hot.value, 0) + " °C");
         // (the trembling only where it is large enough in the picture to be seen: what is said must be there)
         const float mm = 2.0f * std::tan(0.5f * a_.cam.fovY * 0.0174533f) * std::max(1.0f, length(a_.cam.eye - make_float3(0.0f, 1150.0f, 0.0f))) / float(std::max(a_.height, 1));
-        if (a_.enlarged > 1.0f && a_.run.turning() && a_.swing * a_.enlarged * 1e-3f > 0.8f * mm) {
-            static const char* const kWhat[4][2] = {{"gövde titriyor", "the housing vibrates"}, {"dişler titriyor", "the teeth vibrate"}, {"gömlek titriyor", "the sleeve vibrates"}, {"stator tutuşunda sallanıyor", "the stator swings in its hold"}};
-            row(ui::hex(0xD9DDE3), kWhat[a_.swingOf][lang], say(a_.swing, a_.swing < 0.0095f ? 3 : 2) + L(" µm, ", " µm, enlarged ") + say(tidyUp(a_.enlarged), 0) + L(" kat büyütüldü", " times"));
+        if (a_.enlarged > 1.0f && a_.run.turning() && a_.swings[swingSaid_] * a_.enlarged * 1e-3f > 0.8f * mm) {
+            static const char* const kWhat[4][2] = {{"gövde titriyor", "the housing vibrates"}, {"dişler titriyor", "the teeth vibrate"}, {"gömlek titriyor", "the sleeve vibrates"}, {"stator tutulduğu yerde sallanıyor", "the stator swings in its hold"}};
+            const float um = a_.swings[swingSaid_];
+            row(ui::hex(0xD9DDE3), kWhat[swingSaid_][lang], say(um, um < 0.0095f ? 3 : 2) + L(" µm, ", " µm, enlarged ") + say(tidyUp(a_.enlarged), 0) + L(" kat büyütüldü", " times"));
         }
         if (rows.empty()) return;
         float w = 0.0f;
@@ -1396,6 +1406,8 @@ private:
     float keyW_ = 0.0f;                                  // the width of the key to the light on the running metal
     bool ownCut_ = false;                                // the section a view or the running made for itself
     float sinceCut_ = 0.0f;                              // seconds since the running motor was cut open
+    int swingSaid_ = 0;                                  // what the legend names as swinging, and for how long another has
+    float swingFor_ = 0.0f;
     bool noWindow_ = false;                              // he has closed the quarter the running opens
     struct Live {
         std::string what, value, src;

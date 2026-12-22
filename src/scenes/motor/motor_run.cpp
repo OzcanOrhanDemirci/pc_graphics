@@ -988,6 +988,7 @@ MotorRun::Strain MotorRun::strain(const RunHeat::Limit& l) const {
     s.unit = "°C";
     s.value = heat.probe(l.probe);
     s.limit = l.now(amps_);
+    s.byCurrent = !l.amps.empty();
     if (std::isfinite(s.value) && s.limit > restT_) s.share = std::max(0.0, (s.value - restT_) / (s.limit - restT_));
     return s;
 }
@@ -1029,7 +1030,7 @@ MotorRun::Strain MotorRun::hottest() const {
     }
     best.unit = "°C";
     for (const RunHeat::Limit& l : heat.limits)
-        if (l.probe == best.id) best.limit = l.now(amps_);
+        if (l.probe == best.id) best.limit = l.now(amps_), best.byCurrent = !l.amps.empty();
     best.share = best.value > restT_ ? 1.0 : 0.0;
     return best;
 }

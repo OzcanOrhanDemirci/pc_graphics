@@ -543,12 +543,12 @@ void MotorApp::tremble(bool jump) {
             const double v = run.value(n);
             return std::isfinite(v) ? float(std::fabs(v)) : 0.0f;
         };
-        float a = of("vib.housing");
+        const float each[] = {of("vib.housing"), std::max(of("vib.tooth_tangential"), of("vib.tooth_radial")), of("vib.sleeve"), of("vib.stator_twist_um")};
+        float a = each[0];
         swingOf = 0;
-        if (cut || apart_) {
-            const float inside[] = {a, std::max(of("vib.tooth_tangential"), of("vib.tooth_radial")), of("vib.sleeve"), of("vib.stator_twist_um")};
-            for (int k = 1; k < 4; ++k)
-                if (inside[k] > a) a = inside[k], swingOf = k;
+        for (int k = 0; k < 4; ++k) {
+            swings[k] += (each[k] - swings[k]) * (jump ? 1.0f : 0.15f);
+            if ((cut || apart_) && each[k] > a) a = each[k], swingOf = k;
         }
         swing += (a - swing) * (jump ? 1.0f : 0.15f);
     }

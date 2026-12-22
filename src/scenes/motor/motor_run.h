@@ -173,6 +173,7 @@ public:
     struct Strain {
         std::string id, name[2], unit;
         double value = 0.0, limit = 0.0, share = 0.0;   // (limit 0: none known)
+        bool byCurrent = false;                         // the limit is the one at this current: another at another
     };
     Strain worst() const;
     Strain holding() const;             // the limit the power is cut back for (share 0: none)

@@ -69,6 +69,7 @@ public:
     // from thousandths of a micrometre in town to several on a resonance: enlarged alike, one would be nothing or the
     // other a caricature. The picture's own swing grows with the true one, only less steeply, and the factor is on the screen
     float enlarge = 0.0f, enlarged = 0.0f, swing = 0.0f;   // swing: the true amplitude it follows (um)
+    float swings[4] = {};                  // the true amplitudes of the four that swingOf tells apart (um)
     float enlargement() const;
     float wheelAngle = 0.0f;               // the car's wheels, turned with the motor through its gears
     float carShown = 1.0f;                 // the car's outline: there while the motor is together

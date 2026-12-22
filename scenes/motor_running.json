@@ -18,7 +18,7 @@
   "live": [
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.rotor_iron", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Dönüşün rotoru büyütmesi, yarıçapta", "en": "Growth of its radius by the spin", "q": "24.2*(rpm/18000)^2", "unit": "µm", "digits": 1, "src": "computed", "ref": {"tr": "sacın düzlem gerilme sonlu eleman çözümü", "en": "the sheet's plane-stress finite element solution"}},
-   {"tr": "Ortalama sıkılıkta kaymadan taşıyacağı tork", "en": "Torque held without slipping at the mean fit", "q": "58.7*fit.pressure", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "girişim 66 µm, sürtünme 0,12 (varsayım); en gevşek çiftte, 18.000 d/dk'da 380 Nm", "en": "interference 66 µm, friction 0.12 (assumed); in the loosest pair, at 18,000 rpm, 380 Nm"}}]},
+   {"tr": "Milin üstünde kaymadan taşıyacağı tork, ortalama sıkılıkta", "en": "Torque it holds on the shaft without slipping, at the mean fit", "q": "58.7*fit.pressure", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "girişim 66 µm, sürtünme 0,12 (varsayım); en gevşek çiftte, 18.000 d/dk'da 380 Nm", "en": "interference 66 µm, friction 0.12 (assumed); in the loosest pair, at 18,000 rpm, 380 Nm"}}]},
  {"part": ["rotor_sheet*"],
   "tr": "0,27 milimetrelik bu sacın her kutbunu dönüş {21.5*(rpm/18000)^2|1} kilogramlık bir ağırlık gibi dışarı çekiyor. Çekişin beşte dördünü kutbun ortasındaki direk, kalanını kenardaki ince köprüler taşır.",
   "en": "The spin pulls each pole of this 0.27 millimetre sheet outwards like a weight of {21.5*(rpm/18000)^2|1} kilograms. The post in the middle of the pole carries four fifths of it, the thin bridges at the rim the rest.",
