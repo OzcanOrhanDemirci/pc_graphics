@@ -278,7 +278,7 @@ void MotorMap::place() {
     for (const auto& q : roads_)                                 // (a road's name takes the room beside its place)
         for (float k : {0.0f, 0.5f, 1.0f}) taken.push_back({q[0] + (q[0] > 15000.0f ? -1600.0f : 1700.0f) * k, q[1] > 300.0f ? q[1] - 30.0f * k : q[1] + 26.0f * k});
     if (lasting_.size() > 3)
-        for (float r : {800.0f, 1800.0f, 2900.0f, 3900.0f}) taken.push_back({r, float(lasting_[2].nm[0]) + 26.0f});   // (and so does the dashed line's)
+        for (float r : {800.0f, 1800.0f, 2900.0f, 3900.0f}) taken.push_back({r, float(lasting_[0].nm[0]) + 30.0f});   // (and so does the dashed line's)
     const auto apart = [](float r0, float t0, float r1, float t1) { return std::hypot((r0 - r1) / kRpm * 1.55f, (t0 - t1) / (2.0f * kNm)); };
     for (int half = 0; half < 2; ++half)
         for (int level = kLevelCount - 1; level >= 0; --level) {
@@ -288,7 +288,9 @@ void MotorMap::place() {
                 for (size_t k = 0; k + 1 < l.xy.size(); k += 2) {
                     const float x = l.xy[k], y = l.xy[k + 1];
                     if ((half ? -y : y) < 14.0f || x > 0.965f * kRpm || x < 0.03f * kRpm) continue;
-                    if (float(half ? y - least(x) : most(x) - y) < 24.0f) continue;
+                    float edge = 1e9f;                           // (its own width clear of the edge, where that falls away too)
+                    for (float q : {x - 420.0f, x, x + 420.0f}) edge = std::min(edge, float(half ? y - least(q) : most(q) - y));
+                    if (edge < 24.0f) continue;
                     float d = 0.16f;
                     for (const auto& q : taken) d = std::min(d, apart(x, y, q[0], q[1]));
                     d += 0.02f * x / kRpm;                       // (all else alike, to the right, where the lines lie wide apart)
@@ -362,7 +364,7 @@ void MotorMap::draw(const ui::Rect& r, const theme::Scale& S, const MotorRun& ru
     const bool live = run.turning() && std::fabs(run.torque() * run.rpm()) > 100.0;
     const double eff = live ? run.value("eff") : 0.0;
     ui::text(r.x + pad, r.y + pad - S(8.0f), L("Verim haritası", "Efficiency map"), title);
-    ui::text(r.x + pad, r.y + pad + S(34.0f), L("Elektriğin ne kadarı harekete dönüşüyor; açık renk: az kayıp", "How much of the electricity becomes motion; pale: little is lost"), small);
+    ui::text(r.x + pad, r.y + pad + S(34.0f), L("Elektriğin yüzde kaçı harekete dönüşüyor; açık renk: az kayıp", "How many per cent of the electricity become motion; pale: little is lost"), small);
     if (live && std::isfinite(eff)) {
         const std::string v = percent(eff, 1), what = run.torque() < 0.0 ? L("geri kazanıyor", "won back") : L("şu an", "now");
         const ui::TextStyle big = theme::mono(S, 34.0f, ink(1.0f));
@@ -388,7 +390,7 @@ void MotorMap::draw(const ui::Rect& r, const theme::Scale& S, const MotorRun& ru
     for (int k = 0; k <= 18000; k += 3000) {
         const std::string s = k ? theme::thousands((unsigned long long)k) : "0";
         const float tw = ui::measure(s, tickFaint);
-        if (k == 18000) ui::text(X(k) - tw - S(4.0f) - ui::measure(L("d/dk ", "rpm "), tickFaint), y1 + S(30.0f), L("d/dk ", "rpm ") + s, tickFaint);
+        if (k == 18000) ui::text(X(k) - tw - S(4.0f) - ui::measure(L(" d/dk", " rpm"), tickFaint), y1 + S(30.0f), s + L(" d/dk", " rpm"), tickFaint);
         else ui::text(X(k) - 0.5f * tw, y1 + S(30.0f), s, tickFaint);
     }
 
@@ -460,7 +462,8 @@ void MotorMap::draw(const ui::Rect& r, const theme::Scale& S, const MotorRun& ru
                 k = i;
                 break;
             }
-        tag(X(lasting_[k].rpm) + S(18.0f), Y(lasting_[k].nm[0]) - S(17.0f), L("durmadan verebildiği", "what it can hold for ever"), theme::small(S, ink(0.92f)), 0.66f);
+        // (over the line where it stands highest and not on it: the motor's own point comes to rest there)
+        tag(X(lasting_[k].rpm) + S(18.0f), Y(lasting_[0].nm[0]) - S(17.0f), L("durmadan verebildiği", "what it can hold for ever"), theme::small(S, ink(0.92f)), 0.66f);
     }
     ui::text(x1 - S(6.0f) - ui::measure(L("aşağısı fren: motor üreteç olur", "below: braking, a generator"), faint), y1 - S(28.0f),
              L("aşağısı fren: motor üreteç olur", "below: braking, a generator"), faint);
@@ -496,6 +499,22 @@ void MotorMap::draw(const ui::Rect& r, const theme::Scale& S, const MotorRun& ru
             const float a = std::pow(float(k + 6) / float(std::max(n, 7)), 1.5f);
             ui::polyline(xy.data(), int(xy.size() / 2), S(pass ? 3.0f : 6.0f), pass ? accent(std::min(1.0f, a)) : dark(0.45f * std::min(1.0f, a)));
         }
+    // cut back, it stands elsewhere than its road asks: from the one to the other
+    if (run.cutBack()) {
+        double rpm, nm;
+        run.steadyPlace(run.duties[size_t(run.duty)], rpm, nm);
+        const float ax = X(rpm), ay = Y(std::min(nm, most(rpm))), bx = X(run.rpm()), by = Y(run.torque()), d = std::hypot(bx - ax, by - ay);
+        if (d > S(44.0f)) {
+            const float ux = (bx - ax) / d, uy = (by - ay) / d, sx = ax + ux * S(11.0f), sy = ay + uy * S(11.0f), ex = bx - ux * S(17.0f), ey = by - uy * S(17.0f), k = S(8.0f);
+            for (int pass = 0; pass < 2; ++pass) {
+                const ui::Color c = pass ? accent(1.0f) : dark(0.55f);
+                const float wide = S(pass ? 2.0f : 5.0f);
+                ui::line(sx, sy, ex, ey, wide, c);
+                ui::line(ex, ey, ex - (ux + 0.6f * uy) * k, ey - (uy - 0.6f * ux) * k, wide, c);
+                ui::line(ex, ey, ex - (ux - 0.6f * uy) * k, ey - (uy + 0.6f * ux) * k, wide, c);
+            }
+        }
+    }
     if (run.turning() || run.on()) {
         const float x = X(run.rpm()), y = Y(run.torque());
         ui::circle(x, y, S(13.0f), dark(0.70f));
