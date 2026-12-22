@@ -386,7 +386,7 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         std::memset(&o, 0, sizeof(o));
         std::memcpy(o.transform, a.now.data(), sizeof(o.transform));
         o.instanceId = unsigned(i);
-        o.visibilityMask = a.hidden ? 0u : a.stage || a.whole ? 2u : 1u;
+        o.visibilityMask = a.hidden ? 0u : a.stage || a.whole ? 2u : a.bends && !a.outer ? 4u : 1u;
         o.flags = OPTIX_INSTANCE_FLAG_NONE;
         o.traversableHandle = p.gas;
         MInst& r = hRec_[i];

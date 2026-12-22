@@ -1,6 +1,7 @@
 // Scene 14 "Motor": one run's state, shared by the live scene and the command-line tools (--scene motor --headless).
 #pragma once
 #include "core/config.h"
+#include "scenes/motor/motor_hold.h"
 #include "scenes/motor/motor_parts.h"
 #include "scenes/motor/motor_renderer.h"
 #include "scenes/motor/motor_run.h"
@@ -58,7 +59,8 @@ public:
     float cutAt = 17.5f;
     float rpm = 18000.0f;                  // the stress is shown at this speed
     Json fieldInfo, stressInfo;
-    std::vector<Json> checks;              // docs/motor/dogrulama*.json: the field and stress, the heat, the trembling
+    std::vector<Json> checks;              // docs/motor/dogrulama*.json: the field and stress, the heat, the trembling, the hold
+    MotorHold hold;                        // view 5: how the stator is held, before and after
     void loadPhysics();
     void drawCar();                        // the car round the motor, in lines of light
     std::vector<int> instPart, instCopy;   // of each instance: its part, its number among the copies

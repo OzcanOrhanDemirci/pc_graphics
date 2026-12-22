@@ -88,6 +88,7 @@ public:
                     {"PgUp|PgDn", L("Ağır çekim: daha yavaş, daha hızlı", "Slow motion: slower, faster")},
                     {"V", L("Verim haritası: elektriğin ne kadarı harekete dönüşüyor", "Efficiency map: how much of the electricity becomes motion")},
                     {"1|2|3|4|5", L("Metal, manyetik alan, gerilme, sıcaklık, titreşim", "Metal, magnetic field, stress, temperature, vibration")},
+                    {"6", L("Statorun tutuşu, önce ve sonra: frene geçerken, kalkarken", "The stator's hold, before and after: braking, pulling away")},
                     {"0", L("Hesabın doğrulaması ve varsayımları", "The computation's checks and assumptions")},
                     {"X", L("Kesit: eksene dik, eksen boyunca, çeyrek, yok", "Section: across, along, a quarter, none")},
                     {"R", L("Başa dön", "Back to the start")}}},
@@ -200,9 +201,11 @@ public:
             r.start();
             noWindow_ = false;
         }
+        if (holds()) setView(0);
         sinceWheel_ = 1e3f;
         sinceRead_ = 1e3f;                                            // (the sentence below answers in this same frame)
     }
+    bool holds() const { return a_.R.params.view == 5; }
     void endIntro() {
         intro_ = kIntro;
         a_.cut = 0;
@@ -216,8 +219,19 @@ public:
     bool hasField() const { return !a_.loads.empty(); }
     bool hasStress() const { return a_.R.params.stressTex != 0; }
     void setView(int k) {
-        if ((k == 1 && !hasField()) || (k == 2 && !hasStress()) || (k == 3 && !hasHeat()) || (k == 4 && !a_.run.trembles()) || k > 4) return;
+        if ((k == 1 && !hasField()) || (k == 2 && !hasStress()) || (k == 3 && !hasHeat()) || (k == 4 && !a_.run.trembles()) || (k == 5 && !a_.hold.ok()) || k > 5) return;
         a_.R.params.view = k;
+        if (k == 5) {
+            // the hold before and after: the motor together, cut across the axis and met straight from the drive end; the road waits
+            endWalk();
+            want_ = 0.0f;
+            showMap_ = false;
+            a_.cut = 1;
+            a_.cutAt = 17.5f;
+            ownCut_ = true;
+            a_.hold.begin(a_.hold.what());
+            return;
+        }
         // a closed motor shows nothing of its inside: it is cut open where the wheel has left it, across the axis for the
         // field and the stress of the sheets, along it for the heat on its way out. The cut goes with the view that made it
         if (ownCut_) a_.cut = 0;
@@ -236,6 +250,9 @@ public:
         a_.cut = 0;
         ownCut_ = false;
         a_.R.params.view = 0;
+        endWalk();
+    }
+    void endWalk() {                                                  // the eye is led again, looking where it is led
         led_ = true;
         gliding_ = false;
         lookX_ = lookY_ = 0.0f;
@@ -264,6 +281,7 @@ public:
             if (e.id == "slow") (a_.R.params.view == 4 ? slowTremble_ : slowTurn_) = tidy(100.0 * std::pow(200.0, double(e.value)));
             if (e.id == "checks") showChecks_ = showChecks_ < int(a_.checks.size()) ? showChecks_ + 1 : 0;
             if (e.id == "view" && e.item >= 0) setView(e.item);
+            if (e.id == "moment" && e.item >= 0) a_.hold.begin(e.item);
             if (e.id == "cut" && e.item >= 0) setCut(e.item);
             if (e.id == "cutat") a_.cutAt = a_.cut == 1 ? -112.0f + 224.0f * e.value : -120.0f + 240.0f * e.value;
             if (e.id == "amps" && e.item >= 0) a_.loadNow = std::min(e.item, int(a_.loads.size()) - 1);
@@ -277,8 +295,11 @@ public:
         if (in.pressed(GLFW_KEY_V) && map_.ok()) showMap_ = !showMap_;
         if (in.pressed(GLFW_KEY_X)) setCut((a_.cut + 1) % 4);
         if (in.pressed(GLFW_KEY_0)) showChecks_ = showChecks_ < int(a_.checks.size()) ? showChecks_ + 1 : 0;
-        for (int k = 0; k < 5; ++k)
-            if (in.pressed(GLFW_KEY_1 + k)) setView(k);
+        for (int k = 0; k < 6; ++k)
+            if (in.pressed(GLFW_KEY_1 + k)) {
+                if (k == 5 && holds()) a_.hold.begin(1 - a_.hold.what());   // (once more: its other moment)
+                else setView(k);
+            }
         if (in.pressed(GLFW_KEY_Y) && !a_.run.duties.empty()) a_.run.take((a_.run.duty + 1) % int(a_.run.duties.size()));
         if (in.pressed(GLFW_KEY_PAGE_UP)) slower(2.0f);
         if (in.pressed(GLFW_KEY_PAGE_DOWN)) slower(0.5f);
@@ -293,6 +314,7 @@ public:
             want_ = std::clamp(want_ - in.scroll * (in.shift ? 0.5f : 0.14f), 0.0f, end);
             sinceWheel_ = 0.0f;
         }
+        if (holds() && want_ > 0.0f) setView(0);                      // (the halves are the motor's together: the wheel leaves them)
         sinceWheel_ += dt;
         const float before = u_;
         u_ += (want_ - u_) * (1.0f - std::exp(-dt * 5.5f));
@@ -303,13 +325,14 @@ public:
         spin_ += (goal - spin_) * (1.0f - std::exp(-dt * 1.6f));
         a_.run.slow = a_.R.params.view == 4 ? slowTremble_ : slowTurn_;
         const double was = a_.run.angle();
-        a_.work(dt);
-        double by = a_.run.angle() - was;
+        if (!holds()) a_.work(dt);
+        else if (u_ < 0.02f) a_.hold.go(dt);
+        double by = holds() ? a_.hold.turning() * dt : a_.run.angle() - was;
         if (by < 0.0) by = 0.0;                                       // (its count begins anew after nine thousand turns)
         angle_ += spin_ * dt + by;
         if (angle_ > 6.283185307179586 * 9000.0) angle_ -= 6.283185307179586 * 9000.0;
         a_.wheelAngle = float(std::fmod(angle_, 6.283185307179586 * 9.0) / 9.0);        // the gearbox's ratio
-        const float car = std::clamp(1.0f - u_ * 0.8f, 0.0f, 1.0f);
+        const float car = holds() ? 0.0f : std::clamp(1.0f - u_ * 0.8f, 0.0f, 1.0f);
         a_.carShown += (car - a_.carShown) * (1.0f - std::exp(-dt * 4.0f));
 
         window(dt);
@@ -394,6 +417,7 @@ public:
                 const bool field = u_ < 5.5f;
                 float3 e2 = field ? make_float3(420.0f, 1205.0f, 150.0f) : make_float3(515.0f, 1262.0f, 690.0f), a2 = field ? make_float3(17.0f, 1150.0f, 0.0f) : make_float3(250.0f, 1175.0f, 325.0f);
                 if (field && a_.cut == 2) e2 = make_float3(-60.0f, 1240.0f, 640.0f), a2 = make_float3(5.0f, 1150.0f, 0.0f);   // along the axis: from the side
+                if (holds()) e2 = make_float3(638.0f, 1130.0f, 0.0f), a2 = make_float3(17.5f, 1130.0f, 0.0f);   // straight on: both halves alike
                 e += (e2 - e) * showing_;
                 at += (a2 - at) * showing_;
             }
@@ -406,7 +430,7 @@ public:
             }
             const bool asked = wheelMoves || !in.pressedKeys.empty() || in.leftClicked || !in.events.empty();
             if (intro_ < kIntro && asked) {
-                if (in.events.empty() && !in.pressed(GLFW_KEY_X) && !in.pressed(GLFW_KEY_2) && !in.pressed(GLFW_KEY_3) && !in.pressed(GLFW_KEY_4) && !in.pressed(GLFW_KEY_5)) a_.cut = 0, a_.R.params.view = 0;
+                if (in.events.empty() && !in.pressed(GLFW_KEY_X) && !in.pressed(GLFW_KEY_2) && !in.pressed(GLFW_KEY_3) && !in.pressed(GLFW_KEY_4) && !in.pressed(GLFW_KEY_5) && !in.pressed(GLFW_KEY_6)) a_.cut = 0, a_.R.params.view = 0;
                 intro_ = kIntro;
             }
             float k = 1.0f - std::exp(-dt * 4.0f);
@@ -554,7 +578,7 @@ public:
             checks(o, S, lang);
             return;
         }
-        if (look_) ui::circle(cx, o.view.y + 0.5f * o.view.h, S(2.2f), ui::hex(0xFFFFFF, 0.55f));
+        if (look_ && !holds()) ui::circle(cx, o.view.y + 0.5f * o.view.h, S(2.2f), ui::hex(0xFFFFFF, 0.55f));
         // the step: its number, its name, one sentence on what holds the part
         const int k = stage();
         std::string head, name, note, second;
@@ -571,8 +595,13 @@ public:
         const int v = a_.R.params.view;
         // the motor at work says what it does and what it costs; for a while after the wheel has moved, the step is named
         // (one that stands and cools carries no current: the field and the stress keep the sentence of what they show)
-        const bool tells = a_.working() || (a_.runShown > 0.02f && sinceWheel_ > 5.0f && v != 1 && v != 2);
-        if (tells && (sinceWheel_ > 5.0f || k < 0)) {
+        const bool tells = v != 5 && (a_.working() || (a_.runShown > 0.02f && sinceWheel_ > 5.0f && v != 1 && v != 2));
+        if (v == 5) {
+            head.clear();
+            name = a_.hold.name();
+            note = a_.hold.note();
+            second = a_.hold.small();
+        } else if (tells && (sinceWheel_ > 5.0f || k < 0)) {
             head.clear();
             name = runName_;
             note = runNote_;
@@ -607,7 +636,7 @@ public:
         const float fade = v || tells ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
         const ui::TextStyle ts = theme::serif(S, 34.0f, ui::withAlpha(theme::text(), fade)), ns = theme::body(S, ui::withAlpha(theme::text(), 0.74f * fade)),
                             hs = theme::mono(S, 16.0f, ui::withAlpha(ui::hex(info_.accent), fade));
-        const float w = std::min(S(second.empty() ? 980.0f : 1180.0f), o.view.w * 0.52f);
+        const float w = std::min(S(second.empty() ? 980.0f : v == 5 ? 1160.0f : 1180.0f), o.view.w * 0.52f);
         const float n1 = ui::measureWrapped(w, note, ns, 1.35f), nh = n1 + (second.empty() ? 0.0f : ui::measureWrapped(w, second, ns, 1.35f) + S(2.0f)), y = bottom - S(64.0f) - nh;
         const float tw = ui::measure(name, ts), hw = head.empty() ? 0.0f : ui::measure(head, hs) + S(18.0f);
         // (a section holds bright metal right behind the words: more shade there)
@@ -620,6 +649,20 @@ public:
         if (!second.empty()) {
             const ui::TextStyle fs = theme::body(S, ui::withAlpha(theme::text(), 0.52f * fade));
             ui::textWrapped(cx - 0.5f * std::min(w, ui::measure(second, fs)), y + S(10.0f) + n1, w, second, fs, 1.35f);
+        }
+        if (v == 5) {
+            float under = bottom;
+            for (const ui::Rect& p : o.panels)
+                if (p.x < o.view.x + 0.3f * o.view.w && p.y > o.view.y + 0.3f * o.view.h) under = p.y;
+            a_.hold.draw(o.view, S, under, [&](float r, float deg, float& px, float& py) {
+                const MotorParams& q = a_.R.params;
+                const float a = deg * 0.0174533f;
+                const float3 e = make_float3(a_.cutAt, q.axisAt.y + r * std::sin(a), q.axisAt.z - r * std::cos(a)) - q.eye;
+                const float z = std::max(dot(e, q.W), 1.0f);
+                px = o.view.x + (dot(e, q.U) / (dot(q.U, q.U) * z) + 1.0f) * 0.5f * o.view.w;
+                py = o.view.y + (1.0f - dot(e, q.V) / (dot(q.V, q.V) * z)) * 0.5f * o.view.h;
+            });
+            return;
         }
         if (!mapOver()) card(o, S, lang);
         scale(o, S);
@@ -797,7 +840,7 @@ public:
         // (the trembling only where it is large enough in the picture to be seen: what is said must be there)
         const float mm = 2.0f * std::tan(0.5f * a_.cam.fovY * 0.0174533f) * std::max(1.0f, length(a_.cam.eye - make_float3(0.0f, 1150.0f, 0.0f))) / float(std::max(a_.height, 1));
         if (a_.enlarged > 1.0f && a_.run.turning() && a_.swing * a_.enlarged * 1e-3f > 0.8f * mm) {
-            static const char* const kWhat[4][2] = {{"gövde titriyor", "the housing vibrates"}, {"dişler titriyor", "the teeth vibrate"}, {"gömlek titriyor", "the sleeve vibrates"}, {"stator iki vidasında sallanıyor", "the stator swings on its two screws"}};
+            static const char* const kWhat[4][2] = {{"gövde titriyor", "the housing vibrates"}, {"dişler titriyor", "the teeth vibrate"}, {"gömlek titriyor", "the sleeve vibrates"}, {"stator tutuşunda sallanıyor", "the stator swings in its hold"}};
             row(ui::hex(0xD9DDE3), kWhat[a_.swingOf][lang], say(a_.swing, a_.swing < 0.0095f ? 3 : 2) + L(" µm, ", " µm, enlarged ") + say(tidyUp(a_.enlarged), 0) + L(" kat büyütüldü", " times"));
         }
         if (rows.empty()) return;
@@ -1162,6 +1205,30 @@ public:
         if (!live && !tale.empty()) ui::textWrapped(x + pad, yy + S(8.0f), inner, tale, says, 1.38f);
     }
 
+    // the panel's rows that every state has: what is shown, how far to trust it
+    void shows(app::Status& s) const {
+        app::Control v;
+        v.kind = app::Control::Kind::Choice;
+        v.id = "view";
+        v.title = L("Göster", "Show");
+        v.items = {L("Metal", "Metal"), L("Manyetik alan", "Magnetic field")};
+        if (hasStress()) v.items.push_back(L("Gerilme", "Stress"));
+        if (hasStress() && hasHeat()) v.items.push_back(L("Sıcaklık", "Temperature"));
+        if (hasStress() && hasHeat() && a_.run.trembles()) v.items.push_back(L("Titreşim", "Vibration"));
+        if (hasStress() && hasHeat() && a_.run.trembles() && a_.hold.ok()) v.items.push_back(L("Tutuş", "Hold"));
+        v.active = a_.R.params.view;
+        v.section = true;
+        s.controls.push_back(v);
+    }
+    void asks(app::Status& s) const {
+        if (a_.checks.empty()) return;
+        app::Control d;
+        d.kind = app::Control::Kind::Button;
+        d.id = "checks";
+        d.text = !showChecks_ ? L("Hesap ne kadar doğru?", "How right is it?") : showChecks_ < int(a_.checks.size()) ? L("Sonraki doğrulama", "The next checks") : L("Doğrulamayı kapat", "Close the checks");
+        d.keys = "0";
+        s.controls.push_back(d);
+    }
     void status(app::Status& s) override {
         using theme::num;
         s.chips.push_back({std::to_string(a_.pieces) + L(" parça", " pieces"), true});
@@ -1175,6 +1242,19 @@ public:
         const int k = stage();
         c.text = k < 0 ? L("toplu", "together") : std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
         s.controls.push_back(c);
+        if (holds()) {
+            // (the road waits: only what belongs to the hold)
+            shows(s);
+            app::Control m;
+            m.kind = app::Control::Kind::Choice;
+            m.id = "moment";
+            m.title = L("An", "Moment");
+            m.items = {L("Frene geçerken", "Turning to braking"), L("Kalkarken", "Pulling away")};
+            m.active = a_.hold.what();
+            s.controls.push_back(m);
+            asks(s);
+            return;
+        }
         // the motor at work: the button, the road, how slow the turning is seen
         app::Control b;
         b.kind = app::Control::Kind::Button;
@@ -1202,17 +1282,7 @@ public:
         z.text = say(slow, 0) + L(" kat", " times");
         s.controls.push_back(z);
         if (hasField() || hasStress()) {
-            app::Control v;
-            v.kind = app::Control::Kind::Choice;
-            v.id = "view";
-            v.title = L("Göster", "Show");
-            v.items = {L("Metal", "Metal"), L("Manyetik alan", "Magnetic field")};
-            if (hasStress()) v.items.push_back(L("Gerilme", "Stress"));
-            if (hasStress() && hasHeat()) v.items.push_back(L("Sıcaklık", "Temperature"));
-            if (hasStress() && hasHeat() && a_.run.trembles()) v.items.push_back(L("Titreşim", "Vibration"));
-            v.active = a_.R.params.view;
-            v.section = true;
-            s.controls.push_back(v);
+            shows(s);
             if (a_.R.params.view == 1 && a_.loads.size() > 1 && !a_.working()) {   // (running, the drive gives the current)
                 app::Control q;
                 q.kind = app::Control::Kind::Choice;
@@ -1242,14 +1312,7 @@ public:
             m.keys = "V";
             s.controls.push_back(m);
         }
-        if (!a_.checks.empty()) {
-            app::Control d;
-            d.kind = app::Control::Kind::Button;
-            d.id = "checks";
-            d.text = !showChecks_ ? L("Hesap ne kadar doğru?", "How right is it?") : showChecks_ < int(a_.checks.size()) ? L("Sonraki doğrulama", "The next checks") : L("Doğrulamayı kapat", "Close the checks");
-            d.keys = "0";
-            s.controls.push_back(d);
-        }
+        asks(s);
         app::Control k3;
         k3.kind = app::Control::Kind::Choice;
         k3.id = "cut";

@@ -624,6 +624,22 @@ int App::run(const Options& opt) {
                 key(GLFW_KEY_ESCAPE); gallery();
                 continue;
             }
+            if (infos_[s].id == "motor" && part == "tutus") {
+                // how the stator is held, before and after: the torque turning round and the strike, pulling away; from the
+                // motor laid out; the wheel leaves it (--autotest-only motor/tutus)
+                running(); key(GLFW_KEY_1); wait(2.0);
+                film("tutus_1_frene"); key(GLFW_KEY_6); wait(1.5); shot("motor_tutus_cekis"); wait(1.98); shot("motor_tutus_vurus"); log("motor tutus, frene gecerken");
+                wait(2.6); shot("motor_tutus_fren"); wait(9.0); cutFilm();
+                film("tutus_2_kalkis"); key(GLFW_KEY_6); wait(5.4); shot("motor_tutus_kalkis_once"); log("motor tutus, kalkarken"); wait(6.2); shot("motor_tutus_kalkis_sonra"); wait(4.4); cutFilm();
+                key(GLFW_KEY_0); wait(0.6); shot("motor_denetim_t1");
+                for (int k = 2; k <= 5; ++k) { key(GLFW_KEY_0); wait(0.6); }
+                shot("motor_denetim_tutus"); key(GLFW_KEY_0); wait(0.4);
+                for (int k = 0; k < 40; ++k) { wheel(-1.0f); wait(0.05); }
+                wait(1.5); shot("motor_tutus_tekerlek"); key(GLFW_KEY_6); wait(3.0); shot("motor_tutus_yeniden");
+                key(GLFW_KEY_SPACE); wait(4.0); shot("motor_tutus_calistir"); key(GLFW_KEY_SPACE); wait(1.0);
+                key(GLFW_KEY_ESCAPE); gallery();
+                continue;
+            }
             running(); wait(5.0); log(infos_[s].id); shot(infos_[s].id + "_arayuz");
             key(GLFW_KEY_F1); wait(0.5); shot(infos_[s].id + "_yardim"); key(GLFW_KEY_F1);
             if (infos_[s].id == "altinsaat") { key(GLFW_KEY_SPACE); wait(6.0); log("altinsaat canli"); shot("altinsaat_canli"); }

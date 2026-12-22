@@ -19,7 +19,11 @@
   üstünde yürür, izi arkasında kalır. Düz çizgi akımın ve gerilimin sınırı, kesik çizgi ısının izin verdiği; beş yol üstünde
   işaretli. İmleç serbestken (Tab) gösterdiği yerin verimi, gücü, ısısı yazılır.
 - **1 2 3 4 5:** metal, manyetik alan, gerilme, sıcaklık, titreşim; kapalı motor kendiliğinden kesilir. **0:** hesapların
-  doğrulaması ve varsayımları, üç sayfa. **X:** kesit (eksene dik, eksen boyunca, çeyrek, yok); yeri panelden sürülür.
+  doğrulaması ve varsayımları, beş sayfa. **X:** kesit (eksene dik, eksen boyunca, çeyrek, yok); yeri panelden sürülür.
+- **6 (ya da Göster > Tutuş):** statoru torka karşı tutan şey, önce ve sonra: kesit ortasından ikiye bölünür, solda iki vidanın ucu, sağda
+  flanş, ikisi aynı anda ve aynı ölçüde büyütülmüş. İki anı var, düğmesi "An" (6 bir daha basınca da değişir): frene geçerken solda
+  stator boşluğunu geçip vurur, kalkarken her yarı kendi hızında sallanır. Tekerlek ya da Boşluk oradan çıkarır; yoldaki motor bu
+  sırada bekler. Sahnedeki motor flanşlı olandır, eskisi yalnız bu görüntünün sol yarısındadır.
 - Kartlar çalışırken "Çalışırken buna ne oluyor?" sorusunu bir cümle ve canlı sayılarla yanıtlar. **R:** başa döner.
 
 ## Nasıl çalışıyor
@@ -71,6 +75,6 @@ boşluk duvarlarına da sürülüyordu. Kartların metin ve sayıları da düzel
 - Elle deneme: tekerlek, tuşlar, yürüme ve tıkla yaklaşma işletim sisteminden gönderilen girdiyle denendi, insan eliyle
   değil.
 - Titreşim düzlemde çözüldü: gövdenin kendi biçimleri (ayaklar, kaburgalar, kapaklar) modelde yok, uçlara doğru sönümü
-  sahnenin varsayımıdır. Statorun iki tespit vidası üstünde dönmesi (yaklaşık 610 Hz, tam torkla kalkışta 1.500 d/dk
-  dolayında geçilir, 4 µm) tasarımın bir mühendisin adını koyacağı zayıf yeridir; seri motor flanş ya da kama kullanır.
+  sahnenin varsayımıdır. Statorun flanşındaki dönmesi 1.340 Hz'dedir, tam torkla kalkışta 3.350 d/dk'da geçilir, 1,7-1,9 µm.
+- Tutuşun iki hâli de yalnız hesap (`tools/motor/hold.py`, 0 tuşunun beşinci sayfası): bu tutuşların ölçülmüşü bulunamadı.
 - Rotorun kendi soğutması yok: son hızda mıknatıslar sınırına varır, tork kısılır. Bu tasarımın sonucudur, sahnede söylenir.

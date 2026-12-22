@@ -127,24 +127,26 @@ DEV bool goneSpan(float3 o, float3 d, float& a, float& b, int& face) {
 // call falls apart and stays apart in all that follows. Asked so, the section costs half of what it did when each ray
 // asked only its own (measured: 24.8 ms to 11.5 with the quarter open, the picture the same)
 constexpr float kNone = 1e-6f;
-DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
-    if (!params.cut) return trace(o, d, tmin, tmax, 0xFFu);
+// parts, hall: the bits of the instances' masks asked for. What the section cuts is 1 (the housing's side, the rotor) or 4 (what
+// sits in the housing's bore), what it leaves whole 2
+DEV Hit see(float3 o, float3 d, float tmin, float tmax, unsigned int parts = 5u, unsigned int hall = 2u) {
+    if (!params.cut) return trace(o, d, tmin, tmax, parts | hall);
     float a = 0.0f, b = 0.0f;
     int face = 0;
     const bool gone = goneSpan(o, d, a, b, face) && b > tmin && a < tmax;
     // from the kept side: motor and hall together as far as the section
     const bool first = !gone || a > tmin;
-    Hit h = trace(o, d, first ? tmin : 0.0f, !first ? kNone : gone ? a : tmax, !first ? 0u : gone ? 3u : 0xFFu);
+    Hit h = trace(o, d, first ? tmin : 0.0f, !first ? kNone : gone ? a : tmax, !first ? 0u : parts | hall);
     // in the room it has made only what is not cut, and past it the parts again
     const bool on = gone && !h.hit;
-    const Hit w = trace(o, d, on ? fmaxf(a, tmin) : 0.0f, on ? tmax : kNone, on ? 2u : 0u);
+    const Hit w = trace(o, d, on ? fmaxf(a, tmin) : 0.0f, on ? tmax : kNone, on ? hall : 0u);
     if (on) h = w;
     // inside a part where the ray comes in? Then the next face seen from behind comes before the next seen from the
     // front. Parts pressed together share a face, met in either order: a fit's breadth is given
     const float end = h.hit ? fminf(tmax, h.t) : tmax;
     const bool past = on && b < end;
-    const Hit front = trace(o, d, past ? b : 0.0f, past ? end : kNone, past ? 1u : 0u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
-    Hit back = trace(o, d, past ? b : 0.0f, past ? end : kNone, past ? 1u : 0u, OPTIX_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES);
+    const Hit front = trace(o, d, past ? b : 0.0f, past ? end : kNone, past ? parts : 0u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
+    Hit back = trace(o, d, past ? b : 0.0f, past ? end : kNone, past ? parts : 0u, OPTIX_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES);
     bool in = back.hit && (!front.hit || back.t <= front.t + 0.03f);
     if (back.hit && !in && back.inst != front.inst) {
         // the part left first is not the one met first: either it is entered on the way there, or the ray set out inside it
@@ -152,7 +154,7 @@ DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
         in = true;
         float t = front.t;
         for (int k = 0; k < 6; ++k) {
-            const Hit f = trace(o, d, t + 0.0005f, back.t, 1u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
+            const Hit f = trace(o, d, t + 0.0005f, back.t, parts, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
             if (!f.hit) break;
             if (f.inst == back.inst) {
                 in = false;
@@ -172,6 +174,7 @@ DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
 // how far the stator's side is moved at a point of the assembled motor: radially and along the turn (micrometres, true)
 DEV float2 tremble(float3 p, const float* q, bool outer) {
     const float r = sqrtf(p.x * p.x + p.y * p.y);
+    outer = outer || r > 120.1f;                // (the sleeve's flange lies between the housing's face and the shield and goes with them)
     float a = atan2f(p.y, p.x) * (180.0f / M_PIf);
     if (a < 0.0f) a += 360.0f;
     const int c = min(int(a / 15.0f), MT_CELLS - 1);
@@ -235,20 +238,54 @@ DEV bool nearMiss(int& k, float3 eye, float3 d, float tmin, float3& shift) {
     }
     return false;
 }
+// the hold before and after (view 5): a direction turned about the motor's axis, forwards as the motor turns, and how far off
+// a hit stands (what the section opens stands at the cut)
+DEV float3 turned(float3 v, float a) {
+    const float c = cosf(a), s = sinf(a);
+    return make_float3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+}
+DEV float farOf(const Hit& h) { return h.capT > 0.0f ? h.capT : h.t; }
+
 // the first thing the eye's ray meets, everything on the stator's side seen where the trembling has moved it: the ray
-// is moved back by the displacement of what it meets until both agree. o comes back as the ray's origin then, now and
+// is moved back by the displacement of what it meets until both agree. o and d come back as the ray's then, now and
 // was as how far the point stands off its place in this frame and in the last. (One call of the tracer, in a loop: each
 // more would be the whole of it once more in the program)
-DEV Hit seeSwayed(float3& o, float3 d, float tmin, float tmax, float3& now, float3& was) {
-    const float3 eye = o;
+DEV Hit seeSwayed(float3& o, float3& d, float tmin, float tmax, float3& now, float3& was) {
+    const float3 eye = o, look = d;
     now = was = make_float3(0, 0, 0);
     const bool sways = params.nBend > 0 && params.bendScale > 0.0f;
     float3 shift = make_float3(0, 0, 0);
     int body = 0, settled = -1;                 // settled: how often the ray has been moved by what it met, -1: not yet
     Hit rest;
+    float3 from = eye;
+    float end = tmax;
+    unsigned int parts = params.hold ? 1u : 5u, hall = 2u;
+    int half = 0;
     for (int i = 0;; ++i) {
-        const Hit h = see(eye - shift, d, tmin, tmax);
+        const Hit h = see(params.hold ? from : eye - shift, d, tmin, end, parts, hall);
         if (i == 0) rest = h;
+        if (params.hold) {
+            // twice: as it comes, against all that stands; turned back by its half's angle, against what turns in the bore
+            if (i == 0) {
+                const float t = (params.cutD[0] - dot(eye, params.cutN[0])) / dot(look, params.cutN[0]);
+                half = eye.z + look.z * t > params.axisAt.z ? 0 : 1;
+                from = params.axisAt + turned(eye - params.axisAt, -params.holdNow[half]);
+                d = turned(look, -params.holdNow[half]);
+                parts = 4u;
+                hall = 0u;
+                if (rest.hit) end = farOf(rest);
+                continue;
+            }
+            if (!h.hit || (rest.hit && farOf(rest) <= farOf(h))) {
+                d = look;
+                return rest;
+            }
+            const float3 p = from + d * farOf(h) - params.axisAt;
+            now = turned(p, params.holdNow[half]) - p;
+            was = turned(p, params.holdWas[half]) - p;
+            o = from;
+            return h;
+        }
         if (!sways || i > 10) return h;
         float3 a, b;
         if (swayOf(h, eye - shift, d, a, b)) {
@@ -303,9 +340,9 @@ DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
     const bool gone = goneSpan(o, d, a, b, face) && b > 0.0f && a < tmax;
     bool hit = blockedIn(o, d, 0.0f, tmax, gone ? 2u : mask);
     const bool before = gone && !hit && a > 0.0f;
-    hit |= blockedIn(o, d, 0.0f, before ? a : kNone, before ? 1u : 0u);
+    hit |= blockedIn(o, d, 0.0f, before ? a : kNone, before ? 5u : 0u);
     const bool past = gone && !hit && b < tmax;
-    hit |= blockedIn(o, d, past ? b : 0.0f, past ? tmax : kNone, past ? 1u : 0u);
+    hit |= blockedIn(o, d, past ? b : 0.0f, past ? tmax : kNone, past ? 5u : 0u);
     return hit;
 }
 DEV float3 lift(float3 p, float3 ng) {
@@ -853,6 +890,30 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
         // (the wires darker than the iron they lie in: without the teeth's outlines there is nothing to be seen moving)
         return;
     }
+    if (params.view == 5) {
+        // the hold: what can move stands light, what holds it and what turns inside dark, and over the joint runs a line of paint,
+        // as a fitter draws one to see later whether anything has moved
+        const float3 p = xfPoint(I.field, q0);
+        const bool sits = (I.flags & MI_BENDS) && !(I.flags & MI_OUTER), turns = !(I.flags & MI_BENDS);
+        const float dark = sits ? 0.92f : turns ? 0.15f : 0.26f;
+        s.f0 = s.f0 * dark;
+        s.albedo = s.albedo * dark;
+        if (turns) return;
+        const float r = sqrtf(p.x * p.x + p.y * p.y);
+        if (r < 89.0f || r > 131.0f) return;
+        for (int k = 0; k < 2; ++k) {
+            const float c = cosf(params.holdMark[k]), g = fabsf(p.x);      // (the same on both sides of the upright)
+            const float off = fabsf(g * c - p.y * sinf(params.holdMark[k])), ahead = g * sinf(params.holdMark[k]) + p.y * c;
+            const float in = (1.0f - smoothstepf(1.9f - 0.5f * w, 1.9f + 0.5f * w, off)) * (ahead > 0.0f ? 1.0f : 0.0f);
+            if (in <= 0.0f) continue;
+            const float3 paint = make_float3(1.0f, 0.60f, 0.03f);
+            s.f0 = lerp3(s.f0, make_float3(0.04f, 0.04f, 0.04f), in);
+            s.film = lerp3(s.film, make_float3(1, 1, 1), in);
+            s.albedo = lerp3(s.albedo, paint * 0.75f, in);
+            s.glow += paint * (0.30f * in);
+        }
+        return;
+    }
     if (params.view != 0 || params.running <= 0.001f) return;
     const float T = warmth(I, xfPoint(I.field, q0));
     float3 warm = make_float3(0, 0, 0), tint = make_float3(1, 1, 1);
@@ -1302,8 +1363,8 @@ extern "C" __global__ void __raygen__render() {
     const float cx = float(px) + 0.5f + params.jitter.x, cy = float(py) + 0.5f + params.jitter.y;
     const float x = cx / float(params.width) * 2.0f - 1.0f, y = 1.0f - cy / float(params.height) * 2.0f;
     const float3 d = normalize(params.W + params.U * x + params.V * y);
-    float3 from = params.eye, sway, swayLast;
-    const Hit h = seeSwayed(from, d, 1.0f, 1e5f, sway, swayLast);
+    float3 from = params.eye, along = d, sway, swayLast;
+    const Hit h = seeSwayed(from, along, 1.0f, 1e5f, sway, swayLast);
     int face;
     const float tr = roomHit(params.eye, d, face);
     float t = fminf(h.t, tr);
@@ -1322,7 +1383,7 @@ extern "C" __global__ void __raygen__render() {
         float3 qo, ql;
         const float w = t * params.pixelAngle * params.footScale;
         if (h.hit && h.t <= tr) {
-            surface(h, from, d, w, true, s, qo, ql, value);
+            surface(h, from, along, w, true, s, qo, ql, value);
             now = s.p + sway;
             const MInst& I = params.insts[h.inst];
             if (params.view == 1 && I.role == 1 && value >= 0.0f && params.rotorTurned != 0.0f) {

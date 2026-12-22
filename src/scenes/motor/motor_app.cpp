@@ -234,10 +234,11 @@ void MotorApp::loadPhysics() {
     Json::load(dir + "field.json", fieldInfo);
     Json::load(dir + "stress.json", stressInfo);
     checks.clear();
-    for (const char* n : {"dogrulama", "dogrulama_isi", "dogrulama_verim", "dogrulama_titresim"}) {
+    for (const char* n : {"dogrulama", "dogrulama_isi", "dogrulama_verim", "dogrulama_titresim", "dogrulama_tutus"}) {
         Json c;
         if (Json::load(root + "/docs/motor/" + n + ".json", c) && !c["checks"].items.empty()) checks.push_back(std::move(c));
     }
+    if (!hold.load(dir + "run_hold.json")) std::fprintf(stderr, "motor: run_hold.json yok ya da eksik\n");
     const size_t layer = size_t(30) * 512 * 512;
     for (const char* n : {"a000", "a100", "a200", "a300", "a400", "a500", "w120", "w180"}) {
         Load l;
@@ -535,7 +536,7 @@ float MotorApp::enlargement() const {
 // how far every cell of the ring stands off its place at this instant, and the bodies the eye may just miss
 void MotorApp::tremble(bool jump) {
     MotorParams& p = R.params;
-    const bool on = run.trembles() && !shapeMost_.empty() && run.turning();
+    const bool on = run.trembles() && !shapeMost_.empty() && run.turning() && p.view != 5;
     if (on) {
         // what trembles where the eye can see it: the housing's wall when it is shut, else the teeth and the stator's twist too
         const auto of = [&](const char* n) {
@@ -702,6 +703,14 @@ void MotorApp::render(float dt) {
         p.cutN[0] = make_float3(0.0f, std::cos(a0), -std::sin(a0));
         p.cutN[1] = make_float3(0.0f, -std::cos(a1), std::sin(a1));
         for (int k = 0; k < 2; ++k) p.cutD[k] = p.cutN[k].y * y;
+    }
+    p.hold = p.view == 5 && hold.ok() && cut == 1 ? 1 : 0;
+    p.axisAt = make_float3(0.0f, cfg.f("axis.height", 1150.0f), 0.0f);
+    for (int k = 0; k < 2; ++k) {
+        const float now = hold.angle(k);
+        p.holdWas[k] = havePrev_ ? p.holdNow[k] : now;
+        p.holdNow[k] = now;
+        p.holdMark[k] = MotorHold::kMark[k];
     }
     p.bTop = cfg.f("field.top", 2.1f);
     p.sTop = cfg.f("stress.top", 450.0f);
@@ -1048,6 +1057,8 @@ int runMotorCli(int argc, char** argv) {
     int view = 0;
     std::string filmFile;
     int filmEvery = 1;
+    int holdWhat = 0;
+    float holdAt = 0.0f;
     auto vec = [](const char* t) {
         float3 v{0, 0, 0};
         std::sscanf(t, "%f,%f,%f", &v.x, &v.y, &v.z);
@@ -1069,6 +1080,10 @@ int runMotorCli(int argc, char** argv) {
         else if (k == "--ds") ds = float(std::atof(arg()));
         else if (k == "--da") da = float(std::atof(arg())) * 0.0174533f;
         else if (k == "--view") view = std::atoi(arg());   // 1 the field, 2 the stress
+        else if (k == "--hold") {                          // the hold's halves: 0 the torque turns round, 1 pulling away; seconds of watching
+            if (std::sscanf(arg(), "%d,%f", &holdWhat, &holdAt) < 1) return 2;
+            view = 5;
+        }
         else if (k == "--film") filmFile = arg();
         else if (k == "--film-every") filmEvery = std::max(1, std::atoi(arg()));
         else if (k == "--run") {
@@ -1105,6 +1120,7 @@ int runMotorCli(int argc, char** argv) {
     a.applyLook();
     a.loadPhysics();
     a.R.params.view = view;
+    if (view == 5) a.hold.at(holdWhat, holdAt);
     if (!runWhat.empty()) {
         for (size_t k = 0; k < a.run.duties.size(); ++k)
             if (a.run.duties[k].id == runWhat) a.run.take(int(k));

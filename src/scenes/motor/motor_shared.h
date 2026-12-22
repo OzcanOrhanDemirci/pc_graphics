@@ -197,6 +197,14 @@ struct MotorParams {
     MBody bodies[MT_BODIES];
     int nBodies;
 
+    // how the stator is held, before and after (view 5): the section across the axis, divided by the upright plane through it. In
+    // each half what sits in the housing's bore stands turned about the axis, as one piece, by that half's own angle; the
+    // eye's rays are turned back against it. A line of paint runs over the joint: where it breaks, the stator has moved
+    int hold;
+    float3 axisAt;            // a point of the motor's axis (it runs along the world's x)
+    float holdNow[2], holdWas[2];   // radians as seen, this frame and the last: 0 left of the plane, 1 right of it
+    float holdMark[2];        // where the lines of paint stand, from the upright (radians)
+
     // a section: the motor's parts are gone where they lie beyond every one of these planes (one: a half, two: a wedge),
     // their cut faces closed. What is seen whole through it (the turning parts in a wedge) goes with the hall's things
     int cut, nCut;
