@@ -1328,7 +1328,7 @@ def phase_link():
         B.append(body)
     c = link_current()
     F = bolt_numbers(6, 1.0, 9.0, 0.12, 8.0)
-    p.save(group="terminals", density=8.96, mass_g=round(v_cu * 8.96e-3, 1),
+    p.save(group="terminals", pieces=3, density=8.96, mass_g=round(v_cu * 8.96e-3, 1),
            material=dict(tr="Cu-ETP bakır, kalaylı; ortası turuncu epoksi kaplı", en="Cu-ETP copper, tinned; orange epoxy between the ends"),
            process=dict(tr="Bara sacdan kesilip bükülür, tornalanmış bakır burca kaynatılır, kalaylanır, ortası kaplanır", en="The bar is cut and bent from sheet, joined to a turned copper post, tinned, and coated between its ends"),
            fit=dict(tr="Altta M6×35 cıvata barayı, burcu ve sargının pabucunu birlikte sıkar (9 Nm, varsayım); üstte M8 cıvata barayı kablo pabucuna sıkar (20 Nm, varsayım)", en="Below, one M6×35 clamps bar, post and the winding's lug together (9 Nm, assumption); above, an M8 bolt clamps the bar to the cable lug (20 Nm, assumption)"),

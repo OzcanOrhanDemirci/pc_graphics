@@ -1260,7 +1260,7 @@ public:
     }
     void status(app::Status& s) override {
         using theme::num;
-        s.chips.push_back({std::to_string(a_.pieces) + L(" parça", " pieces"), true});
+        s.chips.push_back({std::to_string(a_.pieces) + L(" parça, ", " parts, ") + theme::thousands((unsigned long long)(a_.sheets)) + L(" sac", " sheets"), true});
         s.chips.push_back({num(double(a_.R.instancedTriangles) / 1e6, 1) + L(" milyon üçgen", " million triangles")});
         s.metrics.push_back({L("Kare", "Frame"), num(a_.R.renderMs + a_.R.dlssMs + a_.R.displayMs, 1) + " ms"});
         app::Control c;
