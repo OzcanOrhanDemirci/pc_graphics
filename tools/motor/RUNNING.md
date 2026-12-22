@@ -101,9 +101,10 @@ Probes (`isi` fills every one): `winding_hot`, `winding_slot`, `winding_end_de`,
 `resolver_stator`, `terminals`, `leads`, `cable`, `coolant_in`, `coolant_out`, `air`.
 
 `vib.*`, peak amplitudes at the present speed and torque: `tooth_tangential`, `tooth_radial`, `yoke`, `sleeve`, `housing` (um), `housing_mm_s`,
-`order` (the loudest, per turn), `order_hz`, `rotor_um` (the unbalance's orbit), `stator_twist_um` (at the dog screws).
+`order` (the loudest, per turn), `order_hz`, `rotor_um` (the unbalance's orbit), `stator_twist_um` (the whole stator turning in its hold, the flange).
 `force.*`: `tooth_pull_N`, `tooth_pull_swing_N` (radial, mean and swing, one tooth, whole stack), `tooth_push_N` (tangential, peak),
-`wire_N` (the push on one bar in its slot, peak), `unbalance_N`, `dog_N` (one set screw's share of the torque's reaction).
+`wire_N` (the push on one bar in its slot, peak), `unbalance_N`, `bolt_friction_N` (what the faces under one of the ten
+bolts carry of the torque's reaction, its swing included).
 
 ## The trembling
 
@@ -130,7 +131,7 @@ d in micrometres, polar components (radial, tangential). `run_vibration.json`: `
 stack's length the shapes fade towards the end shields; the scene does that.
 
 Shown enlarged, the factor standing on the screen. The true amplitudes came out far apart: thousandths of a micrometre on the
-housing in town, a tenth on the teeth on a hill, three when the whole stator turns on its two dog screws. So the factor follows
+housing in town, a tenth on the teeth on a hill, almost two when the whole stator swings on its flange at 3,350 rpm. So the factor follows
 the swing (the picture's own swing grows with its power of 0.4), at most 20,000, and in a section the teeth come up to the rotor
 in the picture and not into it: 0.8 mm, the air gap, is the most they move. The meshes stay as they are: the eye's rays are moved back by the displacement of what they meet, so bolts, wires and
 ribs sway with the ring they sit on. The rotor's orbit is a number on the cards and not drawn, because it would need another

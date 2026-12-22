@@ -3,9 +3,11 @@
     python tools/motor/vibration.py              everything: run_vibration.json and .bin, then the numbers an engineer asks for
     python tools/motor/vibration.py --check      docs/motor/dogrulama_titresim.json (vibration_check() and what it holds against)
     python tools/motor/vibration.py --read       reads the files back and rebuilds one displacement from them
+    --hold before                                the same with the stator held by two set screws, the hold the flange is compared with: run_vibration_before.*
 
 It needs the solved field states (field.py, em_night.py; $MOTOR_WORK is their folder) and takes the current for a speed and
-a torque from run_map.json (run_map.py); without that file it finds the least current itself.
+a torque from run_map.json (run_map.py); without that file it finds the least current itself. How firmly the stator is held
+against turning it takes from run_hold.json (hold.py).
 
 THE WAY FROM THE FIELD TO THE TREMBLING
   1. Force. Maxwell's stress of the solved field, turned into forces on the mesh's own nodes by the principle of virtual
@@ -26,7 +28,10 @@ WHAT STANDS IN THE PLANE, each part with its own length along the axis
     water: at these frequencies it has no time to flow away along its 4.7 m, so it carries pressure like a fluid in a closed
     vessel (Helmholtz's equation: it can be squeezed and it can be pushed round the ring, but it cannot shear). In the film
     over the ribs it is held the same way. So the housing breathes with the stator, and turns without it.
-  * Along the ring only the two dog screws and the o-rings hold the stator: a spring between sleeve and housing.
+  * Along the ring the stator's hold is a spring between sleeve and housing with the hold's own frequency and loss, as hold.py
+    works them out on the real sections: the flange clamped by the shield's ten bolts, or two set screws to compare it with.
+    It meets the uniform turning only. A pattern with waves round the ring has died away before it reaches the flange, 30 mm
+    beyond the stack: there the o-rings are all that joins the two.
 
 WHAT THE PLANE CANNOT CARRY, and is therefore not claimed
   shapes that change along the axis: the housing's own modes with its feet, ribs, box and end shields, the end windings' own
@@ -76,7 +81,7 @@ _pitch = D.CHANNEL_W + D.CHANNEL_RIB
 _band = D.CHANNEL_Z[1] - D.CHANNEL_Z[0]
 WET = _band * D.CHANNEL_W / _pitch                                # mm of the axis that are open channel
 SEALED = 2 * (D.ORING_Z[1] - 2.0)                                 # mm between the o-rings: there the pressure acts on both walls
-_wall = D.SLEEVE_Z[1] - D.SLEEVE_Z[0]
+_wall = -2 * D.SLEEVE_Z[0]                                         # what of the sleeve goes along with the stack: as far beyond it at the drive end as at the other. The rest, towards the flange, the housing holds
 SHEET, COPPER, FILL, WALL, RIBS, HOUSING, VOID = 1, 2, 3, 4, 5, 6, 9
 MATERIALS = {
     SHEET: dict(name="sheet", E=200e3, nu=0.29, rho=7600e-12, length=D.STACK_L * D.STACK_FACTOR, loss=0.02),
@@ -91,12 +96,21 @@ HOUSING_T = 7.7                                                   # mm: the barr
 # 50/50 water and glycol at 65 C; speed of sound 1600 m/s. drag: the loss factor of its motion. Over the ribs the film is 35 um thin, three
 # and a half times the depth viscosity reaches at 4 kHz: there the loss factor is about 0.6, and an eighth of the motion is there (by hand)
 WATER = dict(rho=1047e-12, K=2680.0, loss=0.01, drag=0.08)
-# along the ring
-DOG = dict(k=1.0e5, n=2, r=(R_BORE + R_BORE - D.STATOR_LOCK["depth"]) / 2)      # N/mm for one screw
-ORING = dict(k=17.0 * 2 * pi * R_BORE, n=2, r=R_BORE, loss=0.3)                 # N/mm along the ring for one ring
+# along the ring, where the hold is not asked: the two o-rings, spring (N mm/rad) and loss factor
+ORINGS = 2 * 17.0 * 2 * pi * R_BORE ** 3 * (1 + 0.3j)             # 17 N/mm along the ring for a mm of ring
 HELD = 1e4                                                        # the frame itself is bolted to a bench or a gearbox: its uniform turning is held, this many
                                                                   # times stiffer than the stator's own hold in it
 X_FILL = 75.0                                                     # the slot's mouth inside this radius is open
+
+
+@lru_cache(maxsize=2)
+def hold(kind):
+    """How the stator is held against turning in the housing. "after": the sleeve's flange, clamped by the shield's ten bolts; "before": the tips of two set
+    screws, which it is compared with. From run_hold.json: k, what the whole hold gives (Nm/rad); loss, what of a swing it swallows; hz, the stator's own
+    frequency in it; J, what turns with it (kg m2). The torque passes at n places, arm mm from the axis; force: the name of what one of them carries."""
+    d = json.loads((GEN / "run_hold.json").read_text(encoding="utf-8"))
+    place = dict(after=dict(n=D.SHIELD_BOLTS, arm=D.SHIELD_BOLT_PCD / 2, force="bolt_friction_N"), before=dict(n=2, arm=d["strike"]["radius_mm"], force="dog_N"))[kind]
+    return dict(kind=kind, k=d[kind]["k_Nm_per_rad"], loss=d[kind]["loss_factor"], hz=d[kind]["natural_hz"][0], J=d[kind]["inertia_kg_m2"], **place)
 
 
 # ------------------------------------------------------------------------------------------------------------- the forces
@@ -260,7 +274,7 @@ def _place(P, T, elements, x, near=16):
 class Ring:
     """The stator in its frame, one cell with a phase between its sides."""
 
-    def __init__(self, f=1.0, materials=None, water=True, housing=True, sleeve=True, copper=True, twist=True, mesh=None):
+    def __init__(self, f=1.0, materials=None, water=True, housing=True, sleeve=True, copper=True, twist=True, mesh=None, held="after"):
         self.mat = {k: dict(v) for k, v in MATERIALS.items()}
         for k, v in (materials or {}).items():
             self.mat[k].update(v)
@@ -283,6 +297,9 @@ class Ring:
             self._water(m)
         self.springs = bool(twist and housing and sleeve)
         self._sides()
+        self.hold = hold(held) if self.springs else None
+        if self.springs:
+            self._hold()
 
     # -------------------------------------------------------------------------------------------------------- matrices
     def _solid(self):
@@ -382,9 +399,18 @@ class Ring:
         i, j = np.concatenate([self.free, self.hi]), np.concatenate([np.arange(len(self.free)), self.at[self.lo]])
         return sp.csc_matrix((np.concatenate([np.ones(len(self.free), complex), np.full(len(self.hi), p)]), (i, j)), shape=(N, len(self.free)))
 
+    def _hold(self):
+        """What the uniform turning meets: spring, the hold's (N mm/rad), and extra, the inertia the plane has not (t mm2): the end windings, the sleeve's
+        ends, and that the real stack also twists along its length. So much that the stator's own frequency in the hold is the one hold.py finds."""
+        h, inside = self.hold, self.body == 0
+        k, w2 = 1e3 * h["k"], (2 * pi * h["hz"]) ** 2
+        self.spring, self.extra = k * (1 + 1j * h["loss"]), k / w2 - CELLS * float((self.weight[inside] * self.r[inside] ** 2).sum())
+        f = natural(self, 0, 6)[0]                                # the plane gives a little too, half a percent of the frequency: that comes off
+        self.extra += k * (1 / w2 - 1 / (2 * pi * f[np.abs(f - h["hz"]).argmin()]) ** 2)
+
     def around(self, k):
-        """The springs along the ring between sleeve and housing, and what turns with the housing: only a uniform twist (k a
-        multiple of 24) moves them as a whole."""
+        """The springs along the ring between sleeve and housing, the hold's for a uniform twist (k a multiple of 24) and the o-rings' for the
+        rest, and the inertia that turns with the stator beyond the plane."""
         n, N = self.n, 2 * self.n + self.nw
         Z = sp.csc_matrix((N, N), dtype=complex)
         if not self.springs:
@@ -394,7 +420,7 @@ class Ring:
         eh, sh = self._edges(self.T[self.R == HOUSING], R_BORE)
         es, eh = es[np.argsort(self.a[es[:, 1]])], eh[np.argsort(self.a[eh[:, 1]])]
         # torsional stiffness spread over the circumference: k_theta = integral of kt r^2 r dphi
-        kt = (DOG["n"] * DOG["k"] * DOG["r"] ** 2 + ORING["n"] * ORING["k"] * (1 + 1j * ORING["loss"]) * ORING["r"] ** 2) / (2 * pi * R_BORE ** 3)
+        kt, more = (x / (2 * pi * R_BORE ** 3) for x in ((self.spring, self.extra) if k % CELLS == 0 else (ORINGS, 0.0)))
         s = np.sort(s)[:, None, None] * 0 + (R_BORE * radians(CELL) / len(es))
         v = (s * self.MASS3 * kt)
         rows, cols, vals = [], [], []
@@ -403,7 +429,8 @@ class Ring:
             cols.append(np.tile(2 * b + 1, (1, 3)).ravel())
             vals.append((sg * v).ravel())
         K = sp.csc_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(N, N))
-        if k % CELLS == 0:                                        # the frame as a whole does not turn
+        if k % CELLS == 0:                                        # the frame as a whole does not turn; what hangs on the stator beyond the plane does
+            Z = sp.csc_matrix(((s * self.MASS3 * more).astype(complex).ravel(), (np.repeat(2 * es + 1, 3, 1).ravel(), np.tile(2 * es + 1, (1, 3)).ravel())), shape=(N, N))
             K = K + sp.csc_matrix(((HELD * abs(kt) * s * self.MASS3).astype(complex).ravel(), (np.repeat(2 * eh + 1, 3, 1).ravel(), np.tile(2 * eh + 1, (1, 3)).ravel())), shape=(N, N))
         return K, Z
 
@@ -565,16 +592,30 @@ class Loads:
         return m
 
     def split(self, tol=2e-4, most=12):
-        """Per order: load shapes on the ring's freedoms (columns) and splines of their coefficients over (I, gamma)."""
+        """Per order: load shapes on the ring's freedoms (columns) and splines of their coefficients over (I, gamma). The shapes that hold most of the force
+        are the teeth's own; what turns, squeezes or bends the whole ring is a small remainder of them and would be lost with the shapes left out. So
+        the resultants of the longest patterns round the ring, radial and tangential, are kept exactly, each by a load of its own on the teeth's tips."""
         self.shapes, self.coef = [], []
         nI, ng = len(self.Is), len(self.gs)
+        x = self.p.nodes[self.idx]
+        r_, a = np.hypot(*x.T), np.arctan2(x[:, 1], x[:, 0])
+        tip = self.p.iron[self.idx] & (r_ < RS + 0.1)
         for q in range(len(ORDERS) + 1):
             X = self.raw[:, :, q][:, :, self.idx].reshape(nI * ng, -1)
             U, s, Vh = np.linalg.svd(X, full_matrices=False)
             r = int(min(most, max(1, (s > tol * max(s[0], 1e-30)).sum())))
-            c = (U[:, :r] * s[:r]).reshape(nI, ng, r)
-            self.shapes.append(self.A @ Vh[:r].T.astype(complex))
-            self.coef.append([[RectBivariateSpline(self.Is, self.gs, f(c[..., j]), kx=3, ky=3) for f in (np.real, np.imag)] for j in range(r)])
+            c, V = U[:, :r] * s[:r], Vh[:r].T.astype(complex)
+            long = [m for m in range(-8 * q % CELLS - CELLS, CELLS, CELLS) if abs(m) < CELLS]
+            sums, own = np.zeros((2, 2 * len(long), 2 * len(x)), complex)
+            for i, m in enumerate(long):
+                for d in (0, 1):                                  # radial forces, tangential moments
+                    sums[2 * i + d, d::2] = np.exp(-1j * m * a) * (r_ / RS) ** d
+                    own[2 * i + d, d::2] = np.exp(1j * m * a) * tip
+            lost = (X - c @ V.T) @ sums.T
+            c, V = np.c_[c, lost @ np.linalg.inv(own @ sums.T)], np.c_[V, own.T]
+            c = c.reshape(nI, ng, -1)
+            self.shapes.append(self.A @ V)
+            self.coef.append([[RectBivariateSpline(self.Is, self.gs, f(c[..., j]), kx=3, ky=3) for f in (np.real, np.imag)] for j in range(c.shape[-1])])
 
     def at(self, q, I, g):
         """Coefficients (points, shapes) of order index q (0: the mean) for the four skewed packs together."""
@@ -720,7 +761,7 @@ class Sweep:
         for q, k in enumerate(ORDERS, start=1):
             c = self.loads.at(q, self.I, self.g).reshape(nt, nn, -1)
             top = k * D.MAX_RPM / 60
-            hz = np.r_[60.0, 200.0, 450.0, 700.0, 1000.0, 1500.0, np.linspace(2000, top, int(np.clip(top / 1300, 3, 16)))]
+            hz = np.r_[60.0, 200.0, 450.0, 700.0, 1000.0, self.ring.hold["hz"], 1500.0, np.linspace(2000, top, int(np.clip(top / 1300, 3, 16)))]
             ans = Answer(self.ring, k, self.loads.shapes[q], np.unique(hz[hz <= top]))
             Y = np.array([c[:, j] @ ans.at(k * n / 60).T for j, n in enumerate(self.rpm)])                 # [rpm][torque][basis]
             self.answers.append(ans)
@@ -823,14 +864,14 @@ class Sweep:
 def natural(ring, m, count=12, near=300.0):
     """The undamped ring's natural frequencies (Hz) and motions (displacements of the cell's nodes) with m waves round it."""
     n, nw = ring.n, ring.nw
-    Ks, _ = ring.around(m)
+    Ks, Ms = ring.around(m)
     T = ring.tie(m)
     t = T.conj().T
     if nw:                                                        # in displacement and pressure, not symmetric: w2 B x = A x
         A = sp.bmat([[ring.K.real, -ring.C.real], [None, ring.H.real]], format="csc") + Ks.real
-        B = sp.bmat([[ring.M, None], [ring.C.real.T, ring.Q.real]], format="csc")
+        B = sp.bmat([[ring.M, None], [ring.C.real.T, ring.Q.real]], format="csc") + Ms.real
     else:
-        A, B = ring.K.real + Ks.real, ring.M
+        A, B = ring.K.real + Ks.real, ring.M + Ms.real
     A, B = (t @ A @ T).tocsc().astype(complex), (t @ B @ T).tocsc().astype(complex)
     s = -(2 * pi * near) ** 2                                     # below everything: nothing can be hit
     lu = spl.splu((A - s * B).tocsc())
@@ -891,15 +932,11 @@ def orbit(rpm, k=K_BEARING):
     return {a: np.array(b) for a, b in out.items()}, dict(mass_kg=mass, unbalance_g_mm=U * 1e6, critical_rpm=(w * 60 / (2 * pi)).tolist())
 
 
-def twist(ring=None, held=True, engaged=True, frame=0.0):
+def twist(ring=None, frame=None):
     """The stator turning as a whole on its hold in the housing: stiffness (Nm/rad), inertia (kg m2), frequency (Hz). frame: the inertia of
-    what it is held in (kg m2), 0 for something that does not move. engaged: the dogs bear; otherwise only the o-rings hold."""
-    R = ring or Ring()
-    k = (DOG["n"] * DOG["k"] * DOG["r"] ** 2 * engaged + ORING["n"] * ORING["k"] * ORING["r"] ** 2) * 1e-3
-    inside = R.body == 0
-    J = CELLS * float((R.weight[inside] * R.r[inside] ** 2).sum()) * 1e-3
-    f = sqrt(k * (1 / J + (0 if held or not frame else 1 / frame))) / (2 * pi)
-    return dict(k_Nm_rad=k, J_kg_m2=J, hz=f)
+    what it is held in (kg m2), None for something that does not move."""
+    h = (ring or Ring()).hold
+    return dict(k_Nm_rad=h["k"], J_kg_m2=h["J"], hz=h["hz"] * sqrt(1 + (h["J"] / frame if frame else 0)))
 
 
 def radiation(m, ka):
@@ -967,15 +1004,14 @@ def named(S, log=print):
                yoke=um * S.wave([row(RY)], some, 0), sleeve=um * S.wave([row(R_SLEEVE)], some, 0), housing=um * S.wave([len(r) - 1], some, 0),
                housing_mm_s=S.wave([len(r) - 1], some, 0, speed=True))
     nn, nt = len(S.rpm), len(S.torque)
-    # the twist at the screws and what they carry
-    k_dog = DOG["n"] * DOG["k"] * DOG["r"] ** 2
-    share = k_dog / (k_dog + ORING["n"] * ORING["k"] * ORING["r"] ** 2)
+    # the stator's turning in its hold, and what one bolt's faces (or one screw's tip) carry of the torque and of its swing
     tw = np.stack([np.array([y @ m[0] for y in Y]) if k % CELLS == 0 else np.zeros((nn, nt), complex) for k, Y, m in zip(ORDERS, S.Y, ring_t)], 2)          # mm on the sleeve
     tw = np.concatenate([np.zeros((nn, nt, 1), complex), tw], 2)
     swing = np.abs(over_turn(tw)).max(2)
     vib["stator_twist_um"] = um * swing
     T = np.minimum(np.abs(S.torque)[None], S.duty.limit(S.rpm)[:, None])
-    dog = share * T * 1e3 / DOG["n"] / DOG["r"] + DOG["k"] * swing * DOG["r"] / R_SLEEVE
+    h = S.ring.hold
+    carried = (T * 1e3 + abs(S.ring.spring) * swing / R_SLEEVE) / h["n"] / h["arm"]
     # the loudest order: A-weighted sound power of the housing as a plain cylinder
     c0, a0 = 343.0, r[-1] / 1e3
     p = np.radians(phi[:-1])
@@ -996,13 +1032,14 @@ def named(S, log=print):
     t = over_turn(tooth)
     b = over_turn(bars)
     force = dict(tooth_pull_N=-tooth[:, :, 0, :, 0].real.mean(2), tooth_pull_swing_N=0.5 * (t[..., 0].max(2) - t[..., 0].min(2)).max(2), tooth_push_N=np.abs(t[..., 1]).max((2, 3)),
-                 wire_N=np.hypot(b[..., 0], b[..., 1]).max((2, 3)), unbalance_N=np.repeat(ob["force_N"][:, None], nt, 1), dog_N=dog)
+                 wire_N=np.hypot(b[..., 0], b[..., 1]).max((2, 3)), unbalance_N=np.repeat(ob["force_N"][:, None], nt, 1), **{h["force"]: carried})
     return vib, force, tooth, dict(rotor=rotor, orbit=ob, bars=bars)
 
 
 def write(S, folder=GEN, log=print):
-    """run_vibration.bin and .json, each whole under another name first."""
+    """run_vibration.bin and .json (run_vibration_before.* for the hold compared with), each whole under another name first."""
     from em_export import dump
+    name = "run_vibration" + ("" if S.ring.hold["kind"] == "after" else "_" + S.ring.hold["kind"])
     vib, force, tooth, more = named(S, log)
     c64 = lambda x: np.stack([x.real, x.imag], -1).astype("<f4")
     parts = dict(shape=S.shape.astype("<f4"), amplitude=c64(S.a), tooth_force=c64(tooth))
@@ -1012,7 +1049,7 @@ def write(S, folder=GEN, log=print):
         raw += v.tobytes()
         at += v.size
     folder = Path(folder)
-    tmp = folder / "run_vibration.bin.tmp"
+    tmp = folder / f"{name}.bin.tmp"
     tmp.write_bytes(raw)
     tight = lambda x: np.round(np.asarray(x, float).T, 5).tolist()
     pts = {f"vib.{k}": tight(v) for k, v in vib.items()} | {f"force.{k}": tight(v) for k, v in force.items()}
@@ -1024,11 +1061,11 @@ def write(S, folder=GEN, log=print):
                               formula="f(c, th) = f_0 + Re(sum_k f_k * exp(i k (th - 15 deg * c))); radial outwards, tangential towards +phi"),
              points=pts, nearest=["vib.order", "vib.order_hz"], operating_points=S.duty.source, left_out=S.left_out)
     d.update(more_of(S, more))
-    j = folder / "run_vibration.json.tmp"
+    j = folder / f"{name}.json.tmp"
     dump(j, d)
-    tmp.replace(folder / "run_vibration.bin")
-    j.replace(folder / "run_vibration.json")
-    log("written:", folder / "run_vibration.json", round((folder / "run_vibration.json").stat().st_size / 1e6, 1), "MB,", "run_vibration.bin", round(at * 4 / 1e6, 1), "MB")
+    tmp.replace(folder / f"{name}.bin")
+    j.replace(folder / f"{name}.json")
+    log("written:", folder / f"{name}.json", round((folder / f"{name}.json").stat().st_size / 1e6, 1), "MB,", f"{name}.bin", round(at * 4 / 1e6, 1), "MB")
     return d
 
 
@@ -1050,15 +1087,22 @@ ASSUMED = [
          why=dict(tr="Sarılmış bir çekiş statorunda soluma için kritik sönümün %1,1'i, eğilme için %0,6-1,8'i ölçüldü; bu sayılarla bizimki %1,3 verir. Rezonansın yüksekliği sönümle ters orantılıdır: yarısı olsa titreşim iki katına çıkar",
                   en="On a wound traction stator 1.1 % of critical was measured for the breathing and 0.6 to 1.8 % in bending; with these numbers ours comes to 1.3 %. A resonance's height goes with one over the damping: at half of it "
                      "the trembling is twice as large"), source=ISLAM["source"]),
-    dict(what=dict(tr="İki kilit vidasının yanal rijitliği", en="Sideways stiffness of the two dog screws"), value="100 N/um each",
-         why=dict(tr="Vida ucunun eğilmesi, kayması ve alüminyum deliğin ezilmesi elle toplandı; ölçüm değil. Statorun bütün olarak dönme titreşiminin hızını bu belirler",
-                  en="Bending and shear of the dog and the give of the aluminium round it, added up by hand; not measured. It sets the speed at which the stator as a whole twists"), source="by hand"),
     dict(what=dict(tr="Gövde", en="Housing"), value="a plain ring 7.7 mm thick over the stack's length",
          why=dict(tr="Kaburgalı duvarın ortalaması. Suyun üstünde sekiz loblu bir kendi biçimi çıkar (3,8 kHz, 16. mertebe 14.000 d/dk yakınında): gerçek gövdede kaburgalar, ayaklar ve kapaklar bunu kaydırır ve böler. Ölçülmüş su gömlekli bir motorda da "
                      "gövdenin kutup sayısı kadar loblu biçimi bulundu",
                   en="The ribbed wall's average. On the water it has an eight-lobed mode of its own (3.8 kHz, order 16 near 14,000 rpm): in the real casting ribs, feet and shields shift and split it. On a measured water-jacketed motor the housing "
                      "was found to take as many lobes as the motor has poles"), source=BARRI["source"]),
     dict(what=dict(tr="Rulman rijitliği", en="Bearing stiffness"), value="100 N/um each", why=dict(tr="ön yüklü 6207 ve 6206, milin kartındaki varsayım", en="preloaded 6207 and 6206, as on the shaft's card"), source="assumed")]
+
+
+def assumed(h):
+    """ASSUMED with the stator's hold h in it."""
+    after = h["kind"] == "after"
+    return ASSUMED + [
+        dict(what=dict(tr="Statorun gövdeye tutunuşu", en="The stator's hold in the housing"), value=f"{h['k']:.3g} Nm/rad, own frequency {h['hz']:.0f} Hz, loss factor {h['loss']:.3f}",
+             why=dict(tr=("Gömleğin flanşı, kapağın on cıvatasıyla sıkılı" if after else "İki vidanın ucu, gömlekteki deliklerinde") + ". Gerçek kesitler üzerinde hesaplandı, motor dişli kutusuna bağlı sayıldı; ölçüm değil. Statorun bütün olarak hangi hızda salındığını bu belirler",
+                      en=("The sleeve's flange, clamped by the shield's ten bolts" if after else "The tips of two screws in the sleeve's holes") + ". Computed on the real sections with the motor taken as bolted to its gearbox; not measured. It sets the speed at which "
+                         "the stator swings as a whole"), source="hold.py, docs/motor/dogrulama_tutus.json")]
 
 
 def damping_of(ring, m=0):
@@ -1099,19 +1143,20 @@ def more_of(S, more):
     modes, rings = table_of_modes(S.ring.mesh)
     f0, zeta = damping_of(rings["in_the_motor"])
     wound_f, wound_z = damping_of(rings["wound"])
-    tw, free = twist(S.ring), twist(S.ring, held=False, frame=0.11)
+    tw, free = twist(S.ring), twist(S.ring, frame=0.11)
     o = more["orbit"]
+    how = dict(after=("Stator, flanşı kapakla gövde arasında sıkılı olsa da bütün olarak yaylanır", "Clamped by its flange between housing and shield, the stator still springs as a whole"),
+               before=("Stator, gövdeye yalnız iki vidanın ucuyla tutunduğu için bütün olarak da döner", "Held in the housing by the tips of two screws only, the stator also turns as a whole"))[S.ring.hold["kind"]]
     out = dict(natural_hz=dict(**modes, twist=tw["hz"], unit="Hz; key: waves round the ring, 0 the breathing"),
                breathing=dict(hz=f0, damping_pct=100 * zeta, meets_rpm={str(k): f0 * 60 / k for k in (24, 48, 72)}, wound_stack_alone=dict(hz=wound_f, damping_pct=100 * wound_z),
                               text=dict(tr="Bütün halka birden genişleyip daralır; ses yayan titreşim budur. 24. mertebe onu en üst hıza yakın, 48. mertebe orta hızda bulur; 48'i kademeli rotor paketleri ortalamada söndürür",
                                         en="The whole ring grows and shrinks at once: the motion that makes sound. Order 24 meets it near top speed, order 48 in the middle; the rotor's stepped packs cancel 48 in the average")),
                twist=dict(hz=tw["hz"], stiffness_Nm_rad=tw["k_Nm_rad"], inertia_kg_m2=tw["J_kg_m2"], meets_rpm={str(k): tw["hz"] * 60 / k for k in (24, 48)}, hz_if_the_frame_is_free=free["hz"],
-                          text=dict(tr="Stator, gövdeye yalnız iki vidanın ucuyla tutunduğu için bütün olarak da döner: kendi frekansı hız aralığının içindedir ve kalkışta geçilir. Aynı ölçülerde bir motorda 2.000 d/dk'da ölçülen ses sıçraması da "
-                                       "böyle bir dönme biçiminden geliyordu (48. mertebe)",
-                                    en="Held in the housing by the tips of two screws only, the stator also turns as a whole; its own frequency lies inside the speed range and is passed while pulling away. The noise spike measured at 2,000 rpm on "
-                                       "a motor of the same size came from such a twisting mode too (order 48)"), source=HUANG["source"]),
+                          text=dict(tr=how[0] + ": kendi frekansı hız aralığının içindedir ve hızlanırken geçilir. Aynı ölçülerde bir motorda 2.000 d/dk'da ölçülen ses sıçraması da böyle bir dönme biçiminden geliyordu (48. mertebe)",
+                                    en=how[1] + "; its own frequency lies inside the speed range and is passed while gathering speed. The noise spike measured at 2,000 rpm on a motor of the same size came from such a twisting mode too (order 48)"),
+                          source=HUANG["source"]),
                rotor=dict(**more["rotor"], grade="G2.5 at 18,000 rpm (ISO 21940-11)", bearing_N_per_um=K_BEARING / 1e6, orbit_um_at_18000=float(o["middle_um"][-1]), bearing_force_N_at_18000=float(o["bearing_N"][-1])),
-               assumed=ASSUMED, kind=dict(points="computed", natural_hz="computed", tooth_force="computed", damping="assumed", rotor="computed with an assumed bearing stiffness"),
+               assumed=assumed(S.ring.hold), kind=dict(points="computed", natural_hz="computed", tooth_force="computed", damping="assumed", rotor="computed with an assumed bearing stiffness"),
                not_in_it=dict(en=["shapes that change along the axis, the housing's own modes with feet, ribs, box and end shields: the housing here is a plain ring, an estimate",
                                   "what the skew leaves over: the packs' forces of order 48 cancel in the average but pull the stack into a shape that changes along its length",
                                   "the inverter's ripple, eccentricity, magnetostriction, the end windings' own motion"],
@@ -1121,10 +1166,10 @@ def more_of(S, more):
     return out
 
 
-def read(folder=GEN):
+def read(folder=GEN, name="run_vibration"):
     """The files as the scene reads them: the dictionary with shape, amplitude and tooth force as arrays."""
-    d = json.loads((Path(folder) / "run_vibration.json").read_text(encoding="utf-8"))
-    raw = np.fromfile(Path(folder) / "run_vibration.bin", "<f4")
+    d = json.loads((Path(folder) / f"{name}.json").read_text(encoding="utf-8"))
+    raw = np.fromfile(Path(folder) / f"{name}.bin", "<f4")
     for k, t in (("shape", d["tables"]["shape"]), ("amplitude", d["tables"]["amplitude"]), ("force", d["tooth_force"])):
         n = int(np.prod(t["shape"]))
         a = raw[t["offset"]:t["offset"] + n].reshape(t["shape"])
@@ -1271,7 +1316,7 @@ def checks(log=print):
         g[2 * top + 1, 0] = 1.0 / len(top)
         rows[-1]["tooth_um_per_100N"] = float(1e5 * np.abs(R.solve(8, 840.0, g)[2 * top + 1, 0]).mean())
     a, b = rows[1]["breathing_hz"], rows[2]["breathing_hz"]
-    out.append(entry("mesh", "Ağ sıklığı", "Mesh density", a, b, "Hz", 100 * (a / b - 1), "computed another way", "üç ağ / three meshes", "Bütün motorun soluma frekansı üç ağda aynı kalmalı",
+    out.append(entry("mesh", "Ağ sıklığı", "Mesh density", a, b, "Hz", 100 * (a / b - 1), "computed another way", dict(tr="üç ağ", en="three meshes"), "Bütün motorun soluma frekansı üç ağda aynı kalmalı",
                      "The breathing frequency of the whole assembly must stay the same on three meshes", table=rows))
     # 3. forces: the nodal forces' moment against the solver's torque
     P = Pull()
@@ -1323,7 +1368,16 @@ def checks(log=print):
 
 def write_checks(log=print):
     from em_export import dump
+    from verify import entry
     rows = checks(log)
+    h, d = hold("after"), read()                                  # what the tables say of the stator's own swing at full torque
+    swing = np.array(d["points"]["vib.stator_twist_um"][int(np.argmax(d["torque_Nm"]))])
+    top, at = float(swing.max()), d["rpm"][int(swing.argmax())]
+    far = json.loads((GEN / "run_hold.json").read_text(encoding="utf-8"))["after"]["points"]["full_torque"]["worst_um"]
+    rows.insert(4, entry("hold_swing", "Statorun tutuşunda salınması", "The stator's swing in its hold", top, far, "µm", 100 * (top / far - 1), "computed another way", "hold.py",
+                         "Tam torkta, kendi frekansından geçerken. hold.py aynı salınımı gerçek kesitlerin burulmasından bulur ve gömleğin flanştan en uzak ucunu verir, orası en çok sallanır; buradaki sayı paket boyunun ortalamasıdır",
+                         "At full torque, passing its own frequency. hold.py finds the same swing from the twist of the real sections and gives the sleeve's end farthest from the flange, which swings most; the number here is the average over the stack"))
+    tr = lambda x, n=1: f"{x:,.{n}f}".translate(str.maketrans(",.", ".,"))
     dump(DOC, dict(title=dict(tr="Çalışan motorun titreşimi ne kadar doğru?", en="How right is the running motor's trembling?"),
                    what=dict(tr="Titreşim hesabının sınandığı sorular; her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark",
                              en="The questions the trembling's calculation was put to; in each row our number, the number it is held against, and the difference"),
@@ -1333,28 +1387,29 @@ def write_checks(log=print):
                            "Sönüm soluma için kritik sönümün %1,3'ü; ölçülmüş bir çekiş statorunda %1,1. Yarısı olsa rezonansta titreşim iki katına çıkar",
                            "Oluktaki yalıtımla reçine 0,1 GPa: ölçülmüş benzer bir statora bakılarak seçildi. Dişlerin ne kadar sallandığını en çok bu belirler",
                            "Gömlek gövdenin içinde kayar; gövdeyi titreten, aradaki suyun basıncıdır. O-ringlerin yaylığı bunun yanında çok küçüktür",
-                           "Statoru gövdede dönmeye karşı iki vidanın ucu tutar, her biri 100 N/µm (elle hesap, ölçüm değil)",
-                           "Bu yüzden stator bütün olarak da titrer: kalkışta 1.530 d/dk'dan geçerken, tam torkta 4 µm. Seri motorda onu sıkı geçme ya da cıvatalı bir flanş tutardı",
+                           f"Statoru dönmeye karşı gömleğinin flanşı tutar, kapağın on cıvatasıyla sıkılı: {tr(h['k'] / 1e6)} milyon Nm/rad (hesap, ölçüm değil; dogrulama_tutus.json)",
+                           f"Flanş da biraz esner, stator bütün olarak salınır: {tr(at, 0)} d/dk'dan geçerken, tam torkta {tr(top)} µm",
                            "Kuvvetler dört rotor paketinin ortalamasıdır: 48. mertebe ortalamada büyük ölçüde söner, paket boyunca kalan payı hesapta yok",
                            "Akım saf sinüs; eviricinin dalgası, eksen kaçıklığı ve sacın mıknatıslanınca uzaması yok. Rotorun balansı G2,5, rulmanlar 100 N/µm (varsayım)"],
                        en=["The calculation is in the plane across the axis: no end shields, feet, box, end windings, no shape that changes along the axis; the housing is a plain ring, its number an estimate",
                            "Damping for the breathing 1.3 % of critical; 1.1 % measured on a traction stator. At half of it the trembling at resonance is twice as large",
                            "Insulation and resin in the slot 0.1 GPa: chosen with a measured stator of the kind in sight. It decides most how far the teeth sway",
                            "The sleeve slides in the housing; what shakes the housing is the pressure of the water between them. The o-rings' springiness is very small beside it",
-                           "The tips of two screws keep the stator from turning in the housing, 100 N/µm each (worked out by hand, not measured)",
-                           "So the stator also trembles as a whole: 4 µm at full torque as the motor passes 1,530 rpm on pulling away. In a production motor a press fit or a bolted flange would hold it",
+                           f"The sleeve's flange, clamped by the shield's ten bolts, keeps the stator from turning: {h['k'] / 1e6:.1f} million Nm/rad (computed, not measured; dogrulama_tutus.json)",
+                           f"The flange gives a little too, and the stator swings as a whole: {top:.1f} µm at full torque as the motor passes {at:,.0f} rpm",
                            "The forces are the average of the rotor's four packs: order 48 largely cancels in it, and what is left of it along the stack is not in the calculation",
                            "The current is a pure sine; no inverter ripple, no eccentricity, no magnetostriction. Rotor balanced to G2.5, bearings 100 N/µm (assumed)"]),
                    checks=rows))
 
 
 if __name__ == "__main__":
+    kind = sys.argv[sys.argv.index("--hold") + 1] if "--hold" in sys.argv else "after"
     if "--check" in sys.argv:
         write_checks()
     elif "--read" in sys.argv:
-        o = read()
+        o = read(name="run_vibration" + ("" if kind == "after" else "_" + kind))
         print({k: v for k, v in o.items() if not k.startswith("_") and k not in ("points", "rpm", "torque_Nm", "r_mm", "phi_deg")})
     else:
-        S_ = Sweep()
+        S_ = Sweep(Ring(held=kind))
         S_.squeeze()
         write(S_)
