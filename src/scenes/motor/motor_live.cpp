@@ -504,7 +504,7 @@ public:
         // what is shown says itself: the field with the motor running, the stress at speed
         const int v = a_.R.params.view;
         // the motor at work says what it does and what it costs; for a while after the wheel has moved, the step is named
-        const bool tells = a_.working() || (a_.runShown > 0.02f && sinceWheel_ > 5.0f && k < 0);
+        const bool tells = a_.working() || (a_.runShown > 0.02f && sinceWheel_ > 5.0f);
         if (tells && (sinceWheel_ > 5.0f || k < 0)) {
             head.clear();
             name = runName_;
@@ -667,7 +667,7 @@ public:
         };
         if (a_.run.amps() > 1.0) row(ui::hex(0x4FA9FF), L("mavi ışık: akım", "blue light: current"), say(a_.run.amps(), 0) + " A");
         const double hot = a_.run.value("T.winding_hot");
-        if (a_.enlarged > 1.0f && a_.run.turning()) row(ui::hex(0xD9DDE3), L("titreşim", "trembling"), say(tidyUp(a_.enlarged), 0) + L(" kat büyütülmüş", " times enlarged"));
+        if (a_.enlarged > 1.0f && a_.run.turning()) row(ui::hex(0xD9DDE3), L("titreşim", "trembling"), say(a_.swing, a_.swing < 0.0095f ? 3 : 2) + L(" µm, ", " µm, enlarged ") + say(tidyUp(a_.enlarged), 0) + L(" kat büyütülmüş", " times"));
         if (std::isfinite(hot)) row(ui::hex(0xFF9A3C), L("kehribar: ısınan yer", "amber: where it warms"), L("en sıcağı ", "hottest ") + say(hot, 0) + " °C");
     }
 

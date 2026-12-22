@@ -582,6 +582,8 @@ int App::run(const Options& opt) {
                 wait(12.0); log("motor tam yuk"); shot("motor_calis_tam_yuk");
                 key(GLFW_KEY_SPACE); wait(1.5); shot("motor_calis_duruyor"); wait(5.0); shot("motor_calis_soguyor");
                 key(GLFW_KEY_R); wait(4.0);
+                for (int k = 1; k <= 3; ++k) { key(GLFW_KEY_0); wait(0.8); shot("motor_denetim_" + std::to_string(k)); }
+                key(GLFW_KEY_0); wait(0.4);
                 if (part == "calis") { key(GLFW_KEY_ESCAPE); gallery(); continue; }
                 key(GLFW_KEY_2); wait(3.0); log("motor alan"); shot("motor_alan");
                 key(GLFW_KEY_X); wait(1.5); shot("motor_kesit_boyuna"); key(GLFW_KEY_X); key(GLFW_KEY_1); wait(0.5);
