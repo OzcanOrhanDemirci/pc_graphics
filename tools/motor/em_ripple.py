@@ -7,6 +7,8 @@ THE METHOD
   * About a solved state (its saturation, its rotor angle) the ripple is small, so the field's answer to it is linear: the steel keeps the
     slope of its curve at every point, the magnets and, where they are solid, the copper bars carry eddy currents of their own, and the
     sheets' eddy currents enter as a complex permeability, the exact solution of a plate in an alternating field along it.
+  * The solution is of the plane; the magnets are short. Their share is corrected by the exact currents of a w x l piece (short()): ours, 13 x 17.5 mm,
+    lose 11 to 15 % less at 5 to 20 kHz than the usual factor on the conductivity alone would say.
   * A voltage fixes the flux, not the current: v = jw L(w) i, with the 2 x 2 complex matrix L(w) of the d and q axis. What flows in as
     power is what is lost; the same loss summed over the field's own places must agree (a check, below 1e-6 here).
   * A ripple of V volts (rms, a phase, all its frequencies together) turns past the rotor's axes, so half of it lies on each: loss = c V^2,
@@ -81,6 +83,20 @@ def plate(nu, w, d, rho):
 
 
 PLACES = ("teeth", "yoke", "rotor", "magnets", "bars")
+
+
+def short(w, l, hz, rho, mur):
+    """What a magnet w wide and l long loses, over what the solution in the plane gives it. There its currents run along it without end and only
+    the conductivity is lowered, by l^2 / (l^2 + w^2); in the piece itself they turn round within w x l. Both exact, in the field between
+    iron faces, the currents' own field counted."""
+    m = np.arange(1, 400, 2)
+    k2 = (m[:, None] * pi / w) ** 2 + (m[None, :] * pi / l) ** 2
+    out = []
+    for f in np.atleast_1d(hz):
+        j = 2j * pi * f * MU0 * mur / rho
+        z = w / 2 * np.sqrt(j * l * l / (l * l + w * w))
+        out.append(np.imag(64 / pi ** 4 * (j / (j + k2) / (m[:, None] ** 2 * m[None, :] ** 2)).sum()) / np.imag(1 - np.tanh(z) / z))
+    return np.array(out)
 
 
 class Cost:
@@ -305,6 +321,22 @@ def _state(task):
     return np.mean(rows, 0)
 
 
+def _shortened(which, d):
+    """The stored answers with the magnets' share brought to their true length."""
+    import run_map as RM
+    if which == "ours":
+        import dims as D
+        import field as F
+        import lamination as LA
+        k = short(LA.ROTOR["mag_w"] * 1e-3, D.PACK_L / D.MAGNETS_PER_POCKET_PACK * 1e-3, d["hz"], RM.RHO_MAGNET, F.MAGNET_MUR)
+    else:
+        import em_prius as PR
+        k = short(PR.MAG_W * 1e-3, 83.1e-3, d["hz"], RM.RHO_MAGNET, 1.05)
+    d["answer"] = d["answer"].copy()
+    d["answer"][..., PLACES.index("magnets")] *= k
+    return d
+
+
 def plane(which, hz, most=None, workers=3, log=print):
     """Both axes of the current plane by the frequencies: solved once, kept beside the states."""
     import run_map as RM
@@ -318,7 +350,7 @@ def plane(which, hz, most=None, workers=3, log=print):
     if f.exists():
         d = dict(np.load(f))
         if np.array_equal(d["hz"], hz):
-            return d
+            return _shortened(which, d)
     from concurrent.futures import ProcessPoolExecutor
     import time
     t0, tasks = time.time(), [(float(I) if which == "prius" else I, g, tuple(hz)) for I in Is for g in (gs if I else gs[:1])]
@@ -330,7 +362,7 @@ def plane(which, hz, most=None, workers=3, log=print):
     log(which, "ripple:", len(tasks), "states", round(time.time() - t0), "s")
     d = dict(I=np.array(Is, float), gamma=np.array(gs, float), hz=np.array(hz, float), answer=out)
     np.savez(f, **d)
-    return d
+    return _shortened(which, d)
 
 
 if __name__ == "__main__":
