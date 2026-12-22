@@ -1,0 +1,219 @@
+{
+ "what": {
+  "tr": "Titreşim hesabının sınandığı sorular; her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark",
+  "en": "The questions the trembling's calculation was put to; in each row our number, the number it is held against, and the difference"
+ },
+ "kinds": {
+  "value": "computed",
+  "reference": "see reference_kind"
+ },
+ "geometry": "28a583dbba",
+ "checks": [
+  {
+   "id": "ring_breathing",
+   "name": {
+    "tr": "Düz halkanın soluması",
+    "en": "Breathing of a plain ring"
+   },
+   "value": 8043.04,
+   "value_kind": "computed",
+   "reference": 8043.04,
+   "reference_kind": "exact solution",
+   "unit": "Hz",
+   "error_pct": 7.17685e-06,
+   "source": "Bessel functions, plane stress; J. W. S. Rayleigh, Theory of Sound",
+   "text": {
+    "tr": "Statorun sırtı kadar kalın (16,5 mm) düz bir çelik halkanın genişleyip daraldığı frekans; kesin çözümü vardır",
+    "en": "The frequency at which a plain steel ring as thick as the stator's back (16.5 mm) grows and shrinks; its exact answer is known"
+   }
+  },
+  {
+   "id": "ring_oval",
+   "name": {
+    "tr": "İnce halkanın ovalleşmesi",
+    "en": "Ovalling of a thin ring"
+   },
+   "value": 122.148,
+   "value_kind": "computed",
+   "reference": 122.17,
+   "reference_kind": "exact solution",
+   "unit": "Hz",
+   "error_pct": -0.0178261,
+   "source": "Hoppe 1871; A. E. H. Love, Treatise on the Mathematical Theory of Elasticity, art. 293",
+   "text": {
+    "tr": "2 mm kalınlığında bir halkanın iki dalgalı eğilme frekansı: hücre hesabının, yanları arasındaki faz ile bütün halkayı verdiğini sınar",
+    "en": "The bending frequency with two waves of a ring 2 mm thick: tests that one cell with a phase between its sides stands for the whole ring"
+   }
+  },
+  {
+   "id": "mesh",
+   "name": {
+    "tr": "Ağ sıklığı",
+    "en": "Mesh density"
+   },
+   "value": 6066.11,
+   "value_kind": "computed",
+   "reference": 6064.87,
+   "reference_kind": "computed another way",
+   "unit": "Hz",
+   "error_pct": 0.0204057,
+   "source": "üç ağ / three meshes",
+   "text": {
+    "tr": "Bütün motorun soluma frekansı üç ağda aynı kalmalı",
+    "en": "The breathing frequency of the whole assembly must stay the same on three meshes"
+   },
+   "table": [
+    {
+     "size": 1.6,
+     "nodes": 2382,
+     "breathing_hz": 6066.22,
+     "oval_hz": 142.318,
+     "tooth_um_per_100N": 0.113642
+    },
+    {
+     "size": 1.0,
+     "nodes": 3504,
+     "breathing_hz": 6066.11,
+     "oval_hz": 142.317,
+     "tooth_um_per_100N": 0.114662
+    },
+    {
+     "size": 0.6,
+     "nodes": 7566,
+     "breathing_hz": 6064.87,
+     "oval_hz": 142.315,
+     "tooth_um_per_100N": 0.112058
+    }
+   ]
+  },
+  {
+   "id": "force_torque",
+   "name": {
+    "tr": "Dişlerdeki kuvvetten tork",
+    "en": "Torque from the forces on the teeth"
+   },
+   "value": 360.408,
+   "value_kind": "computed",
+   "reference": 359.898,
+   "reference_kind": "computed another way",
+   "unit": "Nm",
+   "error_pct": 0.141716,
+   "source": "field.py",
+   "text": {
+    "tr": "Dişlere ve bakıra düğüm düğüm verilen manyetik kuvvetlerin momenti, alan çözümünün torkuna eşit olmalı (500 A, tek dilim)",
+    "en": "The moment of the magnetic forces handed node by node to teeth and copper must equal the field solution's torque (500 A, one slice)"
+   }
+  },
+  {
+   "id": "tooth_hand",
+   "name": {
+    "tr": "Çıplak dişin yana esnemesi, elle",
+    "en": "A bare tooth's give sideways, by hand"
+   },
+   "value": 0.494716,
+   "value_kind": "computed",
+   "reference": 0.458833,
+   "reference_kind": "calculated by hand",
+   "unit": "um",
+   "error_pct": 7.82065,
+   "source": "Euler-Bernoulli kirişi, kayma, kökün esnemesi (Weber, Banaschek 1953)",
+   "text": {
+    "tr": "Sargısız dişin ucuna 100 N: dişi değişken kesitli bir kiriş sayan el hesabı. Reçineli sargı aynı dişin esnemesini dörtte birine indirir",
+    "en": "100 N on the tip of a tooth without winding: the tooth taken as a beam of its own width. The impregnated winding lets the same tooth give about a quarter of it"
+   },
+   "parts_um": [
+    0.285533,
+    0.033687,
+    0.139612
+   ]
+  },
+  {
+   "id": "measured_bare",
+   "name": {
+    "tr": "Ölçülmüş çekiş statoru, sargısız",
+    "en": "A measured traction stator, bare"
+   },
+   "value": 6366.06,
+   "value_kind": "computed",
+   "reference": 6342.0,
+   "reference_kind": "published measurement",
+   "unit": "Hz",
+   "error_pct": 0.379343,
+   "source": "M. M. Islam, S. Marburg, Experimentelle Modalanalyse an monolithischen Statoren fuer Traktionsantriebe, DAGA 2021, 433-435, https://pub.dega-akustik.de/DAGA_2021/data/articles/000328.pdf",
+   "text": {
+    "tr": "Başka bir motorun, ölçüleri yayımlanmamış ama kütlesi bizimkine yakın (16,5 kg; bizimki 17,3 kg) statoru; soluma frekansı. Eğilme biçimlerinde fark 2 dalgada % 6,9, 3 dalgada % 5,9, 4 dalgada % 4,1. Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
+    "en": "Another motor's stator: its dimensions are not published, its mass is close to ours (16.5 kg; ours 17.3 kg); breathing frequency. In bending the difference is 6.9 % with 2 waves, 5.9 % with 3 waves, 4.1 % with 4 waves. Not a validation but a comparison: a part of the same class trembles in the same place"
+   },
+   "table": [
+    {
+     "waves": 2,
+     "ours_hz": 786.063,
+     "measured_hz": 735,
+     "error_pct": 6.94739
+    },
+    {
+     "waves": 3,
+     "ours_hz": 2108.23,
+     "measured_hz": 1990,
+     "error_pct": 5.94126
+    },
+    {
+     "waves": 4,
+     "ours_hz": 3790.02,
+     "measured_hz": 3642,
+     "error_pct": 4.06435
+    },
+    {
+     "waves": 0,
+     "ours_hz": 6366.06,
+     "measured_hz": 6342,
+     "error_pct": 0.379343
+    }
+   ]
+  },
+  {
+   "id": "measured_wound",
+   "name": {
+    "tr": "Ölçülmüş çekiş statoru, sargılı",
+    "en": "A measured traction stator, wound"
+   },
+   "value": 5966.31,
+   "value_kind": "computed",
+   "reference": 5667.0,
+   "reference_kind": "published measurement",
+   "unit": "Hz",
+   "error_pct": 5.28163,
+   "source": "M. M. Islam, S. Marburg, Experimentelle Modalanalyse an monolithischen Statoren fuer Traktionsantriebe, DAGA 2021, 433-435, https://pub.dega-akustik.de/DAGA_2021/data/articles/000328.pdf",
+   "text": {
+    "tr": "Başka bir motorun, ölçüleri yayımlanmamış ama kütlesi bizimkine yakın (21,9 kg; bizimki 20,8 kg) statoru; soluma frekansı. Eğilme biçimlerinde fark 2 dalgada % 38,4, 3 dalgada % 38,4, 4 dalgada % 22,0. Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
+    "en": "Another motor's stator: its dimensions are not published, its mass is close to ours (21.9 kg; ours 20.8 kg); breathing frequency. In bending the difference is 38.4 % with 2 waves, 38.4 % with 3 waves, 22.0 % with 4 waves. Not a validation but a comparison: a part of the same class trembles in the same place"
+   },
+   "table": [
+    {
+     "waves": 2,
+     "ours_hz": 956.505,
+     "measured_hz": 691,
+     "error_pct": 38.4233
+    },
+    {
+     "waves": 3,
+     "ours_hz": 2538.9,
+     "measured_hz": 1834,
+     "error_pct": 38.4348
+    },
+    {
+     "waves": 4,
+     "ours_hz": 4560.68,
+     "measured_hz": 3739,
+     "error_pct": 21.976
+    },
+    {
+     "waves": 0,
+     "ours_hz": 5966.31,
+     "measured_hz": 5667,
+     "error_pct": 5.28163
+    }
+   ]
+  }
+ ]
+}
