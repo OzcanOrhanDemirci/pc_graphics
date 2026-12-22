@@ -90,7 +90,7 @@ def torque_shares(d):
     T = float(d["Tpack"].mean())
     return dict(magnet_Nm=mag, reluctance_Nm=T - mag, total_Nm=T, magnet_pct=100 * mag / T, psi_m_Wb=psi, kind="computed",
                 definition=dict(en="magnet part: 3/2 x pole pairs x no-load linkage x i_q, each pack at its own angle; the rest is counted as reluctance torque (cross-saturation included)",
-                                tr="mıknatıs payı: 3/2 x kutup çifti x akımsız akı bağı x i_q, her paket kendi açısında; gerisi relüktans momenti sayılır (çapraz doyma içinde)"))
+                                tr="mıknatıs payı: 3/2 x kutup çifti x akımsız akı bağı x i_q, her paket kendi açısında; gerisi relüktans torku sayılır (çapraz doyma içinde)"))
 
 
 def rating(env, R):
@@ -103,7 +103,7 @@ def rating(env, R):
                 dc_voltage_V=D.V_DC, current_rms_A=D.I_MAX_RMS, phase_resistance_ohm=R, copper_loss_at_peak_torque_W=3 * R * D.I_MAX_RMS ** 2, kind="computed",
                 note=dict(en="torque at the air gap and power = torque x speed; the voltage limit (phase amplitude 800 / sqrt 3 V) counts the copper's resistance at 120 C, "
                              "but copper, iron and friction losses are not taken off the power",
-                          tr="hava aralığındaki moment, güç = moment x hız; gerilim sınırında (faz genliği 800 / √3 V) bakırın 120 °C'deki direnci hesaba katıldı, "
+                          tr="hava aralığındaki tork, güç = tork x hız; gerilim sınırında (faz genliği 800 / √3 V) bakırın 120 °C'deki direnci hesaba katıldı, "
                              "ama bakır, demir ve sürtünme kayıpları güçten düşülmedi"))
 
 

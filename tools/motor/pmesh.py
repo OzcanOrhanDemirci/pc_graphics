@@ -14,12 +14,13 @@ mesh carries no texture coordinates for them; what must be right is the frame an
 revolve() and extrude() make most turned and stamped parts without a CAD kernel, with exact normals and split edges.
 """
 import json
+import os
 import struct
 from pathlib import Path
 
 import numpy as np
 
-GEN = Path(__file__).resolve().parents[2] / "assets" / "motor" / "gen"
+GEN = Path(os.environ.get("MOTOR_GEN") or Path(__file__).resolve().parents[2] / "assets" / "motor" / "gen")     # where every script writes
 
 # ------------------------------------------------------------------ materials (the renderer's table, same order)
 MATERIALS = [

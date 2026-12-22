@@ -51,6 +51,7 @@ them are in em_export.py, field.json and the tables in em_tables.py, the losses 
                    is computed by us, assumed or published.
 """
 import json
+import os
 import struct
 import sys
 import time
@@ -68,7 +69,7 @@ from em_mesh import Size, arc_line, make, mirror, ray, ring_copies, wedge
 from winding import belt
 
 ROOT = Path(__file__).resolve().parents[2]
-GEN = ROOT / "assets" / "motor" / "gen"
+GEN = Path(os.environ.get("MOTOR_GEN") or ROOT / "assets" / "motor" / "gen")
 
 # ------------------------------------------------------------------------------------------------- published materials
 # thyssenkrupp Steel, powercore traction 027-140Y420, product information, issue August 2025, p. 4: typical values, 50 Hz,

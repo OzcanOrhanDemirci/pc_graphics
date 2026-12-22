@@ -37,6 +37,7 @@ FILES in assets/motor/gen (little endian)
   stress.json       the numbers, each marked computed, assumed or published.
 """
 import json
+import os
 import struct
 import sys
 import time
@@ -53,7 +54,7 @@ import lamination as L
 from em_fem import geometry
 from em_mesh import Size, arc_line, make, wedge
 
-GEN = Path(__file__).resolve().parents[2] / "assets" / "motor" / "gen"
+GEN = Path(os.environ.get("MOTOR_GEN") or Path(__file__).resolve().parents[2] / "assets" / "motor" / "gen")
 STEEL = dict(E=200e3, nu=0.29, rho=7600e-12)                      # N, mm, t: MPa, t/mm3
 MAGNET = dict(E=160e3, nu=0.24, rho=7550e-12)
 SHAFT = dict(E=206e3, nu=0.29, rho=7850e-12)
@@ -439,7 +440,7 @@ def export(bridge=None, post=None, f=0.8, folder=GEN):
                                     stress_overspeed_MPa=b["stress_over"]["bridge"], post_overspeed_MPa=b["stress_over"]["post"]) for b in bridge]
         out["bridge_chosen_mm"] = L.ROTOR["bridge"]
         out["curves_note"] = dict(en="the spin alone, without the press fit (at overspeed the fit adds about 10 MPa in the bridge); torque of a single slice at 500 A, each point at its own best angle",
-                                  tr="yalnız dönme, sıkı geçme hariç (aşırı hızda geçme köprüye yaklaşık 10 MPa ekler); moment tek dilimin, 500 A'da, her nokta kendi en iyi açısında")
+                                  tr="yalnız dönme, sıkı geçme hariç (aşırı hızda geçme köprüye yaklaşık 10 MPa ekler); tork tek dilimin, 500 A'da, her nokta kendi en iyi açısında")
     if post:
         out["post_curve"] = [dict(post_mm=b["change"]["post"], torque_Nm=b["torque_Nm"], psi_m_Wb=b["psi_m_Wb"], stress_max_speed_MPa=b["stress_max"]["post"],
                                   stress_overspeed_MPa=b["stress_over"]["post"], bridge_overspeed_MPa=b["stress_over"]["bridge"]) for b in post]

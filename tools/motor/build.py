@@ -5,6 +5,8 @@ small export a few more; the full sweep over currents and angles is em_night.py'
     python tools/motor/build.py            everything
     python tools/motor/build.py parts      the parts alone
     python tools/motor/build.py field      the field and the stress alone (they need numpy, scipy, numba)
+
+$MOTOR_GEN writes the files into another folder than the scene's.
 """
 import subprocess
 import sys
@@ -13,13 +15,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PARTS = ["cores.py", "machined.py", "castings.py", "bought.py", "winding.py", "winding_geom.py", "stage.py"]
-FIELD = ["lamination.py", "field.py", "stress.py", "verify.py"]
+FIELD = ["field.py --quick", "stress.py --export", "verify.py"]
 
 
 def run(name):
     t = time.time()
     print("==", name, flush=True)
-    r = subprocess.run([sys.executable, str(HERE / name)], cwd=HERE.parents[1])
+    script, *args = name.split()
+    r = subprocess.run([sys.executable, str(HERE / script), *args], cwd=HERE.parents[1])
     print(f"== {name}: {'done' if r.returncode == 0 else 'FAILED'} in {time.time() - t:.0f} s", flush=True)
     return r.returncode == 0
 

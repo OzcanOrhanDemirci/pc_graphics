@@ -30,9 +30,8 @@ drive end (DE), -z the non-drive end (NDE: welds, terminals, resolver), y up. Ev
 - `dims.py` master dimensions. `pmesh.py` the mesh format, materials, processes, `revolve()`, `extrude()`.
 - Every builder writes `assets/motor/gen/<part id>.pmsh` and `<part id>.json` through `Part.save()` (git-ignored: made by
   the scripts). Each script runs alone: `python tools/motor/<script>.py`, and prints what it checked.
-- Python: `C:/dev/parca-tezgah/cad/Scripts/python.exe` (3.12, with cadquery, build123d, gmsh, scipy, numba) or the
-  system `python` (3.14: numpy, scipy, numba, trimesh, shapely, manifold3d). Paths in committed code are relative to the
-  repository. Scratch files, downloads and previews go to `C:/dev/parca-tezgah/<your name>/`, not into the repository.
+- Python 3 with numpy, scipy, numba, shapely, manifold3d, trimesh, matplotlib and scikit-image. Paths in committed code
+  are relative to the repository. Scratch files, downloads and previews stay outside the repository.
 
 ## What a mesh must be
 
