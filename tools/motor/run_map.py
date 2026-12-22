@@ -507,8 +507,9 @@ def tables(log=print):
         fields = np.stack([L_[k] for k in names])
         for i, t in enumerate(TORQUE):
             t = float(np.clip(t, tmin[j] * 0.9995, tmax[j] * 0.9995))
-            # along iq at each id the torque rises: where it passes t
-            a = np.argmax(Tq >= t, 1)
+            # along iq at each id the torque rises: where it passes t, looked for from the side of no current (beyond the
+            # limit's circle the plane repeats the circle's own torque, which would be met first from the far side)
+            a = np.argmax(Tq >= t, 1) if t >= 0 else len(iqg) - np.argmax(Tq[:, ::-1] <= t, 1)
             a = np.clip(a, 1, len(iqg) - 1)
             k = np.arange(len(idg))
             s = np.clip((t - Tq[k, a - 1]) / (Tq[k, a] - Tq[k, a - 1]), 0, 1)
