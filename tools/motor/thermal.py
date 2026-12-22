@@ -620,6 +620,10 @@ def build(p=None):
     rc = 0.5 * (rc[1:] + rc[:-1])
     N.heat("fe_rotor", ro_, dz[:, None] * spread(rr, rc, o["r_rotor_none"] / o["r_rotor_none"].sum() + o["r_rotor_some"] / o["r_rotor_some"].sum())[None])
     N.heat("magnets", mg, np.repeat(dz[:, None], 3, 1))
+    # the ripple's loss: small loops in the iron nearest the gap and eddy currents in the magnets; the split is assumed
+    k = nl + 1
+    N.heat("pwm", np.r_[st[:, :k].ravel(), st[:, k:].ravel(), ro_[:, -2:].ravel(), mg.ravel()],
+           np.r_[0.45 * np.repeat(dz / k, k), 0.20 * np.repeat(dz / (len(rs) - k), len(rs) - k), 0.20 * np.repeat(dz / 2, 2), 0.15 * np.repeat(dz / 3, 3)])
     N.heat("gap_air", np.r_[ro_[:, -1], st[:, 0]], np.r_[dz, dz])
     N.heat("end_air", [airs[1], airs[-1]])
     N.heat("seal", [lip])

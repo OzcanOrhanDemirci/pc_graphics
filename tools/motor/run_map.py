@@ -24,7 +24,11 @@ WHERE EACH LOSS COMES FROM
   gap_air, end_air   the drag NASA measured on a cylinder in a housing of this very gap ratio and Reynolds number (TM X-52851,
         1970); a disc in a casing, Daily and Nece 1960.
   resolver   what excites it.
-  LEFT OUT: the ripple of the inverter's switching (it depends on the inverter; see "left_out" in the file).
+  pwm   what the ripple of the inverter's switching adds in the iron and the magnets: 3 % of all other losses. Measured on a
+        60 kW car motor of this kind, 8 kHz two-level against a nearly sinusoidal supply: 2 to 4 % in most operating points,
+        less at low speed, nothing worth naming in the copper (Rollbuehler et al., KIT, ICPE 2019, sec. V). Carried over, not
+        computed: our inverter's frequency and voltage would shift it.
+  LEFT OUT: eddy currents the end windings' field drives in the housing and shields, contact resistances of the terminals.
 
 The current at a point is the one of least total loss that gives the torque inside 500 A and 800 V, as a well tuned drive
 would choose it from its own table. Torque here is the torque at the air gap, as in field_tables.json; at the shaft it is
@@ -370,6 +374,7 @@ def end_drag(rpm, t=90.0):
 ROTOR_KG = 16.0
 PRELOAD = 250.0                                                              # N, the wave spring (its card)
 GREASE = 12.0                                                                 # mm2/s at the bearing's temperature
+PWM, PWM_FULL_RPM = 0.03, 1000.0                                              # share of all other losses; from this speed on whole
 
 
 def mechanical(rpm):
@@ -467,7 +472,7 @@ def tables(log=print):
     iron = [[Plane(m, o["iron"][:, :, p, t]) for t in range(3)] for p in range(3)]
     names = CU + FE + ["magnets"]
     nT, nR = len(TORQUE), len(RPM)
-    out = {k: np.zeros((nT, nR)) for k in ["I_rms", "gamma_deg", "V_peak", "torque"] + names}
+    out = {k: np.zeros((nT, nR)) for k in ["I_rms", "gamma_deg", "V_peak", "torque", "pwm"] + names}
     tmax, tmin = np.zeros(nR), np.zeros(nR)
     # the current plane, id from 0 to the limit, iq both ways
     idg = -np.linspace(0, amax, 354)
@@ -537,14 +542,16 @@ def tables(log=print):
             out["torque"][i, j] = t
             for kk, val in zip(names, f):
                 out[kk][i, j] = val
+        out["pwm"][:, j] = PWM * min(1.0, rpm / PWM_FULL_RPM) * (sum(out[kk][:, j] for kk in names) + sum(mechanical(float(rpm)).values()))
         log(f"{rpm:6d} rpm: torque {tmin[j]:7.1f} .. {tmax[j]:6.1f} Nm")
-    return dict(tab=out, tmax=tmax, tmin=tmin, dc=dc, names=names, R=R, low=o["low"], Is=m.Is, gs=m.gs)
+    return dict(tab=out, tmax=tmax, tmin=tmin, dc=dc, names=names + ["pwm"], R=R, low=o["low"], Is=m.Is, gs=m.gs)
 
 
 KIND = dict(
     I_rms="computed", gamma_deg="computed", copper="computed", iron="computed from published loss data, build factor assumed",
     magnets="computed, resistivity assumed", bearings="published friction model (SKF), loads computed, grease assumed",
-    seal="published formula (ISO/TR 14179-1)", air="published measurement (NASA TM X-52851) and formula (Daily and Nece 1960)", resolver="assumed")
+    seal="published formula (ISO/TR 14179-1)", air="published measurement (NASA TM X-52851) and formula (Daily and Nece 1960)", resolver="assumed",
+    pwm="published measurement on another motor of the class (KIT, ICPE 2019), carried over as 3 % of all other losses")
 
 
 def write(log=print):
@@ -554,7 +561,7 @@ def write(log=print):
     mech = [mechanical(float(n)) for n in RPM]
     dump(F.GEN / "run_map.json", dict(
         what="the motor at work: for every speed and torque the current and each loss by its place (RUNNING.md)",
-        rpm=RPM, torque_Nm=TORQUE, torque_is="at the air gap; at the shaft less by (fe_rotor + magnets + the losses of loss_rpm_W except resolver) / w",
+        rpm=RPM, torque_Nm=TORQUE, torque_is="at the air gap; at the shaft less by (fe_rotor + magnets + the losses of loss_rpm_W except resolver) / w; pwm comes from the electric side",
         max_torque_Nm=r["tmax"], min_torque_Nm=r["tmin"],
         I_rms=tab["I_rms"], gamma_deg=tab["gamma_deg"], loss_W={k: tab[k] for k in r["names"]},
         loss_rpm_W={k: [m[k] for m in mech] for k in MECH},
@@ -564,7 +571,8 @@ def write(log=print):
             copper_rule="r = (1 + alpha (T - 20)) / (1 + alpha (copper_C - 20)); dc = dc_W_per_A2 * I_rms^2; loss(T) = dc * r + (loss - dc) / r",
             phase_resistance_ohm=r["R"], air_C=90.0, grease_mm2_s=GREASE, iron="independent of temperature here"),
         limits=dict(V_dc=D.V_DC, I_rms=D.I_MAX_RMS),
-        left_out=dict(en="the ripple of the inverter's switching", tr="eviricinin anahtarlama dalgalanması"),
+        left_out=dict(en="eddy currents of the end windings' field in housing and shields, contact resistances of the terminals",
+                      tr="sargı başlarının alanının gövde ve kapaklarda sürdüğü girdap akımları, bağlantıların temas dirençleri"),
         kind=KIND, build_factor=EL.BUILD, geometry=F.geometry_key()))
     log("run_map.json", round(time.time() - t0, 1), "s")
     return r
@@ -733,8 +741,8 @@ def check_efficiency():
     v = float(e[i, j])
     return [entry("efficiency_leaf", "En iyi verim: aynı sınıftan ölçülmüş bir motorla", "Best efficiency: beside a measured motor of the class", v, 97.0, "%", 100 * (v / 97.0 - 1), "published measurement",
                   "ORNL, T. Burress, APE006, 2013, p. 11, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
-                  f"Bizimki {n[j]:.0f} d/dk ve {t[i, 0]:.0f} Nm'de; Leaf motorunda ölçülen en iyi bölge 5000-9000 d/dk arasında %97'nin biraz üstü. Aynı motor değil: bu yalnız doğru yerde olduğumuzu gösterir; ölçümde evirici dalgası da var, bizde yok",
-                  f"Ours at {n[j]:.0f} rpm and {t[i, 0]:.0f} Nm; the best region measured on the Leaf's motor is a little over 97 % between 5000 and 9000 rpm. Not the same machine: it only shows we stand in the right place; the measurement holds the inverter's ripple, ours does not")]
+                  f"Bizimki {n[j]:.0f} d/dk ve {t[i, 0]:.0f} Nm'de; Leaf motorunda ölçülen en iyi bölge 5000-9000 d/dk arasında %97'nin biraz üstü. Aynı motor değil: bu yalnız doğru yerde olduğumuzu gösterir; evirici dalgasının payı ikisinde de var",
+                  f"Ours at {n[j]:.0f} rpm and {t[i, 0]:.0f} Nm; the best region measured on the Leaf's motor is a little over 97 % between 5000 and 9000 rpm. Not the same machine: it only shows we stand in the right place; both hold the inverter's ripple")]
 
 
 ORDER = ["leaf_80kW", "leaf_50kW", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "section", "rotor_sheet", "launch", "balance", "cylinder", "cooling"]
@@ -760,7 +768,7 @@ ASSUMED = dict(
         "Keçenin öbür yanında dişli kutusunun yağı var, 80 °C; keçe kuru çalışsa yanardı",
         "Sargı reçineyle doyurulmuş; telle demir arasındaki ince boşlukta reçine ve hava karışık (0,12 W/mK)",
         "Sacların preste kesilmesi ve gömleğin sıkması demir kaybını 1,3 katına çıkarır",
-        "Eviricinin anahtarlama dalgalanmasının kaybı sayılmadı: eviriciye bağlıdır",
+        "Eviricinin anahtarlaması kayıpları %3 artırır (aynı sınıftan bir motorda ölçülen: %2-4)",
         "Akım, istenen torku en az toplam kayıpla verecek açıda (800 V ve 500 A içinde)",
         "Her halka çevresi boyunca tek sıcaklıkta; suyun ısınması gömlek boyunca izlenir",
         "Literatürde aralığı olan her değer aralığın ortasından alındı, hiçbiri sonuca göre ayarlanmadı"],
@@ -768,7 +776,7 @@ ASSUMED = dict(
         "Beyond the seal stands the gearbox's oil at 80 C; a lip running dry would burn",
         "The winding is soaked in resin; in the thin play between wire and iron resin and air are mixed (0.12 W/mK)",
         "Punching the sheets and the sleeve's grip raise the iron's loss 1.3 times",
-        "The loss from the inverter's switching ripple is not counted: it depends on the inverter",
+        "The inverter's switching adds 3 % to the losses (measured on a motor of the class: 2 to 4 %)",
         "The current stands at the angle that gives the torque for the least total loss (within 800 V and 500 A)",
         "Each ring has one temperature round its circumference; the coolant's warming is followed along the sleeve",
         "Every value with a range in the literature is taken from the middle of it, none is fitted to an outcome"])
