@@ -24,7 +24,8 @@
    "Hesapta yok: vida deliklerinin binlerce darbede aşınması ve tespit vidalarının gevşemesi: ölçülmüşünü bulamadık",
    "Hesapta yok: şanzımanın kendi esnemesi; rotor ve rulmanları",
    "Hesapta yok: kısa devrede zayıflayan mıknatıslar",
-   "Hesapta yok: eviricinin dalgası"
+   "Hesapta yok: eviricinin dalgası",
+   "Hesapta yok: ses: salınımın boyu yarıdan az, ama 2,7 kat sık; hızı iki tutuşta yakın (14 ve 16 mm/s)"
   ],
   "en": [
    "How the motor is held: In a car the drive-end face is bolted to the gearbox. Held by its four feet alone the whole motor turns on them at 330 to 390 Hz and in the trembling (not in the strike) the two holds hardly differ",
@@ -37,7 +38,8 @@
    "Not in it: wear and fretting of the dogs' holes over many thousand blows, and the set screws working loose: named in no measurement we found",
    "Not in it: the gearbox's own give; the rotor and its bearings",
    "Not in it: magnets weakened by a short circuit",
-   "Not in it: the inverter's ripple"
+   "Not in it: the inverter's ripple",
+   "Not in it: sound: the swing is less than half as long but 2.7 times as quick, so its speed is much the same in both holds (14 and 16 mm/s)"
   ]
  },
  "checks": [

@@ -1540,8 +1540,10 @@ ASSUMED = [
     dict(what=dict(tr="İki vidanın yükü paylaşması", en="The two screws share the load"), value="evenly",
          why=dict(tr="Eski tutuşun lehine: delikler 0,07 mm kaçık olsa yükü tek vida taşır, sürekli yük iki katına, darbe bir buçuk katına çıkar", en="In the old hold's favour: with the holes 0.07 mm out of line one screw bears it all, twice the steady load and one and a half times the blow"))]
 NOT_IN_IT = dict(
-    en=["wear and fretting of the dogs' holes over many thousand blows, and the set screws working loose: named in no measurement we found", "the gearbox's own give; the rotor and its bearings", "magnets weakened by a short circuit", "the inverter's ripple"],
-    tr=["vida deliklerinin binlerce darbede aşınması ve tespit vidalarının gevşemesi: ölçülmüşünü bulamadık", "şanzımanın kendi esnemesi; rotor ve rulmanları", "kısa devrede zayıflayan mıknatıslar", "eviricinin dalgası"])
+    en=["wear and fretting of the dogs' holes over many thousand blows, and the set screws working loose: named in no measurement we found", "the gearbox's own give; the rotor and its bearings", "magnets weakened by a short circuit", "the inverter's ripple",
+        "sound: the swing is less than half as long but 2.7 times as quick, so its speed is much the same in both holds (14 and 16 mm/s)"],
+    tr=["vida deliklerinin binlerce darbede aşınması ve tespit vidalarının gevşemesi: ölçülmüşünü bulamadık", "şanzımanın kendi esnemesi; rotor ve rulmanları", "kısa devrede zayıflayan mıknatıslar", "eviricinin dalgası",
+        "ses: salınımın boyu yarıdan az, ama 2,7 kat sık; hızı iki tutuşta yakın (14 ve 16 mm/s)"])
 
 
 def gather(h, log=print):

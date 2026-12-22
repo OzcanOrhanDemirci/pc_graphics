@@ -628,8 +628,8 @@ int App::run(const Options& opt) {
                 // how the stator is held, before and after: the torque turning round and the strike, pulling away; from the
                 // motor laid out; the wheel leaves it (--autotest-only motor/tutus)
                 running(); key(GLFW_KEY_1); wait(2.0);
-                film("tutus_1_frene"); key(GLFW_KEY_6); wait(1.5); shot("motor_tutus_cekis"); wait(1.98); shot("motor_tutus_vurus"); log("motor tutus, frene gecerken");
-                wait(2.6); shot("motor_tutus_fren"); wait(9.0); cutFilm();
+                film("tutus_1_frene"); key(GLFW_KEY_6); wait(1.5); shot("motor_tutus_cekis"); wait(2.92); shot("motor_tutus_vurus"); log("motor tutus, frene gecerken");
+                wait(3.85); shot("motor_tutus_fren"); wait(9.4); cutFilm();
                 film("tutus_2_kalkis"); key(GLFW_KEY_6); wait(5.4); shot("motor_tutus_kalkis_once"); log("motor tutus, kalkarken"); wait(6.2); shot("motor_tutus_kalkis_sonra"); wait(4.4); cutFilm();
                 key(GLFW_KEY_0); wait(0.6); shot("motor_denetim_t1");
                 for (int k = 2; k <= 5; ++k) { key(GLFW_KEY_0); wait(0.6); }

@@ -9,7 +9,7 @@ namespace {
 
 using app::L;
 
-constexpr double kSlow = 100.0, kLarge = 50.0;          // the torque turning round: how much slower and larger it is seen
+constexpr double kSlow = 150.0, kLarge = 50.0;          // the torque turning round: how much slower and larger it is seen
 constexpr double kSlowSwing = 300.0, kLargeSwing = 2000.0;   // .. and the swing while pulling away
 constexpr double kHalf = 46.0;                          // ms from one turn round to the next
 constexpr double kRpmPerKmh = 72.34;                    // the car's gearing (RUNNING.md, "The load")
@@ -159,7 +159,7 @@ float MotorHold::angle(int half) const {
 double MotorHold::turning() const { return what_ == kPullsAway ? speed() * 0.10471975511965977 / kSlowSwing : 0.0; }
 
 std::string MotorHold::name() const {
-    if (what_ == kPullsAway) return L("Kalkıyor, dakikada ", "Pulling away, ") + whole(tens(speed())) + L(" tur", " rpm");
+    if (what_ == kPullsAway) return L("Hızlanıyor, dakikada ", "Speeding up, ") + whole(tens(speed())) + L(" tur", " rpm");
     bool back = false;
     const double ms = moment(back), T = (back ? -1.0 : 1.0) * read(torque_, ms);
     if (T > 0.985 * full_) return L("Motor çekiyor, ", "The motor drives, ") + whole(full_) + " Nm";
@@ -168,23 +168,24 @@ std::string MotorHold::name() const {
 }
 std::string MotorHold::note() const {
     if (what_ == kPullsAway)
-        return L("Mıknatıslar dişleri bir turda 24 ve 48 kez çeker. Bu, tutuşun kendi salınımına denk gelince bütün stator sallanır; her yarı kendi hızında.",
-                 "The magnets pull at the teeth 24 and 48 times a turn. Where that meets the hold's own swing the whole stator shakes, each half at its own speed.");
-    return L("Motor tekerlekleri hangi kuvvetle çevirirse statorunu da o kuvvetle geriye iter. Frende itiş ters döner: boşta duran stator sıçrayıp vurur.",
-             "Whatever force turns the wheels pushes the motor's own stator back. Braking turns that push round: a loose stator leaps and strikes.");
+        return L("Mıknatıslar statorun dişlerini bir turda 24 ve 48 kez çeker. Bu çekiş statorun kendi sallanma hızına denk gelince bütün stator sallanır: iki yarıda ayrı devirlerde.",
+                 "The magnets pull at the stator's teeth 24 and 48 times a turn. Where that meets its own rate of swing all of it shakes, each half at its own rpm.");
+    return L("Motor tekerlekleri hangi kuvvetle çevirirse statorunu da o kuvvetle geriye iter (siyah ok). Frende itiş ters döner: tutuşunda boşluk olan stator sıçrayıp vurur.",
+             "Whatever force turns the wheels pushes the motor's own stator back (black arrow). Braking turns that push round: a loosely held stator leaps and strikes.");
 }
 std::string MotorHold::small() const {
     const std::string slow = what_ == kPullsAway ? whole(kSlowSwing) : whole(kSlow), large = what_ == kPullsAway ? whole(kLargeSwing) : whole(kLarge);
-    const std::string only = L("Yalnız hesap, ölçülmedi; motor şanzımana bağlı sayıldı.", "Computed only, not measured; the motor taken as bolted to its gearbox.");
-    if (what_ == kPullsAway) return slow + L(" kat yavaş, ", " times slower, ") + large + L(" kat büyük; mikrometre milimetrenin binde biri. ", " times larger. ") + only;
-    return slow + L(" kat yavaş, ", " times slower, ") + large + L(" kat büyük. ", " times larger. ") + only + L(" BMW i3'ü de böyle bir flanş tutar (Oak Ridge, 2016).", " The BMW i3 has such a flange (Oak Ridge, 2016).");
+    const std::string only = L("Yalnız hesap, ölçülmedi; motor şanzımana bağlı sayıldı.", "Computed, not measured; motor taken as bolted to its gearbox.");
+    if (what_ == kPullsAway) return L("Hareket ", "Movement ") + slow + L(" kat yavaş, ", " times slower, ") + large + L(" kat büyük; mikrometre milimetrenin binde biri. ", " times larger. ") + only;
+    return L("Hareket ", "Movement ") + slow + L(" kat yavaş, ", " times slower, ") + large + L(" kat büyük. ", " times larger. ") + only +
+           L(" BMW i3'ün statorunu da böyle bir flanş tutar (Oak Ridge, 2016).", " The BMW i3 has such a flange (ORNL, 2016).");
 }
 
 // how it is held, in lines. Before: across the axis at a screw, whose tip stands in a hole of the sleeve with play round it.
 // Now: along the axis at a bolt, the sleeve and its flange one piece between the housing and the end shield
 void MotorHold::drawing(const ui::Rect& r, const theme::Scale& S, int half) const {
     const float w = S(2.0f), thin = S(1.1f), step = S(11.0f);
-    const ui::TextStyle tag = theme::small(S, ink(0.92f)), faint = theme::small(S, ink(0.55f));
+    const ui::TextStyle tag = theme::small(S, ink(0.92f)), faint = theme::small(S, ink(0.80f));
     const ui::Color body = ui::hex(0x2B2E34), stator = ui::hex(0x6B6458), screw = ui::hex(0x454A52), line = ink(0.75f), grain = ink(0.16f), grainS = ui::hex(0x15130F, 0.42f);
     const auto label = [&](float x, float y, const std::string& s, const ui::TextStyle& t, ui::Color under) {
         const float tw = ui::measure(s, t);
@@ -234,10 +235,10 @@ void MotorHold::drawing(const ui::Rect& r, const theme::Scale& S, int half) cons
                 }
         }
         label(r.x + S(12.0f), top + S(10.0f), L("gövde", "housing"), tag, ui::withAlpha(body, 0.9f));
-        label(r.x + S(12.0f), low - S(32.0f), L("stator", "stator"), tag, ui::withAlpha(stator, 0.95f));
+        label(r.x + S(12.0f), low - S(32.0f), L("stator kovanı", "stator sleeve"), tag, ui::withAlpha(stator, 0.95f));
         label(mid - 0.5f * ui::measure(L("vida", "screw"), tag), top + S(10.0f), L("vida", "screw"), tag, ui::withAlpha(screw, 0.95f));
         const std::string play = L("boşluk ", "play ") + theme::num(play_, 2) + " mm";
-        label(r.x + r.w - ui::measure(play, tag) - S(14.0f), low - S(32.0f), play, theme::small(S, paint(1.0f)), ui::withAlpha(ui::hex(0x3A352C), 0.95f));
+        label(mid + S(4.0f) - 0.5f * ui::measure(play, tag), low - S(32.0f), play, theme::small(S, paint(1.0f)), ui::withAlpha(ui::hex(0x3A352C), 0.95f));
         return;
     }
     // millimetres along the axis (the drive end to the right) and from it
@@ -280,7 +281,7 @@ void MotorHold::drawing(const ui::Rect& r, const theme::Scale& S, int half) cons
         }
     }
     label(X(69) + S(8.0f), Y(139), L("gövde", "housing"), tag, ui::withAlpha(body, 0.9f));
-    label(X(69) + S(8.0f), Y(116.7f), L("stator", "stator"), tag, ui::withAlpha(stator, 0.95f));
+    label(X(69) + S(8.0f), Y(116.7f), L("stator kovanı", "stator sleeve"), tag, ui::withAlpha(stator, 0.95f));
     label(X(116.0f), Y(110.6f), L("kapak", "shield"), tag, ui::withAlpha(body, 0.9f));
     label(X(126.6f), Y(121.6f), L("cıvata", "bolt"), faint, ui::hex(0x101216, 0.0f));
 }
@@ -314,7 +315,9 @@ void MotorHold::curve(const ui::Rect& r, const theme::Scale& S, int half) const 
         if (xy.size() >= 4) ui::polyline(xy.data(), int(xy.size() / 2), width, c);
     };
     const ui::Color own = half ? ui::hex(0x8FD3C8) : ui::hex(0xFF9A62);
-    trace(1 - half, kTop, S(1.4f), ink(0.20f));
+    trace(1 - half, kTop, S(1.4f), ink(0.26f));
+    const std::string other = half ? L("önce", "before") : L("sonra", "after");   // the other half's curve, named at its peak
+    ui::text(X(worstRpm_[1 - half]) + S(12.0f), Y(worst_[1 - half]) - S(4.0f), other, theme::small(S, ink(0.50f)));
     trace(half, kTop, S(1.6f), ui::withAlpha(own, 0.45f));
     trace(half, speed(), S(3.0f), own);
     const float px = X(speed()), py = Y(swing(half, speed()));
@@ -349,6 +352,13 @@ void MotorHold::draw(const ui::Rect& view, const theme::Scale& S, float under, c
     ui::text(x - S(26.0f) - ui::measure(before, side), view.y + S(38.0f), before, side);
     ui::text(x + S(26.0f), view.y + S(38.0f), after, side);
 
+    {
+        // what the line of paint over the joint says, beside the one at the upper left
+        const ui::TextStyle says = theme::small(S, paint(0.95f));
+        const std::string line[2] = {L("Sarı çizgi kırılınca", "Where the yellow line"), L("stator kaymış demektir", "breaks, the stator has moved")};
+        at(138.0f, 180.0f - (90.0f - kMark[0] * 57.29578f), x, y);
+        for (int i = 0; i < 2; ++i) ui::text(x - ui::measure(line[i], says) - S(10.0f), y - S(44.0f) + i * S(25.0f), line[i], says);
+    }
     if (turns) {
         // the push on the stator, the same in both halves: an arrow on its own iron, as long as the torque is great
         bool back = false;
@@ -380,10 +390,10 @@ void MotorHold::draw(const ui::Rect& view, const theme::Scale& S, float under, c
     words[1].name = L("Bir flanş tutuyor", "Held by a flange");
     if (turns) {
         words[0].number = lang ? "A blow of " + kg + " kilograms" : kg + " kilogramlık darbe";
-        words[0].says = L("Vida ucu deliğinde boş duruyor. Tork her yön değiştirdiğinde stator boşluğu geçip iki vidaya da bu kuvvetle vuruyor.",
-                          "The tip stands loose in its hole. Every time the torque turns round, the stator crosses the play and strikes both screws with this force.");
+        words[0].says = L("Vidanın ucuyla deliği arasında boşluk var. Tork her yön değiştirdiğinde stator onu geçip iki vidanın her birine bu kuvvetle vuruyor.",
+                          "The tip stands loose in its hole. Every time the torque turns round, the stator crosses the play and hits each screw with this force.");
         words[1].number = L("Yerinden oynamıyor", "It stays where it is");
-        words[1].says = L("On cıvata flanşı gövdeyle kapağın arasında sıkıyor: boşluk yok, vuracak yer de yok. Aynı anda yalnız ", "Ten bolts clamp the flange between housing and shield: no play, nothing to strike. At the same moment it gives by only ") +
+        words[1].says = L("On cıvata flanşı gövdeyle kapağın arasında sıkıyor: boşluk yok, vuracak yer de yok. Aynı torkta yalnız ", "Ten bolts clamp the flange between housing and shield: no play, nothing to strike. Under the same torque it gives by only ") +
                         theme::num(2e-3 * std::fabs(wayNow_.front()), 3) + L(" mm esniyor.", " mm.");
     } else {
         for (int k = 0; k < 2; ++k)
@@ -392,7 +402,7 @@ void MotorHold::draw(const ui::Rect& view, const theme::Scale& S, float under, c
             return L("Dakikada ", "At ") + whole(tens(worstRpm_[k])) + L(" turda, saatte ", " rpm, ") + whole(worstRpm_[k] / kRpmPerKmh) + L(" kilometrede", " km/h");
         };
         words[0].says = where(0) + L(": tam gazla her kalkışta buradan geçilir.", ": passed at every start with the pedal down.");
-        words[1].says = where(1) + L(". Bu tutuş ", ". This hold is ") + theme::num(std::round(stiffer_), 0) + L(" kat sert: sallanma daha geç gelir, yarısından az kalır.", " times as stiff: the shaking comes later and stays under half.");
+        words[1].says = where(1) + L(". Bu tutuş ", ". This hold is ") + theme::num(std::round(stiffer_), 0) + L(" kat sert: en çok bu hızda sallanır, boyu öbürünün yarısını bulmaz.", " times as stiff: it shakes most at this speed, and less than half as far.");
     }
     float h = 0.0f;
     for (const Words& q : words) h = std::max(h, pad + S(46.0f) + art + S(22.0f) + S(50.0f) + ui::measureWrapped(inner, q.says, text, 1.35f) + pad - S(4.0f));

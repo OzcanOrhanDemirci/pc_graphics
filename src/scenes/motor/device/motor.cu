@@ -900,7 +900,7 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
         s.albedo = s.albedo * dark;
         if (turns) return;
         const float r = sqrtf(p.x * p.x + p.y * p.y);
-        if (r < 89.0f || r > 131.0f) return;
+        if (r < 89.0f || r > 127.0f) return;
         for (int k = 0; k < 2; ++k) {
             const float c = cosf(params.holdMark[k]), g = fabsf(p.x);      // (the same on both sides of the upright)
             const float off = fabsf(g * c - p.y * sinf(params.holdMark[k])), ahead = g * sinf(params.holdMark[k]) + p.y * c;
