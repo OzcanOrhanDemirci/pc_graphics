@@ -133,7 +133,7 @@ Face g_faces[int(Font::Count)];
 // the letters baked: ASCII, Latin-1, Latin Extended-A (Turkish), dashes and quotes, arrows, minus and infinity
 struct Range { int first, count; };
 const Range kRanges[] = {{32, 95}, {160, 96}, {256, 128}, {0x0391, 0x39}, {0x2010, 0x28}, {0x2190, 6}, {0x2022, 1}, {0x2026, 1}, {0x2212, 1},
-                          {0x221E, 1}, {0x2248, 1}, {0x2070, 0x30}};
+                          {0x221E, 1}, {0x2248, 1}, {0x2264, 2}, {0x2070, 0x30}};
 
 struct Baked {
     GLuint tex = 0;
