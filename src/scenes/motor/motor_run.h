@@ -92,8 +92,14 @@ public:
     std::string missing;                // what could not be read
 
     bool load(const std::string& root, const std::string& dir);   // dir: where the run_ files lie
-    void start() { on_ = true; }
-    void stop() { on_ = false; }
+    // (whatever the button changes is seen in true time from its first instant, however far the clock had hurried)
+    void start() { on_ = true, trueTime(); }
+    void stop() { on_ = false, trueTime(); }
+    void take(int road) {
+        if (road == duty || road < 0 || road >= int(duties.size())) return;
+        duty = road;
+        trueTime();
+    }
     void reset();                       // standing, at the coolant's temperature
     bool on() const { return on_; }
     // something still goes on in it: it turns, or it is warmer than it was at rest
@@ -133,16 +139,20 @@ public:
 
     // a named value (RUNNING.md, "Names the formulas may use"); NaN when it is not known
     double value(const std::string& name) const;
+    // the most the shaft gives at the reference temperatures (kW), and the speed it gives it at
+    double peakPower(double& atRpm) const;
     // a formula over those names: + - * / ^, brackets, min max abs sqrt; NaN when it cannot be worked out
     double eval(const std::string& formula) const;
 
     // what is nearest its own limit now
     struct Strain {
         std::string id, name[2], unit;
-        double value = 0.0, limit = 0.0, share = 0.0;
-        int digits = 0;
+        double value = 0.0, limit = 0.0, share = 0.0;   // (limit 0: none known)
     };
     Strain worst() const;
+    Strain holding() const;             // the limit the torque is cut back for (share 0: none)
+    // the warmest of all that is painted by its temperature: its name in a sentence and how warm
+    Strain hottest() const;
 
     // the coolant's temperature the motor rests at, and the load that keeps the present speed (Nm)
     double restT() const { return restT_; }
@@ -170,6 +180,8 @@ private:
     std::vector<std::vector<double>> stressRpm_;              // rpm, bridge, bore, fit pressure
     double yield_ = 420.0;
 
+    void trueTime() { rate_ = 1.0, warming_ = 0.0; }
+    Strain strain(const RunHeat::Limit& l) const;
     double maxTorque(double rpm) const, minTorque(double rpm) const;   // at the air gap
     double gapTorque() const { return torque_ + drag_; }      // the field's own: the shaft gets it less the rotor's losses
     double resistance(double v, const RunDuty& d) const;      // the road's, N

@@ -774,8 +774,10 @@ DEV float3 heat(float t) {
     const float3 c = fmaxf3(c0 + (c1 + (c2 + (c3 + (c4 + (c5 + c6 * t) * t) * t) * t) * t) * t, make_float3(0, 0, 0));
     return make_float3(powf(c.x, 2.2f), powf(c.y, 2.2f), powf(c.z, 2.2f));
 }
-// the field at radius r (0 .. 1 of its raster) and angle phi at the rotor's place `deg`: (Bx, By, A)
-DEV float3 fieldAt(cudaTextureObject_t t, float r, float phi, float deg, bool rotorFrame) {
+// the field at radius r (0 .. 1 of its raster) and angle phi at the rotor's place `deg`: (Bx, By, A). A motor that brakes is
+// the mirror picture of one that drives (flip): the angle and the rotor's place change sign
+DEV float3 fieldAt(cudaTextureObject_t t, float r, float phi, float deg, bool rotorFrame, int flip) {
+    if (flip) phi = -phi, deg = -deg;
     const float turns = floorf(deg / 15.0f), x = (deg - 15.0f * turns) * 2.0f;   // half-degree steps
     const int i = min(int(x), 29);
     const float a = x - i;
@@ -790,7 +792,8 @@ DEV float3 fieldAt(cudaTextureObject_t t, float r, float phi, float deg, bool ro
         const float sgn = (int(sector) & 1) ? -1.0f : 1.0f, ang = (sector * 45.0f + (rotorFrame ? 0.0f : 15.0f * n)) * (M_PIf / 180.0f), c = cosf(ang), z = sinf(ang);
         v[k] = make_float3(sgn * (q.x * c - q.y * z), sgn * (q.x * z + q.y * c), sgn * q.z);
     }
-    return lerp3(v[0], v[1], a);
+    const float3 b = lerp3(v[0], v[1], a);
+    return flip ? make_float3(b.x, -b.y, -b.z) : b;
 }
 // how warm the metal is at a point (the assembled motor's frame), degrees C; < -1000: not known
 DEV float warmth(const MInst& I, float3 p) {
@@ -798,9 +801,29 @@ DEV float warmth(const MInst& I, float3 p) {
     const MHeat& h = params.heat[I.heat];
     return tex2DLayered<float>(params.heatTex, (sqrtf(p.x * p.x + p.y * p.y) - h.r0) * h.rs + 0.5f, (p.z - h.z0) * h.zs + 0.5f, I.heat);
 }
-// the motor at work: q0 the point where it lies in the part as assembled (a wire's twisted shape), w the footprint. The
-// temperature as a view of its own, or on the metal itself: cool light is current, warm light is heat
-DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
+// which way the current runs at a point of a conductor, against its phase's: up one leg of a hairpin and down the other, in
+// through one tip of a weld and out through its neighbour
+DEV float way(const MInst& I, float3 q) {
+    if (I.flags & MI_LEGS) return atan2f(q.y, q.x) > 0.3926991f ? -I.sense : I.sense;
+    if (I.flags & MI_TIPS) return q.x > 0.0f ? -I.sense : I.sense;
+    return I.sense;
+}
+// the light of a current in its wire: bands that swing along it as the charge does, forth and back with the phase, and are
+// brightest where they run fastest. Between them the metal shows what it is and how warm. mean 1; w the footprint (mm)
+DEV float bands(const MInst& I, float3 q, int phase, float w) {
+    if (params.bandLen <= 0.0f) return 1.0f;
+    // the way along the wire: up a hairpin's first leg, over its crown and down the second
+    float s = I.flags & MI_ROD ? q.z : I.role == 5 ? q.y + q.z : q.x + q.y + q.z;
+    if (I.flags & MI_LEGS) {
+        const float a = atan2f(q.y, q.x), r = sqrtf(q.x * q.x + q.y * q.y);
+        s = (a > 0.3926991f ? 192.7f - q.z : q.z) + r * a;
+    }
+    const float x = fracf((s - I.sense * params.phaseWay[phase] * params.bandWay) / params.bandLen) - 0.5f, c = 0.5f + 0.5f * cosf(2.0f * M_PIf * x);
+    return lerpf(c * c * (8.0f / 3.0f), 1.0f, smoothstepf(0.22f, 0.55f, w / params.bandLen));
+}
+// the motor at work: q0 the point where it lies in the part as assembled (a wire's twisted shape), w the footprint, facing how
+// squarely the eye meets it. The temperature as a view of its own, or on the metal itself: cool light is current, warm light is heat
+DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float facing, float& value) {
     if (params.view == 3) {
         const float T = warmth(I, xfPoint(I.field, q0));
         if (T < -1000.0f) {
@@ -825,7 +848,7 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
         if (!(I.flags & MI_BENDS) || !params.nBend) return;
         const float2 u = tremble(p, params.bend, (I.flags & MI_OUTER) != 0u);
         value = sqrtf(u.x * u.x + u.y * u.y);
-        const float k = clampf(u.x / params.bendTop, -1.0f, 1.0f), a = powf(fabsf(k), 0.7f);
+        const float k = clampf(u.x / params.bendTop, -1.0f, 1.0f), a = fabsf(k);   // (in proportion: a housing that moves a twelfth of the teeth stays grey)
         s.glow = lerp3(make_float3(0.045f, 0.047f, 0.052f), k > 0.0f ? make_float3(1.0f, 0.36f, 0.05f) : make_float3(0.06f, 0.36f, 1.0f), a) * (I.role >= 4 ? 0.34f : 0.75f);
         // (the wires darker than the iron they lie in: without the teeth's outlines there is nothing to be seen moving)
         return;
@@ -845,14 +868,15 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
     float lit = 0.0f;
     if (I.role >= 4 && copper) {
         const float x = xfPoint(I.field, q0).x;
-        const float c = params.phaseNow[I.role == 4 ? I.phase : x < -11.0f ? 0 : x > 11.0f ? 2 : 1], a = fmaxf(params.ampLevel, 1e-4f);
+        const int phase = I.role == 4 ? I.phase : x < -11.0f ? 0 : x > 11.0f ? 2 : 1;
+        const float c = params.phaseNow[phase], a = fmaxf(params.ampLevel, 1e-4f);
         const float i2 = lerpf(saturate(c * c), 0.5f, params.phaseSteady);
-        const float k = i2 * a * params.running;
-        cool = make_float3(0.035f, 0.30f, 1.0f) * (1.15f * k);
-        lit = fminf(1.0f, 1.6f * k);
+        const float k = i2 * a * params.running * bands(I, q0, phase, w);
+        cool = make_float3(0.035f, 0.30f, 1.0f) * (0.95f * k * (0.45f + 0.55f * facing));
+        lit = fminf(1.0f, 1.3f * k);
     }
-    // where the current runs strong its light stands before the warmth: two colours beside each other, not mixed to white
-    s.glow += warm * (1.0f - 0.85f * lit) + cool;
+    // the warmth stays, steady, between the current's bands: two colours beside each other, not mixed to white
+    s.glow += warm * (1.0f - 0.92f * lit) * (0.55f + 0.45f * facing) + cool;
     s.f0 = s.f0 * lerp3(tint, make_float3(0.26f, 0.38f, 0.60f), lit);
     s.albedo = s.albedo * tint;
 }
@@ -869,9 +893,11 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
     if (I.role == 4) {
         // a conductor: how much current it carries at this instant, warm one way, cold the other
         if (params.view != 1) return;
-        const float i = params.phaseNow[I.phase] * I.sense, k = fabsf(i);
-        s.glow = (i > 0.0f ? make_float3(1.0f, 0.30f, 0.05f) : make_float3(0.06f, 0.30f, 1.0f)) * (0.55f * powf(k, 1.4f));
-        s.f0 = s.f0 * (0.45f + 0.55f * k);
+        const float i = params.phaseNow[I.phase] * way(I, q), k = fabsf(i);   // warm: towards +z, the drive end
+        // (the copper's own colour stands back: it is orange itself, and under the lamps it would pass for a current)
+        s.glow = (i > 0.0f ? make_float3(1.0f, 0.27f, 0.03f) : make_float3(0.10f, 0.24f, 1.0f)) * (0.62f * powf(k, 1.15f));
+        s.f0 = make_float3(0.20f, 0.19f, 0.185f);
+        s.film = make_float3(1, 1, 1);
         return;
     }
     const float r = sqrtf(p.x * p.x + p.y * p.y), phi = atan2f(p.y, p.x) * (180.0f / M_PIf);
@@ -884,8 +910,8 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
         // the pack this slice of the stator faces
         const float skew = rotor ? I.skew : params.packSkew[min(max(int((p.z + 70.0f) / 35.0f), 0), 3)];
         const float deg = (params.rotorAngle + skew) * (180.0f / M_PIf);
-        float3 f = fieldAt(params.fieldTex[I.role - 1], saturate(u), phi, deg, rotor);
-        if (params.fieldMix > 0.0f && params.fieldWas[I.role - 1]) f = lerp3(f, fieldAt(params.fieldWas[I.role - 1], saturate(u), phi, deg, rotor), params.fieldMix);
+        float3 f = fieldAt(params.fieldTex[I.role - 1], saturate(u), phi, deg, rotor, params.fieldFlip);
+        if (params.fieldMix > 0.0f && params.fieldWas[I.role - 1]) f = lerp3(f, fieldAt(params.fieldWas[I.role - 1], saturate(u), phi, deg, rotor, params.fieldFlipWas), params.fieldMix);
         const float b = sqrtf(f.x * f.x + f.y * f.y);
         value = b;
         t = b / params.bTop;
@@ -967,7 +993,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         fromMaterial(s, params.materials[f.material]);
         machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
         analysis(s, I, qo, nc, w, 2, value);
-        atWork(s, I, qo, f.material == M_COPPER, value);
+        atWork(s, I, qo, f.material == M_COPPER, w, 1.0f, value);
         s.p = pw;
         s.ng = params.cutN[h.face];
         s.n = xfVector(I.now, s.n);
@@ -983,19 +1009,29 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
     const float2 uv = P.uv ? P.uv[v.x] * b0 + P.uv[v.y] * b1 + P.uv[v.z] * b2 : make_float2(0, 0);
     MFace f = P.faces[P.face[h.prim]];
     if (f.process == P_SHEET_STACK) f.p[3] = I.role == 2 ? 1.0f : 0.0f;
+    if (I.flags & MI_BARREL) {
+        // the paint left when the packs were set in line: one stroke along the finished rotor over its first pole, a dab at the
+        // drive end over each of the others. It is what lets the eye follow the smooth barrel round
+        const float3 a = xfPoint(I.field, qo);
+        const float r = sqrtf(a.x * a.x + a.y * a.y), g = atan2f(a.y, a.x) + I.skew, pole = floorf(g / 0.7853982f + 0.5f);
+        const float off = fabsf(g - pole * 0.7853982f) * r + 0.35f * sinf(a.z * 0.9f) * sinf(a.z * 0.31f + 1.0f);
+        const bool first = fabsf(pole) < 0.5f;
+        if (r > 72.6f && fabsf(n.z) < 0.5f && off < (first ? 1.7f : 1.3f) && (first || a.z > 57.0f)) f.material = M_PAINT_YELLOW, f.process = P_PLAIN;
+    }
     fromMaterial(s, params.materials[f.material]);
     machine(s, f, qo, n, dq, uv, w, detail);
     s.p = xfPoint(I.now, qo);
     analysis(s, I, qo, n, w, params.cutD[0] - dot(s.p, params.cutN[0]) < 1.0f ? 1 : 0, value);
-    atWork(s, I, P.keys > 1 ? P.pos[v.x] * b0 + P.pos[v.y] * b1 + P.pos[v.z] * b2 : qo, f.material == M_COPPER || f.material == M_COPPER_WIRE || f.material == M_TIN, value);
+    atWork(s, I, P.keys > 1 ? P.pos[v.x] * b0 + P.pos[v.y] * b1 + P.pos[v.z] * b2 : qo, f.material == M_COPPER || f.material == M_COPPER_WIRE || f.material == M_TIN, w,
+           fabsf(dot(n, dq)) / fmaxf(length(dq), 1e-6f), value);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);
     s.t = xfVector(I.now, s.t);
     s.b = xfVector(I.now, s.b);
 }
 
-// the car's outline on the floor, seen from above: a distance to its lines (mm). Its rear axle runs under the motor,
-// along x; the car points into the hall (-z)
+// the car's outline on the floor, seen from above: a distance to its lines (mm). Its driven front axle runs under the motor,
+// along x; the car comes out of the hall (+z)
 DEV float sdRound(float2 p, float2 h, float r) {
     const float2 q = make_float2(fabsf(p.x) - h.x + r, fabsf(p.y) - h.y + r);
     const float a = fmaxf(q.x, 0.0f), b = fmaxf(q.y, 0.0f);
@@ -1003,7 +1039,7 @@ DEV float sdRound(float2 p, float2 h, float r) {
 }
 DEV float carLines(float x, float z, float w) {
     // the body narrows towards its nose and tail
-    const float cz = z + 1330.0f, ends = fabsf(cz) / 2280.0f;
+    const float cz = z + 1470.0f, ends = fabsf(cz) / 2280.0f;
     const float half = 930.0f - 150.0f * ends * ends * ends * ends;
     float L = 0.0f;
     auto draw = [&](float d, float width, float k) {
@@ -1012,7 +1048,7 @@ DEV float carLines(float x, float z, float w) {
     };
     const float sx = x * 930.0f / half;
     draw(sdRound(make_float2(sx, cz), make_float2(930.0f, 2280.0f), 520.0f), 9.0f, 1.0f);
-    draw(sdRound(make_float2(sx, z + 1050.0f), make_float2(700.0f, 1150.0f), 330.0f), 4.0f, 0.45f);        // the cabin's glass
+    draw(sdRound(make_float2(sx, z + 1750.0f), make_float2(700.0f, 1150.0f), 330.0f), 4.0f, 0.45f);        // the cabin's glass
     for (int k = 0; k < 2; ++k) {
         const float az = k ? -2800.0f : 0.0f;
         for (int i = 0; i < 2; ++i) {
@@ -1021,7 +1057,7 @@ DEV float carLines(float x, float z, float w) {
             draw(d, 6.0f, k ? 0.6f : 1.0f);
             if (d < 0.0f && k == 0) {
                 // the driven wheels' tread, running with the motor
-                const float s = fracf((z - az) / 66.0f + params.wheelAngle * (330.0f / 66.0f));
+                const float s = fracf((z - az) / 66.0f - params.wheelAngle * (330.0f / 66.0f));
                 L = fmaxf(L, 0.55f * (1.0f - smoothstepf(7.0f, 7.0f + w, fabsf(s - 0.5f) * 66.0f)));
             }
         }

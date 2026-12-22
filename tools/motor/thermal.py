@@ -676,7 +676,7 @@ def spread(nodes, x, y):
 
 # which domain paints a part: the longest pattern that matches
 PARTS = dict([
-    ("pin_*", "winding"), ("weld_*", "winding"), ("jumper_*", "winding"), ("star_bar", "winding"), ("sensor_*", "winding"), ("liner", "liner"),
+    ("pin_*", "winding"), ("weld_*", "winding"), ("jumper_*", "winding"), ("star_bar", "winding"), ("sensor_connector*", "housing"), ("sensor_*", "winding"), ("liner", "liner"),
     ("lead_*", "leads"), ("phase_link", "terminals"), ("link_*", "terminals"), ("terminal_block", "terminals"), ("terminal_nut", "terminals"),
     ("terminal_screw", "terminals"), ("window_frame", "terminals"), ("hv_cable", "cable"), ("hv_gland", "housing"), ("gland_screw", "housing"),
     ("stator_*", "stator_iron"), ("sleeve", "sleeve"), ("oring_sleeve", "sleeve"), ("lock_screw", "sleeve"), ("coolant_port", "coolant"),

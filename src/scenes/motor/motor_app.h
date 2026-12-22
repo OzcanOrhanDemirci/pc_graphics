@@ -45,6 +45,8 @@ public:
     float runShown = 0.0f;
     int loadWas = 0;                       // the picture before it, fading out
     float loadFade = 0.0f;
+    int swingOf = 0;                       // what swings most of what the eye can see: 0 the housing, 1 the teeth, 2 the sleeve, 3 the whole stator
+    bool flipShown = false, flipWas = false;   // braking: the mirror picture
     Json running;                          // scenes/motor_running.json: what each part goes through, for its card
     std::vector<int> runningOf;            // part -> its entry there, or -1
     void work(float dt);                   // dt seconds of watching: the motor goes on, its heat and currents to the card

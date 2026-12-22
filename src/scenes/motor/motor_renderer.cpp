@@ -392,7 +392,7 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         MInst& r = hRec_[i];
         r = {};
         r.part = a.part;
-        r.flags = (a.hidden ? MI_HIDDEN : 0u) | (a.bends ? MI_BENDS : 0u) | (a.outer ? MI_OUTER : 0u);
+        r.flags = (a.hidden ? MI_HIDDEN : 0u) | (a.bends ? MI_BENDS : 0u) | (a.outer ? MI_OUTER : 0u) | a.how;
         std::memcpy(r.now, a.now.data(), sizeof(r.now));
         std::memcpy(r.last, a.last.data(), sizeof(r.last));
         r.key = a.key;

@@ -621,7 +621,7 @@ Tiles, SRTM terrain data courtesy of the U.S. Geological Survey. Renk: Sentinel-
 | | |
 |:---:|:---:|
 | ![Kapalı çalışan motor, gövdesinin ve statorunun bir çeyreği açılmış: içinde bütün dönen rotor ısınıp kızarmış, akım geçen bakır mavi](docs/images/motor-calisirken.jpg) | ![Çalışırken tahrik ucundan yakın görünüş: rotorun uç diski ile kama dişli milin arasında, kafesindeki seramik bilyeler](docs/images/motor-bilya.jpg) |
-| ![Eksene dik kesilmiş çalışan motor: oklar mıknatısların her dişi çekişi, turuncu demirin dışarı, mavi içeri kaydığı yer](docs/images/motor-titresim.jpg) | ![Tam yükte, parçalarına ayrılmış motor hesaplanan sıcaklık renkleriyle: sargı 180 °C'lik sınırına yakın sarı, gövde ve rotor hâlâ koyu](docs/images/motor-sicaklik.jpg) |
+| ![Eksene dik kesilmiş çalışan motor: oklar mıknatısların her dişi ne kadar çektiği, turuncu demirin dışarı, mavi içeri kaydığı yer](docs/images/motor-titresim.jpg) | ![Tam yükte, parçalarına ayrılmış motor hesaplanan sıcaklık renkleriyle: sargı 180 °C'lik sınırına yakın sarı, gövde ve rotor hâlâ koyu](docs/images/motor-sicaklik.jpg) |
 | ![Siyah granit kaidede bir elektrikli araba motoru; çevresinde, sürdüğü arabanın ışıktan çizilmiş hatları](docs/images/motor-araba.jpg) | ![Çalışırken eksenine dik kesilmiş motor: hesaplanan akı yoğunluğu renkle, akı çizgileri stator, rotor ve mıknatıslardan geçiyor](docs/images/motor-alan.jpg) |
 | ![Bütün motor üç sıra hâlinde ortada: üstte saç tokası sargı, oluk yalıtımları, stator paketi ve saclar, ortada gövde, gömlek ve kapaklar, altta rotor ve mil](docs/images/motor-sokum.jpg) | ![Açılmış rotor: dört sac paketinin yüzünde hesaplanan von Mises gerilmesi](docs/images/motor-gerilme.jpg) |
 | ![Arka kapağı sökülmüş motorda sargının kaynak tarafı: rulmanın ve dengeleme diskinin çevresinde lazerle kaynaklı bakır uçlar](docs/images/motor-sargi.jpg) | ![Ekseni boyunca kesilmiş motor: gövde, su gömleği, sargı, mıknatıslar, delikli mil, hibrit rulmanlar ve dört pakette alan](docs/images/motor-kesit.jpg) |
@@ -655,8 +655,8 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   biri; resimde büyütülür, kaç kat olduğu ekranda yazar. Hızlı olana ağır çekim, ısıya hızlanan bir saat; ikisi tek cümlede söylenir.
   Her parçanın kartı tek soruyu canlı sayılarla yanıtlar: çalışırken buna ne oluyor?
 - **Kayıplar, ısı ve titreşim hesaplandı.** Her kayıp yeriyle, her karede ilerleyen yaklaşık 900 düğümlü bir ısı ağı, mıknatısların
-  her dişi çekişi ve halkanın esnek yanıtı. Tam yükte sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve sürücü, arabada olacağı
-  gibi, torku kısar. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla uygulandığında
+  her dişi ne kadar çektiği ve halkanın esnek yanıtı. Tam yükte sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve motorun
+  elektroniği, arabada olacağı gibi, gücü kısar. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla uygulandığında
   80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
 - **Hatamız ekranda.** Oak Ridge Ulusal Laboratuvarı'nın 2004 Prius motorunda ölçtükleriyle, hiçbir şey ayarlanmadan kıyaslandı: tepe
   torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark

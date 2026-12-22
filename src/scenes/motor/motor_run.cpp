@@ -16,6 +16,7 @@ const double kNone = std::numeric_limits<double>::quiet_NaN();
 const double kMass = 1850.0, kRotating = 1.05, kRoll = 0.010, kCdA = 0.57, kAir = 1.2, kWheel = 0.330, kGear = 9.0, kGearEff = 0.97, kG = 9.81;
 const double kBrake = 2.5;             // m/s2, the most it slows by
 const double kSlew = 1400.0;           // Nm a second: how quickly the drive changes the torque
+const double kCutBack = 0.3, kGiveBack = 2.0, kSlack = 8.0;   // s, s; K it must have cooled before more is given again
 const double kMaxRate = 60.0, kWarmest = 6.0;   // the motor's clock at most; kelvins a second of watching
 
 std::vector<double> numbers(const Json& j) {
@@ -466,6 +467,25 @@ double MotorRun::maxTorque(double r) const {
     return r < 6300.0 ? 348.0 : 348.0 * 6300.0 / std::max(r, 1.0);   // (the map not there yet)
 }
 
+double MotorRun::peakPower(double& atRpm) const {
+    double best = 0.0;
+    for (double r = 500.0; r <= 18000.0; r += 50.0) {
+        const double t = maxTorque(r), w = r / 9.5492966;
+        double eaten = 0.0;
+        for (const char* k : {"loss.fe_rotor", "loss.magnets"}) {
+            const auto it = tables_.find(k);
+            if (it != tables_.end()) eaten += it->second.at(r, t);
+        }
+        for (const char* k : {"bearing_de", "bearing_nde", "seal", "gap_air", "end_air"}) {
+            const auto it = byRpm_.find(k);
+            if (it != byRpm_.end()) eaten += along(mapRpm_, it->second, r);
+        }
+        const double kw = (t * w - eaten) * 1e-3;
+        if (kw > best) best = kw, atRpm = r;
+    }
+    return best;
+}
+
 double MotorRun::minTorque(double r) const {
     const double t = along(mapRpm_, minTorque_, r);
     return std::isfinite(t) ? t : -maxTorque(r);
@@ -526,8 +546,9 @@ void MotorRun::work(double h) {
         if (v <= 0.0 && !on_) a = 0.0;
         const double F = m * a + (v > 0.0 || on_ ? res : 0.0);
         want = F >= 0.0 ? F * kWheel / (kGear * kGearEff) : F * kWheel * kGearEff / kGear;
-        // near standing the wheels' own brakes take over
+        // near standing the wheels' own brakes take over; a car that is to stop is never pulled on, a hill stops it by itself
         if (want < 0.0) want *= std::clamp((v * 3.6 - 3.0) / 9.0, 0.0, 1.0);
+        else if (!on_) want = 0.0;
         short_ += ((want > most + 0.5 || want < least - 0.5 ? 1.0 : 0.0) - short_) * (1.0 - std::exp(-h));
         want = std::clamp(want, least, most);
         torque_ += std::clamp(want - torque_, -kSlew * h, kSlew * h);
@@ -578,31 +599,36 @@ void MotorRun::step(double dt) {
             if (std::isfinite(d) && name != "air" && name.compare(0, 7, "coolant") != 0) w = std::max(w, std::fabs(d));
         }
         warming_ += (w - warming_) * (1.0 - std::exp(-dt * 6.0));
-        // near a limit the drive gives less: nothing over the last ten kelvins, all of it before them
-        double hold = 1.0;
+        // near a limit the drive gives less: all of it until ten kelvins before, nothing at the limit itself
+        const auto share = [&](const RunHeat::Limit& l, double T) {
+            if (l.amps.empty() || I.empty()) return std::clamp((l.now(amps_) - T) / 10.0, 0.0, 1.0);
+            // this limit falls as the current rises: the share is the one that leaves room for the current it draws itself.
+            // (Asked at the current of the step before, the two would chase each other)
+            const double r = std::max(rpm(), 1.0), top = maxTorque(r);
+            double lo = 0.0, hi = 1.0;
+            for (int i = 0; i < 22; ++i) {
+                const double mid = i ? 0.5 * (lo + hi) : 1.0;
+                if (std::clamp((l.now(I.at(r, top * mid)) - T) / 10.0, 0.0, 1.0) >= mid) lo = mid;
+                else hi = mid;
+            }
+            return lo;
+        };
+        double hold = 1.0, give = 1.0;
         std::string by;
         for (const RunHeat::Limit& l : heat.limits) {
             const double T = heat.probe(l.probe);
             if (!l.cuts || !std::isfinite(T)) continue;
-            double k = std::clamp((l.now(amps_) - T) / 10.0, 0.0, 1.0);
-            if (!l.amps.empty() && !I.empty()) {
-                // this one falls as the current rises: the share is the one that leaves room for the current it draws itself.
-                // (Asked at the current of the step before, the two would chase each other)
-                const double r = std::max(rpm(), 1.0), top = maxTorque(r);
-                double lo = 0.0, hi = 1.0;
-                for (int i = 0; i < 22; ++i) {
-                    const double mid = i ? 0.5 * (lo + hi) : 1.0;
-                    if (std::clamp((l.now(I.at(r, top * mid)) - T) / 10.0, 0.0, 1.0) >= mid) lo = mid;
-                    else hi = mid;
-                }
-                k = lo;
-            }
+            const double k = share(l, T);
             if (k < hold) {
                 hold = k;
                 by = l.name;
             }
+            give = std::min(give, share(l, T + kSlack));
         }
-        heldBack_ += (hold - heldBack_) * (1.0 - std::exp(-h / 2.0));
+        // it cuts at once and gives back only when the place has cooled by some kelvins: else the power would hunt up and down
+        // while the heat evens out inside the winding
+        if (hold < heldBack_) heldBack_ += (hold - heldBack_) * (1.0 - std::exp(-h / kCutBack));
+        else if (give > heldBack_) heldBack_ += (give - heldBack_) * (1.0 - std::exp(-h / kGiveBack));
         heldBy_ = heldBack_ < 0.985 ? (by.empty() ? heldBy_ : by) : "";
     }
     angle_ += omega_ * dt / slowNow_;
@@ -718,6 +744,15 @@ double MotorRun::value(const std::string& n) const {
         for (const auto& [name, w] : watts_) s += w;
         return watts_.empty() ? kNone : s;
     }
+    // the losses by where they arise: copper, sheets and magnets, rubbing and stirred air
+    if (n == "loss_copper" || n == "loss_iron" || n == "loss_rubbing") {
+        double s = 0.0;
+        for (const auto& [name, w] : watts_) {
+            const char* k = name.compare(0, 3, "cu_") == 0 ? "loss_copper" : name.compare(0, 3, "fe_") == 0 || name == "magnets" || name == "pwm" ? "loss_iron" : name == "resolver" ? "" : "loss_rubbing";
+            if (n == k) s += w;
+        }
+        return watts_.empty() ? kNone : s;
+    }
     if (n == "kW_in") return torque_ * omega_ * 1e-3 + value("loss") * 1e-3;
     if (n == "eff") {
         const double p = torque_ * omega_, l = value("loss");
@@ -736,6 +771,7 @@ double MotorRun::value(const std::string& n) const {
     }
     if (n == "stress.bridge") return along(stressRpm_[0], stressRpm_[1], rpm());
     if (n == "stress.bore") return along(stressRpm_[0], stressRpm_[2], rpm());
+    if (n == "stress.bridge_rest") return along(stressRpm_[0], stressRpm_[1], 0.0);
     if (n == "fit.pressure") return along(stressRpm_[0], stressRpm_[3], rpm());
     const auto it = tables_.find(n);
     return it == tables_.end() ? kNone : it->second.at(rpm(), gapTorque());
@@ -748,28 +784,60 @@ double MotorRun::eval(const std::string& f) const {
     return r.bad || *r.p ? kNone : v;
 }
 
+MotorRun::Strain MotorRun::strain(const RunHeat::Limit& l) const {
+    static const std::map<std::string, std::pair<const char*, const char*>> kNames = {
+        {"winding", {"bakır sargı", "the copper winding"}}, {"magnet", {"mıknatıslar", "the magnets"}}, {"seal", {"keçenin dudağı", "the seal's lip"}}, {"seal_lip", {"keçenin dudağı", "the seal's lip"}},
+        {"bearing_de", {"tahrik tarafındaki rulman", "the drive-end bearing"}}, {"bearing_nde", {"arkadaki rulman", "the rear bearing"}}};
+    const auto it = kNames.find(l.name);
+    Strain s;
+    s.id = l.name;
+    s.name[0] = it != kNames.end() ? it->second.first : !l.text[0].empty() ? l.text[0] : l.name;
+    s.name[1] = it != kNames.end() ? it->second.second : !l.text[1].empty() ? l.text[1] : l.name;
+    s.unit = "°C";
+    s.value = heat.probe(l.probe);
+    s.limit = l.now(amps_);
+    if (std::isfinite(s.value) && s.limit > restT_) s.share = std::max(0.0, (s.value - restT_) / (s.limit - restT_));
+    return s;
+}
+
+// (the sheet's bridge is not in it: the tight fit strains it at rest already, and nothing it does here brings it near its yield)
 MotorRun::Strain MotorRun::worst() const {
     Strain best;
-    const auto hold = [&](const std::string& id, const std::string& tr, const std::string& en, double v, double lim, double from, const char* unit) {
-        if (!std::isfinite(v) || lim <= from) return;
-        const double s = (v - from) / (lim - from);
-        if (s <= best.share) return;
-        best.id = id;
-        best.name[0] = tr;
-        best.name[1] = en;
-        best.value = v;
-        best.limit = lim;
-        best.share = s;
-        best.unit = unit;
-    };
-    static const std::map<std::string, std::pair<const char*, const char*>> kNames = {
-        {"winding", {"sargı", "the winding"}}, {"winding_hot", {"sargı", "the winding"}}, {"magnet", {"mıknatıslar", "the magnets"}}, {"seal", {"keçenin dudağı", "the seal's lip"}},
-        {"seal_lip", {"keçenin dudağı", "the seal's lip"}}, {"bearing", {"rulmanlar", "the bearings"}}, {"bearing_de", {"ön rulman", "the front bearing"}}, {"bearing_nde", {"arka rulman", "the rear bearing"}}};
     for (const RunHeat::Limit& l : heat.limits) {
-        const auto it = kNames.find(l.name);
-        const std::string tr = !l.text[0].empty() ? l.text[0] : it != kNames.end() ? it->second.first : l.name, en = !l.text[1].empty() ? l.text[1] : it != kNames.end() ? it->second.second : l.name;
-        hold(l.name, tr, en, heat.probe(l.probe), l.now(amps_), restT_, "°C");
+        const Strain s = strain(l);
+        if (s.share > best.share) best = s;
     }
-    hold("bridge", "rotor sacının ince köprüsü", "the thin bridge in the rotor's sheet", value("stress.bridge"), yield_, 0.0, "MPa");
+    return best;
+}
+
+MotorRun::Strain MotorRun::holding() const {
+    for (const RunHeat::Limit& l : heat.limits)
+        if (l.name == heldBy_) return strain(l);
+    return Strain();
+}
+
+MotorRun::Strain MotorRun::hottest() const {
+    static const struct {
+        const char *probe, *tr, *en;
+    } kPlaces[] = {{"winding_hot", "bakır sargı", "the copper winding"}, {"magnet_hot", "mıknatıslar", "the magnets"}, {"seal_lip", "keçenin dudağı", "the seal's lip"},
+                   {"shaft", "mil", "the shaft"}, {"rotor_iron", "rotorun sacı", "the rotor's sheet"}, {"tooth", "statorun dişleri", "the stator's teeth"},
+                   {"bearing_de_ball", "tahrik tarafındaki bilyeler", "the drive-end bearing's balls"}, {"bearing_de_inner", "tahrik tarafındaki rulman", "the drive-end bearing"},
+                   {"bearing_nde_ball", "arkadaki bilyeler", "the rear bearing's balls"}, {"bearing_nde_inner", "arkadaki rulman", "the rear bearing"},
+                   {"end_plate_de", "rotorun ön diski", "the rotor's front disc"}, {"end_plate_nde", "rotorun arka diski", "the rotor's rear disc"},
+                   {"resolver_rotor", "resolver rotoru", "the resolver's rotor"}, {"leads", "sargının uçları", "the winding's leads"}, {"terminals", "faz bağlantıları", "the phase links"}};
+    Strain best;
+    best.value = -1e9;
+    for (const auto& p : kPlaces) {
+        const double T = heat.probe(p.probe);
+        if (!std::isfinite(T) || T <= best.value) continue;
+        best.id = p.probe;
+        best.name[0] = p.tr;
+        best.name[1] = p.en;
+        best.value = T;
+    }
+    best.unit = "°C";
+    for (const RunHeat::Limit& l : heat.limits)
+        if (l.probe == best.id) best.limit = l.now(amps_);
+    best.share = best.value > restT_ ? 1.0 : 0.0;
     return best;
 }
