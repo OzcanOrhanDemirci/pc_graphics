@@ -23,12 +23,18 @@ and for none), the most torque at each speed between them, the speed's (18,000 r
 ever at each speed, from the heat network settled (`RunHeat::settle`) until the first limit is reached (winding, magnets), with the name
 of what limits it. Thin lines of equal power. Nothing drawn outside what was computed.
 
-*Held against:* our method on motors that were measured. The 2004 Prius is solved already (`em_prius.py`, same solver, same loss rules)
-and its measured motor efficiency contours are in the Oak Ridge reports on this PC (Camry report ORNL/TM-2007/190, fig. 3.19; the
-2004 Prius report ORNL/TM-2006/423, tables 3.6 and 3.7 for its rotational losses). So: compute the Prius's own map with the winding
-resistance and the mechanical losses as published, read the measured contours at a grid of points, show the error as mean and largest
-difference in points, and in watts of loss, because half a point at 96 % is an eighth of the loss. The 2012 Leaf (Burress 2013) is the
-second, for shape and for the best point only (its field is not solved here). A page of the checks (0), and one line on the panel.
+*Held against:* our method on a motor that was measured. The 2004 Prius is solved already (`em_prius.py`, same solver, same loss
+rules), and ORNL/TM-2006/423 prints in its appendix (table B-1) the 428 measured points behind its efficiency map: speed, torque,
+shaft and electrical power, current, and the winding's temperature at each (44 to 207 C, 297 to 6,005 rpm, 19 to 375 Nm, 500 V). So:
+the Prius's loss at every one of those points, with the copper at that point's own temperature and the resistance as published, against
+the loss that was measured; the error as mean and spread, in watts and in points of efficiency, because half a point at 96 % is an
+eighth of the loss. The points were read out of the report and checked: torque times speed gives the shaft power, and the powers give
+the efficiencies, in all 428 rows; the printed contours (ORNL/TM-2007/190, fig. 3.19) agree with them to 0.13 points on average. The
+2012 Leaf's and the 2007 Camry's contours are read as well (0.1 to 0.2 points), for the shape and the best region: their fields are not
+solved here. A page of the checks (0), and one line on the panel.
+
+What the test includes: the motor alone on its own bearings, the inverter's ripple in the current, a voltage limit of 500 V. Where
+our error comes from (iron, ripple, friction) is looked for by its pattern over speed and torque and not tuned away.
 
 *Traps:* efficiency near zero torque runs to 0 and the lines crowd there: start the field at 80 %. The iron loss carries a build factor
 of 1.3: the check must not have been used to set it (say so where it was). Torque in the map is the gap's; at the shaft it is less.
