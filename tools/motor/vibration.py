@@ -1,0 +1,1124 @@
+"""Scene "motor": what trembles while the motor runs, and by how much.
+
+    python tools/motor/vibration.py              everything: run_vibration.json and .bin, then the numbers an engineer asks for
+    python tools/motor/vibration.py --check      docs/motor/dogrulama_titresim.json (vibration_check() and what it holds against)
+    python tools/motor/vibration.py --read       reads the files back and rebuilds one displacement from them
+
+It needs the solved field states (field.py, em_night.py; $MOTOR_WORK is their folder) and takes the current for a speed and
+a torque from run_map.json (run_map.py); without that file it finds the least current itself.
+
+THE WAY FROM THE FIELD TO THE TREMBLING
+  1. Force. Maxwell's stress of the solved field, turned into forces on the mesh's own nodes by the principle of virtual
+     work: f_n = - integral of (H (B . grad N_n) - w' grad N_n), w' the co-energy density. Whatever stands on the iron's
+     surface or in the copper comes out where it acts, and their moment is the solver's torque. Each of the four packs
+     at its own angle, then averaged along the stack: the average is what drives the plane.
+  2. Order. At a steady speed the picture repeats every two slots (15 degrees) of the rotor's way: the force on cell c is
+     cell 0's of an angle 15 c earlier, so only the orders k = 8, 16, 24 .. a turn exist. Order k goes round the ring
+     with the pattern numbers k + 24 j: 8 for k = 8 and 16 and 32, but 0 for 24, 48, 72. Those let the whole ring breathe.
+  3. Answer. One cell of two slots, second-order triangles on the true outline; what stands at one side stands at the
+     other with the phase -k 15 degrees (cyclic symmetry), so the cell is the whole ring. Harmonic, damped, for every
+     order at every speed.
+
+WHAT STANDS IN THE PLANE, each part with its own length along the axis
+  sheet, copper, the insulation between them, the sleeve's wall, the ribs its channel leaves, the water, the housing's barrel.
+  * The core is shrunk into the sleeve with 3.4 MPa or more; the trembling's pull across the joint is some 0.05 MPa: joined.
+  * The sleeve only slides into the housing, 0.05 to 0.17 mm free on the diameter. What passes the radial motion on is the
+    water: at these frequencies it has no time to flow away along its 4.7 m, so it carries pressure like a fluid in a closed
+    vessel (Helmholtz's equation: it can be squeezed and it can be pushed round the ring, but it cannot shear). In the film
+    over the ribs it is held the same way. So the housing breathes with the stator, and turns without it.
+  * Along the ring only the two dog screws and the o-rings hold the stator: a spring between sleeve and housing.
+
+WHAT THE PLANE CANNOT CARRY, and is therefore not claimed
+  shapes that change along the axis: the housing's own modes with its feet, ribs, box and end shields, the end windings' own
+  modes, and what the skew leaves over: the four packs' forces of order 48 cancel in the average, but they still pull the
+  stack into a shape that changes along its length. The housing's numbers are those of a plain ring, an estimate.
+"""
+import json
+import os
+import struct
+import sys
+import time
+from functools import lru_cache
+from math import asin, cos, degrees, hypot, pi, radians, sin, sqrt
+from pathlib import Path
+
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
+    os.environ.setdefault(_v, "2")
+
+import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.linalg as spl
+from scipy.interpolate import RectBivariateSpline
+from scipy.spatial import cKDTree
+from shapely.geometry import LineString, box
+
+import dims as D
+import em_fem as E
+import field as F
+import lamination as L
+from em_mesh import Size, arc_line, make, mirror, ring_copies, wedge
+
+if os.environ.get("MOTOR_WORK"):
+    F.WORK = Path(os.environ["MOTOR_WORK"]) / "states"
+GEN = F.GEN
+DOC = Path(__file__).resolve().parents[2] / "docs" / "motor" / "dogrulama_titresim.json"
+
+CELL = 15.0                                                       # degrees: two slots
+CELLS = 24
+ORDERS = np.arange(8, 97, 8)
+RS, RY = D.STATOR_ID / 2, D.STATOR_OD / 2
+R_FLOOR, R_BORE = D.SLEEVE_OD / 2 - D.CHANNEL_DEPTH, D.HOUSING_ID / 2
+R_SLEEVE = 239.93 / 2                                             # the sleeve as it is turned (machined.py)
+
+# ---------------------------------------------------------------------------------------------------- what it is made of
+# N, mm, t: MPa, t/mm3. `length`: how much of it stands along the axis over the stack, mm.
+_pitch = D.CHANNEL_W + D.CHANNEL_RIB
+_band = D.CHANNEL_Z[1] - D.CHANNEL_Z[0]
+WET = _band * D.CHANNEL_W / _pitch                                # mm of the axis that are open channel
+SEALED = 2 * (D.ORING_Z[1] - 2.0)                                 # mm between the o-rings: there the pressure acts on both walls
+_wall = D.SLEEVE_Z[1] - D.SLEEVE_Z[0]
+SHEET, COPPER, FILL, WALL, RIBS, HOUSING, VOID = 1, 2, 3, 4, 5, 6, 9
+MATERIALS = {
+    SHEET: dict(name="sheet", E=200e3, nu=0.29, rho=7600e-12, length=D.STACK_L * D.STACK_FACTOR, loss=0.02),
+    COPPER: dict(name="copper", E=115e3, nu=0.34, rho=8940e-12 * 9.05 / (D.WIRE_W * D.WIRE_H), length=D.STACK_L, loss=0.01),
+    FILL: dict(name="insulation", E=0.5e3, nu=0.35, rho=1350e-12, length=D.STACK_L, loss=0.10, strain=True),
+    WALL: dict(name="sleeve wall", E=70e3, nu=0.33, rho=2700e-12, length=_wall, loss=0.01),
+    RIBS: dict(name="sleeve ribs", E=70e3, nu=0.33, rho=2700e-12, length=_wall - WET - 3.2, loss=0.01),
+    HOUSING: dict(name="housing", E=72e3, nu=0.33, rho=2680e-12, length=D.STACK_L, loss=0.01)}
+HOUSING_T = 7.7                                                   # mm: the barrel's 5.5 with its ribs spread out (median over the stack)
+WATER = dict(rho=1047e-12, K=2680.0, loss=0.01)                   # 50/50 water and glycol at 65 C; speed of sound 1600 m/s
+# along the ring
+DOG = dict(k=1.0e5, n=2, r=(R_BORE + R_BORE - D.STATOR_LOCK["depth"]) / 2)      # N/mm for one screw
+ORING = dict(k=17.0 * 2 * pi * R_BORE, n=2, r=R_BORE, loss=0.3)                 # N/mm along the ring for one ring
+HELD = 1e4                                                        # the frame itself is bolted to a bench or a gearbox: its uniform turning is held, this many
+                                                                  # times stiffer than the stator's own hold in it
+X_FILL = 75.0                                                     # the slot's mouth inside this radius is open
+
+
+# ------------------------------------------------------------------------------------------------------------- the forces
+class Pull:
+    """Magnetic forces on the stator's nodes from the solved states of field.py, by order, for one cell of two slots."""
+
+    STEPS = 90                                                    # half a degree each: 45 degrees, order 8's whole turn
+
+    def __init__(self, motor=None):
+        self.motor = motor or F.Motor(1.0)
+        M = self.M = self.motor.M
+        self.el = np.nonzero(~M.isr)[0]
+        T = M.T[self.el]
+        self.gx, self.gy, self.w = M.gx[self.el], M.gy[self.el], M.w[self.el]
+        self.steel = M.kind[self.el] >= 0
+        P = M.P * 1e3
+        # the pole's three cells: element e of cell j is element e of cell 0 turned by 15 j degrees
+        c = M.xq[self.el].mean(1) * 1e3
+        a = np.degrees(np.arctan2(c[:, 1], c[:, 0])) % 45.0
+        r = np.hypot(*c.T)
+        which = np.floor(a / CELL).astype(int)
+        base = np.nonzero(which == 0)[0]
+        b = a[base]
+        ref = np.c_[r[base] * np.cos(np.radians(b)), r[base] * np.sin(np.radians(b))]
+        self.cells, self.turn = [], []
+        for j in range(3):
+            i = np.nonzero(which == j)[0]
+            q = np.radians(a[i] - CELL * j)
+            d, k = cKDTree(np.c_[r[i] * np.cos(q), r[i] * np.sin(q)]).query(ref)
+            assert d.max() < 1e-6 and len(np.unique(k)) == len(base), "the pole's cells are not copies"
+            self.cells.append(i[k])
+        # the nodes of cell 0, by place (an element of cell j may have its corners in another order: match by place)
+        self.nodes, self.slot_of = None, []
+        for j in range(3):
+            e = self.cells[j]
+            x = P[T[e]]
+            ang = np.degrees(np.arctan2(x[..., 1], x[..., 0]))
+            mid = a[e][:, None]
+            ang = mid + (ang - mid + 22.5) % 45.0 - 22.5 - CELL * j           # into 0 .. 15, sides included
+            rr = np.hypot(x[..., 0], x[..., 1])
+            y = np.stack([rr * np.cos(np.radians(ang)), rr * np.sin(np.radians(ang))], -1).reshape(-1, 2)
+            if self.nodes is None:
+                key = np.round(y, 5)
+                _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+                self.nodes = y[first]
+                self.slot_of.append(inv.reshape(-1))
+                tree = cKDTree(self.nodes)
+            else:
+                d, k = tree.query(y)
+                assert d.max() < 1e-5
+                self.slot_of.append(k)
+        # who carries a force: the iron's nodes, and those of the conductors
+        n = len(self.nodes)
+        reg = M.reg[self.el][self.cells[0]]
+        s0 = self.slot_of[0].reshape(-1, 6)
+        self.iron, self.copper = np.zeros(n, bool), np.zeros(n, bool)
+        self.iron[s0[reg == 11]] = True
+        self.copper[s0[reg >= 100]] = True
+        self.copper &= ~self.iron
+        self.bar = np.zeros(n, int)                               # 10 * (slot 0 .. 2) + layer
+        for e, i in enumerate(reg):
+            if i >= 100:
+                sl = int(round(np.degrees(np.arctan2(*self.nodes[s0[e]].mean(0)[::-1])) / 7.5))
+                self.bar[s0[e]] = 10 * sl + i % 100
+        self.T = T
+
+    def elements(self, u):
+        """N per metre of stack on the six nodes of each stator element."""
+        A = self.M.full(np.asarray(u, float))[self.T]
+        bx, by = np.einsum("eqi,ei->eq", self.gy, A), -np.einsum("eqi,ei->eq", self.gx, A)
+        nu = np.full(bx.shape, E.NU0)
+        co = 0.5 * E.NU0 * (bx * bx + by * by)
+        s, b = F.steel_stack, np.hypot(bx, by)[self.steel]
+        h = s.H(b)
+        nu[self.steel] = h / np.maximum(b, 1e-12)
+        co[self.steel] = h * b - _stored(s, b)
+        bg = bx[..., None] * self.gx + by[..., None] * self.gy
+        f = [-np.einsum("eq,eqi->ei", self.w, (nu * bb)[..., None] * bg - co[..., None] * g) for bb, g in ((bx, self.gx), (by, self.gy))]
+        return np.stack(f, -1)
+
+    def turn_of(self, us):
+        """The forces on cell 0's nodes, polar parts, N for the whole stack, at 90 rotor angles of half a degree."""
+        n = len(self.nodes)
+        out = np.zeros((self.STEPS, n, 2))
+        S = len(us)
+        assert S * 3 == self.STEPS
+        ang = np.arctan2(self.nodes[:, 1], self.nodes[:, 0])
+        for s, u in enumerate(us):
+            f = self.elements(u)
+            for j in range(3):                                    # cell j now is cell 0 of 15 j degrees ago
+                g = f[self.cells[j]].reshape(-1, 2)
+                x = self.M.P[self.T[self.cells[j]]].reshape(-1, 2)
+                e = x / np.hypot(*x.T)[:, None]
+                p = np.stack([(g * e).sum(1), g[:, 1] * e[:, 0] - g[:, 0] * e[:, 1]], 1)
+                k = (s - S * j) % self.STEPS
+                for d in (0, 1):
+                    out[k, :, d] = np.bincount(self.slot_of[j], p[:, d], n) * self.M.L
+        return out
+
+    def orders(self, us, top=144):
+        """Complex amplitudes by order 0, 8, 16 .. top: f(th) = f0 + Re sum f_k exp(i k th)."""
+        f = self.turn_of(us)
+        c = np.fft.fft(f, axis=0) / self.STEPS                    # exp(-2 pi i j s / 90), th = s / 2 degrees: order 8 j
+        n = top // 8 + 1
+        c = c[:n].copy()
+        c[1:] *= 2
+        return c
+
+
+def _stored(s, b):
+    """Stored energy density of the sheet at b (the integral of H dB), as em_fem.py keeps it."""
+    d = s.DB
+    k = np.minimum((b / d).astype(int), len(s.tabH) - 2)
+    t = b / d - k
+    h0, h1, m0, m1 = s.tabH[k], s.tabH[k + 1], s.tabD[k] * d, s.tabD[k + 1] * d
+    t2, t3, t4 = t * t, t ** 3, t ** 4
+    return s.tabW[k] + d * (h0 * (t - t3 + t4 / 2) + m0 * (t2 / 2 - 2 * t3 / 3 + t4 / 4) + h1 * (t3 - t4 / 2) + m1 * (t4 / 4 - t3 / 3))
+
+
+# ----------------------------------------------------------------------------------------------------------- the structure
+def cell_mesh(f=1.0, r_out=None):
+    """Two slot pitches from slot 0's axis (0 degrees) to slot 2's (15), from the bore to the housing's outside."""
+    r_out = r_out or R_BORE + HOUSING_T
+    half, tol = 180.0 / D.SLOTS, 2e-4
+    slot = L._slot0(tol, bore_margin=0.3).difference(wedge(50, RS, -20, 20))
+    cell = wedge(RS, r_out, 0, half)
+    out = slot.exterior.intersection(cell)
+    lines = [cell.exterior, *[arc_line(r, 0, half) for r in (RY, R_FLOOR, R_BORE)],
+             *[g for g in getattr(out, "geoms", [out]) if g.geom_type == "LineString" and g.length > 1e-3]]
+    regions, w = [], D.WIRE_W / 2
+    for k in range(1, D.LAYERS + 1):
+        c = D.layer_radius(k)
+        a, b = c - D.WIRE_H / 2, c + D.WIRE_H / 2
+        regions.append((box(a, -w, b, w), COPPER))
+        lines.append(LineString([(a, 0), (a, w), (b, w), (b, 0)]))
+    hw = D.SLOT_OPEN_W / 2 + (D.SLOT_W - D.SLOT_OPEN_W) / 2 * (X_FILL - RS - D.SLOT_LIP) / (D.SLOT_TOP_R - RS - D.SLOT_LIP)
+    lines.append(LineString([(X_FILL, 0), (X_FILL, hw)]))
+    regions += [(slot.intersection(box(0, -9, X_FILL, 9)), VOID), (slot, FILL), (wedge(R_BORE, r_out, 0, half), HOUSING),
+                (wedge(R_FLOOR, R_BORE, 0, half), RIBS), (wedge(RY, R_FLOOR, 0, half), WALL), (cell, SHEET)]
+    sz = Size(3.0 * f, grade=0.35).cap(slot, 0.9 * f)
+    sz.add(LineString([(RS, D.SLOT_OPEN_W / 2), (RS + D.SLOT_LIP, D.SLOT_OPEN_W / 2)]), 0.35 * f)
+    sz.cap(wedge(RS, D.SLOT_BOTTOM_R, 0, half), 1.6 * f)
+    return ring_copies(mirror(make(lines, regions, sz, max_turn=40), half), 2 * half, 2)
+
+
+def _place(P, T, elements, x, near=16):
+    """For each point: an element of `elements` that holds it (or is nearest to doing so) and the six shape values there."""
+    X = P[T[elements][:, :3]]
+    k = cKDTree(X.mean(1)).query(x, k=min(near, len(elements)))[1].reshape(len(x), -1)
+    a, b, c = (X[k][:, :, i] for i in range(3))
+    d = x[:, None]
+    det = (b - a)[..., 0] * (c - a)[..., 1] - (b - a)[..., 1] * (c - a)[..., 0]
+    u = ((d - a)[..., 0] * (c - a)[..., 1] - (d - a)[..., 1] * (c - a)[..., 0]) / det
+    v = ((b - a)[..., 0] * (d - a)[..., 1] - (b - a)[..., 1] * (d - a)[..., 0]) / det
+    miss = np.maximum(np.maximum(-u, -v), u + v - 1)
+    q = np.argmin(miss, 1)
+    r = np.arange(len(x))
+    return elements[k[r, q]], E.shape6(u[r, q], v[r, q])[0], miss[r, q]
+
+
+class Ring:
+    """The stator in its frame, one cell with a phase between its sides."""
+
+    def __init__(self, f=1.0, materials=None, water=True, housing=True, sleeve=True, copper=True, twist=True, mesh=None):
+        self.mat = {k: dict(v) for k, v in MATERIALS.items()}
+        for k, v in (materials or {}).items():
+            self.mat[k].update(v)
+        m = self.mesh = mesh or cell_mesh(f)
+        keep = [SHEET] + [COPPER, FILL] * copper + [WALL, RIBS] * sleeve + [HOUSING] * (housing and sleeve)
+        self.regions = keep
+        # the housing touches nothing but water: its nodes are its own
+        body = np.where(m.R == HOUSING, 1, 0)
+        solid = np.isin(m.R, keep)
+        key = body[solid][:, None] * len(m.P) + m.T[solid]
+        u, inv = np.unique(key.ravel(), return_inverse=True)
+        self.P, self.T, self.R = m.P[u % len(m.P)], inv.reshape(-1, 6), m.R[solid]
+        self.body = u // len(m.P)
+        self.n = n = len(self.P)
+        self.r, self.a = np.hypot(*self.P.T), np.degrees(np.arctan2(self.P[:, 1], self.P[:, 0]))
+        self._solid()
+        self.water = bool(water and housing and sleeve)
+        self.nw = 0
+        if self.water:
+            self._water(m)
+        self.springs = bool(twist and housing and sleeve)
+        self._sides()
+
+    # -------------------------------------------------------------------------------------------------------- matrices
+    def _solid(self):
+        n = self.n
+        N, gx, gy, w, xq = E.geometry(self.P, self.T)
+        k = len(self.T)
+        B = np.zeros((*w.shape, 3, 12))
+        B[:, :, 0, 0::2], B[:, :, 1, 1::2], B[:, :, 2, 0::2], B[:, :, 2, 1::2] = gx, gy, gy, gx
+        C, rho = np.zeros((k, 3, 3), complex), np.zeros(k)
+        for i in np.unique(self.R):
+            m = self.mat[i]
+            Em, nu = m["E"], m["nu"]
+            if m.get("strain"):                                   # a thin layer held between stiff faces along the axis
+                Em, nu = Em / (1 - nu * nu), nu / (1 - nu)
+            c = Em / (1 - nu * nu) * m["length"] * (1 + 1j * m["loss"])
+            C[self.R == i] = c * np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]])
+            rho[self.R == i] = m["rho"] * m["length"]
+        ke = np.einsum("eq,eqai,eab,eqbj->eij", w, B, C, B, optimize=True)
+        nn = np.einsum("eq,qi,qj,e->eij", w, N, N, rho, optimize=True)
+        me = np.zeros((k, 12, 12))
+        me[:, 0::2, 0::2] = me[:, 1::2, 1::2] = nn
+        # polar components at every node
+        c, s = np.cos(np.radians(self.a))[self.T], np.sin(np.radians(self.a))[self.T]
+        Q = np.zeros((k, 12, 12))
+        for i in range(6):
+            Q[:, 2 * i, 2 * i], Q[:, 2 * i, 2 * i + 1], Q[:, 2 * i + 1, 2 * i], Q[:, 2 * i + 1, 2 * i + 1] = c[:, i], -s[:, i], s[:, i], c[:, i]
+        ke, me = (np.einsum("eji,ejk,ekl->eil", Q, x, Q, optimize=True) for x in (ke, me))
+        ed = np.stack([2 * self.T, 2 * self.T + 1], 2).reshape(k, 12)
+        ij = (np.repeat(ed, 12, 1).ravel(), np.tile(ed, (1, 12)).ravel())
+        self.K, self.M = (sp.csc_matrix((x.ravel(), ij), shape=(2 * n, 2 * n)) for x in (ke, me))
+        self.weight = np.bincount(self.T.ravel(), np.einsum("eq,qi,e->ei", w, N, rho).ravel(), n)
+
+    def _edges(self, T, r, P=None):
+        """Element edges (end, middle, end) that lie on a circle, with their three weights for a line integral."""
+        P = self.P if P is None else P
+        on = np.abs(np.hypot(*P.T) - r) < 1e-5
+        e = np.concatenate([T[on[T[:, a]] & on[T[:, m]] & on[T[:, b]]][:, [a, m, b]] for a, m, b in ((0, 3, 1), (1, 4, 2), (2, 5, 0))])
+        t = np.arctan2(P[e][..., 1], P[e][..., 0])
+        return e, r * np.abs(t[:, 2] - t[:, 0])                   # arc lengths
+
+    MASS3 = np.array([[4, 2, -1], [2, 16, 2], [-1, 2, 4]]) / 30.0  # integral of N_i N_j over a second-order edge of length 1
+
+    def _water(self, m):
+        """Pressure in the channel: Helmholtz's equation in the plane, WET mm of it along the axis; it presses on the housing and
+        on the rib's tops all over the sealed length, on the channel's floor over its width."""
+        T = m.T[m.R == RIBS]
+        u, inv = np.unique(T.ravel(), return_inverse=True)
+        self.Pw, self.Tw = m.P[u], inv.reshape(-1, 6)
+        self.nw = nw = len(u)
+        N, gx, gy, w, _ = E.geometry(self.Pw, self.Tw)
+        h = np.einsum("eq,eqi,eqj->eij", w, gx, gx) + np.einsum("eq,eqi,eqj->eij", w, gy, gy)
+        q = np.einsum("eq,qi,qj->eij", w, N, N)
+        ij = (np.repeat(self.Tw, 6, 1).ravel(), np.tile(self.Tw, (1, 6)).ravel())
+        g = 1 + 1j * WATER["loss"]
+        self.H = sp.csc_matrix((h.ravel() * WET / WATER["rho"], ij), shape=(nw, nw)).astype(complex)
+        self.Q = sp.csc_matrix((q.ravel() * WET / (WATER["K"] * g), ij), shape=(nw, nw))
+        rows, cols, vals = [], [], []
+        ew, _ = self._edges(self.Tw, R_BORE, self.Pw)
+        ef, _ = self._edges(self.Tw, R_FLOOR, self.Pw)
+        for body, r, edges, length in ((1, R_BORE, ew, SEALED), (0, R_BORE, ew, -(SEALED - WET)), (0, R_FLOOR, ef, -WET)):
+            at = np.nonzero(self.body == body)[0]
+            d, k = cKDTree(self.P[at]).query(self.Pw[edges].reshape(-1, 2))
+            assert d.max() < 1e-6
+            node = at[k].reshape(-1, 3)
+            t = np.arctan2(self.Pw[edges][..., 1], self.Pw[edges][..., 0])
+            s = r * np.abs(t[:, 2] - t[:, 0])
+            v = s[:, None, None] * self.MASS3 * length
+            rows.append(np.repeat(2 * node, 3, 1).ravel())         # radial freedom of the wall
+            cols.append(np.tile(edges, (1, 3)).ravel())
+            vals.append(v.ravel())
+        self.C = sp.csc_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(2 * self.n, nw)).astype(complex)
+
+    def _sides(self):
+        """Pairs of nodes on the cell's two sides."""
+        def pairs(P, tag):
+            a, r = np.degrees(np.arctan2(P[:, 1], P[:, 0])), np.hypot(*P.T)
+            lo, hi = np.nonzero(np.abs(a) * r < 1e-3)[0], np.nonzero(np.abs(a - CELL) * r < 1e-3)[0]
+            lo, hi = lo[np.lexsort((r[lo], tag[lo]))], hi[np.lexsort((r[hi], tag[hi]))]
+            assert len(lo) == len(hi) and np.abs(r[lo] - r[hi]).max() < 1e-5
+            return lo, hi
+        lo, hi = pairs(self.P, self.body)
+        self.lo, self.hi = [np.concatenate([2 * x, 2 * x + 1]) for x in (lo, hi)]
+        if self.nw:
+            lo, hi = pairs(self.Pw, np.zeros(self.nw, int))
+            self.lo, self.hi = np.concatenate([self.lo, 2 * self.n + lo]), np.concatenate([self.hi, 2 * self.n + hi])
+        N = 2 * self.n + self.nw
+        self.free = np.setdiff1d(np.arange(N), self.hi)
+        self.at = np.full(N, -1)
+        self.at[self.free] = np.arange(len(self.free))
+
+    def tie(self, k):
+        """Every freedom of the cell from those left when the side at 15 degrees follows the side at 0 with exp(-i k 15 deg)."""
+        N = 2 * self.n + self.nw
+        p = np.exp(-1j * radians(k * CELL))
+        i, j = np.concatenate([self.free, self.hi]), np.concatenate([np.arange(len(self.free)), self.at[self.lo]])
+        return sp.csc_matrix((np.concatenate([np.ones(len(self.free), complex), np.full(len(self.hi), p)]), (i, j)), shape=(N, len(self.free)))
+
+    def around(self, k):
+        """The springs along the ring between sleeve and housing, and what turns with the housing: only a uniform twist (k a
+        multiple of 24) moves them as a whole."""
+        n, N = self.n, 2 * self.n + self.nw
+        Z = sp.csc_matrix((N, N), dtype=complex)
+        if not self.springs:
+            return Z, Z
+        el = self.T[self.R == RIBS]
+        es, s = self._edges(el, R_BORE)
+        eh, sh = self._edges(self.T[self.R == HOUSING], R_BORE)
+        es, eh = es[np.argsort(self.a[es[:, 1]])], eh[np.argsort(self.a[eh[:, 1]])]
+        # torsional stiffness spread over the circumference: k_theta = integral of kt r^2 r dphi
+        kt = (DOG["n"] * DOG["k"] * DOG["r"] ** 2 + ORING["n"] * ORING["k"] * (1 + 1j * ORING["loss"]) * ORING["r"] ** 2) / (2 * pi * R_BORE ** 3)
+        s = np.sort(s)[:, None, None] * 0 + (R_BORE * radians(CELL) / len(es))
+        v = (s * self.MASS3 * kt)
+        rows, cols, vals = [], [], []
+        for a, b, sg in ((es, es, 1), (eh, eh, 1), (es, eh, -1), (eh, es, -1)):
+            rows.append(np.repeat(2 * a + 1, 3, 1).ravel())
+            cols.append(np.tile(2 * b + 1, (1, 3)).ravel())
+            vals.append((sg * v).ravel())
+        K = sp.csc_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(N, N))
+        if k % CELLS == 0:                                        # the frame as a whole does not turn
+            K = K + sp.csc_matrix(((HELD * abs(kt) * s * self.MASS3).astype(complex).ravel(), (np.repeat(2 * eh + 1, 3, 1).ravel(), np.tile(2 * eh + 1, (1, 3)).ravel())), shape=(N, N))
+        return K, Z
+
+    def system(self, k):
+        """A(w) = K0 - w^2 M0 + H0 / w^2 on the freedoms that are left, for order k's phase."""
+        n, nw = self.n, self.nw
+        Ks, Ms = self.around(k)
+        if nw:
+            K = sp.bmat([[self.K, -self.C], [-self.C.T, -self.Q]], format="csc")
+            M = sp.bmat([[self.M.astype(complex), None], [None, sp.csc_matrix((nw, nw), dtype=complex)]], format="csc")
+            H = sp.bmat([[sp.csc_matrix((2 * n, 2 * n), dtype=complex), None], [None, self.H]], format="csc")
+        else:
+            K, M, H = self.K, self.M.astype(complex), sp.csc_matrix((2 * n, 2 * n), dtype=complex)
+        T = self.tie(k)
+        t = T.conj().T
+        return T, (t @ (K + Ks) @ T).tocsc(), (t @ (M + Ms) @ T).tocsc(), (t @ H @ T).tocsc()
+
+    def solve(self, k, hz, f, parts=None):
+        """Displacements (polar, mm) of the cell's nodes for loads f (freedoms, loads), N, at a frequency."""
+        T, K, M, H = parts or self.system(k)
+        w2 = (2 * pi * max(hz, 1e-3)) ** 2
+        lu = spl.splu((K - w2 * M + H / w2).tocsc())
+        return T @ lu.solve(np.asarray(T.conj().T @ f, complex))
+
+    # ----------------------------------------------------------------------------------------------------- loads in, motion out
+    def carrier(self, x, regions):
+        """A sparse map that hands forces (polar) at points x to the nodes of the elements they stand in."""
+        el = np.nonzero(np.isin(self.R, regions))[0]
+        e, N, miss = _place(self.P, self.T, el, x)
+        assert miss.max() < 0.08, ("a force stands outside", float(miss.max()))
+        a = np.degrees(np.arctan2(x[:, 1], x[:, 0]))
+        node = self.T[e]
+        d = np.radians(a[:, None] - self.a[node])                 # the point's polar axes seen from each node's
+        i = np.arange(len(x))[:, None] * np.ones(6, int)
+        c, s = np.cos(d) * N, np.sin(d) * N
+        r = np.concatenate([2 * node, 2 * node, 2 * node + 1, 2 * node + 1]).ravel()
+        q = np.concatenate([2 * i, 2 * i + 1, 2 * i, 2 * i + 1]).ravel()
+        return sp.csr_matrix((np.concatenate([c, -s, s, c]).ravel(), (r, q)), shape=(2 * self.n + self.nw, 2 * len(x)))
+
+    def reader(self, x, regions):
+        """A sparse map from the freedoms to the displacements (polar) at points x."""
+        return self.carrier(x, regions).T.tocsr()
+
+
+# --------------------------------------------------------------------------------------------------- the operating points
+class Duty:
+    """The current and its angle for a speed and a torque: run_map.json, or the least current inside 800 V and 500 A."""
+
+    def __init__(self):
+        p = GEN / "run_map.json"
+        self.source = "run_map.json"
+        if p.exists():
+            d = json.loads(p.read_text(encoding="utf-8"))
+            self.rpm, self.torque = np.array(d["rpm"], float), np.array(d["torque_Nm"], float)
+            self.I, self.g = np.array(d["I_rms"], float), np.array(d["gamma_deg"], float)
+            self.top = np.array(d["max_torque_Nm"], float)
+        else:
+            self.source = "least current, found here (run_map.json was not there yet)"
+            self._own()
+
+    def _own(self):
+        import em_tables as T
+        m = T.Maps()
+        R, _ = T.resistance()
+        self.rpm, self.torque = np.arange(0, D.MAX_RPM + 1, 500.0), np.arange(-350, 351, 10.0)
+        I, g = np.meshgrid(np.linspace(0, D.I_MAX_RMS, 201), np.linspace(1.25, 78.75, 156), indexing="ij")
+        ld, lq, Tq = m.skewed(I, g)
+        i_d, i_q = -I * sqrt(2) * np.sin(np.radians(g)), I * sqrt(2) * np.cos(np.radians(g))
+        self.I, self.g = np.zeros((len(self.torque), len(self.rpm))), np.zeros((len(self.torque), len(self.rpm)))
+        self.top = np.zeros(len(self.rpm))
+        half = np.nonzero(self.torque >= 0)[0]
+        for j, n in enumerate(self.rpm):
+            w = n * 2 * pi / 60 * F.P2
+            ok = np.hypot(R * i_d - w * lq, R * i_q + w * ld) <= D.V_DC / sqrt(3)
+            self.top[j] = Tq[ok].max()
+            for i in half:
+                t = min(self.torque[i], self.top[j] - 1e-6)
+                a, b = np.nonzero((Tq[:-1] < t) & (Tq[1:] >= t))
+                if t <= 0 or not len(a):
+                    k = np.argmin(np.where(ok & (Tq <= max(t, 0) + 1), I, 1e9))
+                    self.I[i, j], self.g[i, j] = I.flat[k], g.flat[k]
+                    continue
+                s = (t - Tq[a, b]) / (Tq[a + 1, b] - Tq[a, b])
+                cur = np.where(ok[a + 1, b], I[a, b] + s * (I[a + 1, b] - I[a, b]), 1e9)
+                q = int(np.argmin(cur))
+                self.I[i, j], self.g[i, j] = cur[q], g[a[q], b[q]]
+            for i in half:                                        # the generator is the mirror picture
+                k = len(self.torque) - 1 - i
+                if k != i:
+                    self.I[k, j], self.g[k, j] = self.I[i, j], 180.0 - self.g[i, j]
+
+    def at(self, rpm, torque):
+        """I rms and gamma at every pair (rows torque, columns rpm). Its two parts are interpolated, not amplitude and angle:
+        those jump at zero torque."""
+        rpm, torque = np.atleast_1d(np.asarray(rpm, float)), np.atleast_1d(np.asarray(torque, float))
+        g = np.radians(self.g)
+        both = []
+        for tab in (self.I * np.sin(g), self.I * np.cos(g)):
+            v = np.array([np.interp(torque, self.torque, tab[:, j]) for j in range(len(self.rpm))])       # [rpm][torque]
+            both.append(np.array([np.interp(rpm, self.rpm, v[:, i]) for i in range(len(torque))]))
+        return np.hypot(*both), np.degrees(np.arctan2(*both))
+
+    def limit(self, rpm):
+        return np.interp(rpm, self.rpm, self.top)
+
+
+# --------------------------------------------------------------------------------------- the forces for any current at once
+class Loads:
+    """The skewed machine's forces by order as smooth functions of (I, gamma): a few load shapes and their coefficients."""
+
+    def __init__(self, pull, ring, tol=1e-4, log=print):
+        self.p, self.ring = pull, ring
+        regions = [SHEET, COPPER] if COPPER in ring.regions else [SHEET]
+        who = pull.iron | (pull.copper if COPPER in ring.regions else False)
+        self.idx = np.nonzero(who)[0]
+        x = pull.nodes[self.idx]
+        iron = pull.iron[self.idx]
+        A = sp.lil_matrix((2 * ring.n + ring.nw, 2 * len(x)))
+        both = np.stack([2 * np.arange(len(x)), 2 * np.arange(len(x)) + 1], 1)
+        A = A.tocsc()
+        for m, reg in ((iron, [SHEET]), (~iron, [COPPER, FILL])):
+            if m.any() and reg[0] in regions:
+                B = ring.carrier(x[m], reg)
+                S = sp.csr_matrix((np.ones(2 * m.sum()), (np.arange(2 * m.sum()), both[m].ravel())), shape=(2 * m.sum(), 2 * len(x)))
+                A = A + (B @ S).tocsc()
+        self.A = A.tocsc()
+        # the mirror about the cell's middle, 7.5 degrees: which node becomes which
+        q = np.radians(CELL) - np.arctan2(pull.nodes[:, 1], pull.nodes[:, 0])
+        r = np.hypot(*pull.nodes.T)
+        d, self.mir = cKDTree(pull.nodes).query(np.c_[r * np.cos(q), r * np.sin(q)])
+        assert d.max() < 2e-4, "the cell is not its own mirror image"
+        self._states(log)
+
+    def _states(self, log):
+        p = self.p
+        self.Is = np.r_[0.0, F.CURRENTS]
+        self.gs = np.arange(F.GAMMAS[0], 180 - F.GAMMAS[0] + 1, 10.0)
+        g0 = list(F.GAMMAS)
+        no = len(ORDERS) + 1
+        raw = np.zeros((len(self.Is), len(self.gs), no, len(p.nodes), 2), np.complex64)
+        z = p.orders(F.load_point(0, 0)["u"], ORDERS[-1])
+        raw[0, :] = z[None]
+        t = time.time()
+        for a, I in enumerate(F.CURRENTS):
+            for b, g in enumerate(g0):
+                c = p.orders(F.load_point(I, g)["u"], ORDERS[-1])
+                raw[a + 1, b] = c
+                k = int(np.argmin(np.abs(self.gs - (180 - g))))
+                if g != 90:
+                    raw[a + 1, k] = self.mirror(c)
+        log(f"forces of {len(F.CURRENTS) * len(g0) + 1} states by order, {time.time() - t:.0f} s")
+        self.raw = raw
+
+    def mirror(self, c):
+        """The generator's forces from the motor's: seen in a mirror along the cell, turning the other way."""
+        m = np.conj(c[:, self.mir])
+        m = m * np.exp(-1j * np.radians(CELL * 8 * np.arange(len(c))))[:, None, None]
+        m[..., 1] *= -1
+        return m
+
+    def split(self, tol=2e-4, most=12):
+        """Per order: load shapes on the ring's freedoms (columns) and splines of their coefficients over (I, gamma)."""
+        self.shapes, self.coef = [], []
+        nI, ng = len(self.Is), len(self.gs)
+        for q in range(len(ORDERS) + 1):
+            X = self.raw[:, :, q][:, :, self.idx].reshape(nI * ng, -1)
+            U, s, Vh = np.linalg.svd(X, full_matrices=False)
+            r = int(min(most, max(1, (s > tol * max(s[0], 1e-30)).sum())))
+            c = (U[:, :r] * s[:r]).reshape(nI, ng, r)
+            self.shapes.append(self.A @ Vh[:r].T.astype(complex))
+            self.coef.append([[RectBivariateSpline(self.Is, self.gs, f(c[..., j]), kx=3, ky=3) for f in (np.real, np.imag)] for j in range(r)])
+
+    def at(self, q, I, g):
+        """Coefficients (points, shapes) of order index q (0: the mean) for the four skewed packs together."""
+        I, g = np.asarray(I, float).ravel(), np.asarray(g, float).ravel()
+        k = 8 * q
+        out = np.zeros((len(I), len(self.coef[q])), complex)
+        for a in D.SKEW:                                          # a pack ahead by a sees the current at gamma - 4 a
+            ga = np.clip(g - F.P2 * a, self.gs[0], self.gs[-1])
+            w = np.exp(1j * radians(k * a)) / len(D.SKEW)
+            for j, (re, im) in enumerate(self.coef[q]):
+                out[:, j] += w * (re(I, ga, grid=False) + 1j * im(I, ga, grid=False))
+        return out
+
+
+# ------------------------------------------------------------------------------------------------------------ the answer
+class Answer:
+    """The ring's response to one order's load shapes over a range of frequencies, from a few direct solutions: a Galerkin
+    projection on what they span. Displacements and pressures keep bases of their own."""
+
+    def __init__(self, ring, k, F_, hz, log=None):
+        self.ring, self.k = ring, k
+        self.parts = T, K, M, H = ring.system(k)
+        n = 2 * ring.n
+        snaps = []
+        for f in hz:
+            snaps.append(self.direct(f, F_))
+        X = np.concatenate(snaps, 1)
+        X = X / np.maximum(np.abs(X[:n]).max(0), 1e-30)
+        rows = ring.free
+        red = X[rows]                                             # on the freedoms that are left
+        iu = rows < n
+        V = []
+        for part in (iu, ~iu):
+            if part.any():
+                Y = np.where(part[:, None], red, 0)
+                U, s, _ = np.linalg.svd(Y, full_matrices=False)
+                V.append(U[:, s > 1e-9 * s[0]])
+        V = np.concatenate(V, 1)
+        self.V, h = V, V.conj().T
+        self.Kr, self.Mr, self.Hr = h @ (K @ V), h @ (M @ V), h @ (H @ V)
+        self.fr = h @ (T.conj().T @ F_)
+        self.full = T @ V
+
+    def direct(self, hz, F_):
+        T, K, M, H = self.parts
+        w2 = (2 * pi * max(hz, 1.0)) ** 2
+        return T @ spl.splu((K - w2 * M + H / w2).tocsc()).solve(np.asarray(T.conj().T @ F_, complex))
+
+    def at(self, hz):
+        """Coefficients on self.full, (basis, loads)."""
+        w2 = (2 * pi * max(hz, 1.0)) ** 2
+        return np.linalg.solve(self.Kr - w2 * self.Mr + self.Hr / w2, self.fr)
+
+
+def raster_axes():
+    """Radii and angles of the shapes' raster. Uneven in r: a row on every edge of the copper, two at the joint between
+    sleeve and housing, where the motion jumps."""
+    r = [RS, 74.35, RS + D.SLOT_LIP, 75.1, D.SLOT_TOP_R]
+    for k in range(1, D.LAYERS + 1):
+        c = D.layer_radius(k)
+        r += [c - D.WIRE_H / 2, c, c + D.WIRE_H / 2]
+    r += [D.SLOT_BOTTOM_R, 94.6, 96.2, 98.5, 101.5, 105.0, 108.0, RY, 112.0, R_FLOOR, 117.0, R_SLEEVE, R_BORE, 122.5, 125.5, R_BORE + HOUSING_T]
+    r = np.unique(np.round(r, 4))
+    return r[np.r_[True, np.diff(r) > 0.03]], np.linspace(0, CELL, 121)
+
+
+def raster_reader(ring, r, phi):
+    """A sparse map from the ring's freedoms to (radial, tangential) at the raster's points: [nr][np][2]; and which points hang in
+    the open mouth of a slot."""
+    rr, pp = np.meshgrid(r, np.radians(phi), indexing="ij")
+    x = np.stack([rr * np.cos(pp), rr * np.sin(pp)], -1)
+    rows, open_ = [], np.zeros(rr.shape, bool)
+    for i, ri in enumerate(r):
+        reg = [SHEET, COPPER, FILL] if ri <= RY + 1e-6 else [WALL] if ri <= R_FLOOR + 1e-6 else [RIBS] if ri < R_BORE - 1e-6 else [HOUSING]
+        el = np.nonzero(np.isin(ring.R, reg))[0]
+        e, N, miss = _place(ring.P, ring.T, el, x[i], 24)
+        open_[i] = miss > 0.02
+        N = np.where(open_[i][:, None], 0, N)
+        node = ring.T[e]
+        d = np.radians(phi[:, None] - ring.a[node])
+        c, s = np.cos(d) * N, np.sin(d) * N
+        j = np.arange(len(phi))[:, None] * np.ones(6, int)
+        rows.append(sp.csr_matrix((np.concatenate([c, s, -s, c]).ravel(),
+                                   (np.concatenate([2 * j, 2 * j, 2 * j + 1, 2 * j + 1]).ravel(),
+                                    np.concatenate([2 * node, 2 * node + 1, 2 * node, 2 * node + 1]).ravel())),
+                                  shape=(2 * len(phi), 2 * ring.n + ring.nw)))
+    return sp.vstack(rows).tocsr(), open_
+
+
+def across(open_, k):
+    """A map on the raster that leaves its points alone but for those in a slot's mouth: they take the straight line between the
+    two lips. The mouths at 0 and 15 degrees reach into the neighbour cell, whose motion differs by order k's phase."""
+    nr, n = open_.shape
+    p = np.exp(1j * radians(k * CELL))
+    rows, cols, vals = [], [], []
+    for i in range(nr):
+        for j in range(n):
+            if not open_[i, j]:
+                put = [(j, 1.0)]
+            else:
+                lo, hi = j, j
+                m = n - 1                                         # points a cell, the last one is the next cell's first
+                while open_[i, lo % m]:
+                    lo -= 1
+                while open_[i, hi % m]:
+                    hi += 1
+                t = (j - lo) / (hi - lo)
+                put = [(lo % m, (1 - t) * p ** (-(lo // m))), (hi % m, t * p ** (-(hi // m)))]
+            for c, v in put:
+                rows += [2 * (i * n + j), 2 * (i * n + j) + 1]
+                cols += [2 * (i * n + c), 2 * (i * n + c) + 1]
+                vals += [v, v]
+    return sp.csr_matrix((np.array(vals, complex), (rows, cols)), shape=(2 * nr * n, 2 * nr * n))
+
+
+# ------------------------------------------------------------------------------------------- every speed, every torque
+def speeds():
+    """rpm of the tables: close together where resonances of the higher orders are narrow in rpm, wider above."""
+    return np.unique(np.r_[0, np.arange(25, 3000, 25), np.arange(3000, 9000, 50), np.arange(9000, D.MAX_RPM + 1, 75), D.MAX_RPM]).astype(float)
+
+
+TORQUES = np.array([-350, -325, -300, -275, -250, -225, -200, -175, -150, -125, -100, -75, -50, -25, -10,
+                    0, 10, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300, 325, 350], float)
+
+
+class Sweep:
+    """Everything the files hold, worked out: the answer to every order at every speed and torque."""
+
+    def __init__(self, ring=None, pull=None, duty=None, rpm=None, torque=None, log=print):
+        t = time.time()
+        self.ring = ring or Ring()
+        self.pull = pull or Pull()
+        self.loads = Loads(self.pull, self.ring, log=log)
+        self.loads.split()
+        self.duty = duty or Duty()
+        self.rpm, self.torque = speeds() if rpm is None else np.asarray(rpm, float), TORQUES if torque is None else np.asarray(torque, float)
+        self.I, self.g = self.duty.at(self.rpm, self.torque)     # [torque][rpm]
+        self.r, self.phi = raster_axes()
+        base, self.open = raster_reader(self.ring, self.r, self.phi)
+        self.read = [across(self.open, k) @ base for k in ORDERS]
+        self.full, self.Y, self.answers = [], [], []
+        nn, nt = len(self.rpm), len(self.torque)
+        for q, k in enumerate(ORDERS, start=1):
+            c = self.loads.at(q, self.I, self.g).reshape(nt, nn, -1)
+            top = k * D.MAX_RPM / 60
+            hz = np.r_[60.0, 200.0, 450.0, 700.0, 1000.0, 1500.0, np.linspace(2000, top, int(np.clip(top / 1300, 3, 16)))]
+            ans = Answer(self.ring, k, self.loads.shapes[q], np.unique(hz[hz <= top]))
+            Y = np.array([c[:, j] @ ans.at(k * n / 60).T for j, n in enumerate(self.rpm)])                 # [rpm][torque][basis]
+            self.answers.append(ans)
+            self.full.append(ans.full)
+            self.Y.append(Y)
+            log(f"order {k}: {self.loads.shapes[q].shape[1]} load shapes, basis {ans.V.shape[1]}, {time.time() - t:.0f} s")
+
+    def field(self, q, j=slice(None), i=slice(None)):
+        """Raster displacement of order index q (mm, complex): [.., nr * np * 2]."""
+        return self.Y[q][j, i] @ (self.read[q] @ self.full[q]).T
+
+    def squeeze(self, most=16, log=print):
+        """A few real shapes for all orders. The first is the stator's turning as a whole: near its own frequency it is larger than
+        everything else, and it must not hide the rest. Orders whose phase between neighbouring cells is not zero come in complex
+        pairs: both parts are kept together, so a truncated sum still fits its neighbour cell exactly."""
+        nn, nt = len(self.rpm), len(self.torque)
+        rr = np.repeat(self.r, len(self.phi))
+        rigid = np.stack([np.zeros_like(rr), np.where(rr < R_BORE - 1e-6, rr / R_SLEEVE, 0)], 1).ravel()
+        e0 = rigid / np.linalg.norm(rigid)
+        size, W, spin = np.zeros(nn * nt), [], []
+        for q, k in enumerate(ORDERS):
+            B = self.read[q] @ self.full[q]
+            Y = self.Y[q].reshape(-1, B.shape[1])
+            spin.append(Y @ (e0 @ B) if k % CELLS == 0 else None)
+            if k % CELLS == 0:
+                B = B - np.outer(e0, e0 @ B)
+            Q, R = np.linalg.qr(B)
+            Z = Y @ R.T
+            W.append((Q, Z))
+            size += (np.abs(Z) ** 2).sum(1)
+        w = 1 / np.sqrt(np.maximum(size, 1e-9 * size.max()))                                               # every operating point weighs the same
+        best = None
+        for turn in range(7):                                     # and those a common set of shapes serves badly weigh more the next time
+            fam = {0: [], 1: []}
+            for q, k in enumerate(ORDERS):
+                Q, Z = W[q]
+                U, s, _ = np.linalg.svd((Z * w[:, None]).T, full_matrices=False)
+                X = (Q @ U[:, :16]) * s[:16]
+                if k % CELLS == 0:
+                    fam[0] += [X.real, X.imag]
+                else:
+                    fam[1].append(X if k % CELLS == 8 else X.conj())
+            U0, s0, _ = np.linalg.svd(np.concatenate(fam[0], 1), full_matrices=False)
+            U1, s1, _ = np.linalg.svd(np.concatenate(fam[1], 1), full_matrices=False)
+            n0 = n1 = 0
+            while 1 + n0 + 2 * n1 < most:                         # the most energy per real shape
+                if 1 + n0 + 2 * n1 + 2 > most or s0[n0] ** 2 > s1[n1] ** 2 / 2:
+                    n0 += 1
+                else:
+                    n1 += 1
+            P0, P1 = U0[:, :n0], U1[:, :n1]
+            left, co = np.zeros(nn * nt), []
+            for q, k in enumerate(ORDERS):
+                Q, Z = W[q]
+                P = P0 if k % CELLS == 0 else P1 if k % CELLS == 8 else P1.conj()
+                c = Z @ (P.conj().T @ Q).T
+                co.append(c)
+                left += (np.abs(Z) ** 2).sum(1) - (np.abs(c) ** 2).sum(1)
+            e = np.sqrt(np.maximum(left, 0) / np.maximum(size, 1e-30))
+            if best is None or e.max() < best[0]:
+                best = (float(e.max()), float(np.median(e)), n0, n1, P0, P1, co)
+            w = w * (0.35 + e / np.sqrt(np.mean(e ** 2)))
+        worst, usual, n0, n1, P0, P1, co = best
+        shape = np.concatenate([e0[:, None], P0, *[np.stack([P1[:, i].real, P1[:, i].imag], 1) for i in range(n1)]], 1)
+        a = np.zeros((nn, nt, len(ORDERS), 1 + n0 + 2 * n1), complex)
+        for q, k in enumerate(ORDERS):
+            if k % CELLS == 0:
+                a[:, :, q, 0] = spin[q].reshape(nn, nt)
+                a[:, :, q, 1:1 + n0] = co[q].reshape(nn, nt, n0)
+            else:
+                c = co[q].reshape(nn, nt, n1)
+                a[:, :, q, 1 + n0::2], a[:, :, q, 2 + n0::2] = c, (1j if k % CELLS == 8 else -1j) * c
+        big = np.abs(shape).max(0)                                # a shape's largest displacement is 1; the amplitude carries the micrometres
+        self.shape, self.a = (shape / big).T.reshape(-1, len(self.r), len(self.phi), 2), a * big * 1e3
+        self.left_out = dict(worst_rms=worst, median_rms=usual, of="what is left when the stator's turning as a whole is taken off")
+        log(f"the turning, {n0} shapes that repeat every cell and {n1} pairs that travel; left out of a point's motion: {100 * usual:.1f} % (median), {100 * worst:.1f} % at worst")
+
+    # --------------------------------------------------------------------------------------------- the numbers with names
+    def wave(self, rows, cols, comp, speed=False, minus=None):
+        """Peak over the turn of the summed orders at raster points: [rpm][torque]. speed: of the velocity (mm/s)."""
+        nr, np_ = len(self.r), len(self.phi)
+        idx = np.array([(i * np_ + j) * 2 + comp for i in rows for j in cols])
+        th = np.arange(180) / 180.0 * radians(45.0)
+        out = np.zeros((len(self.rpm), len(self.torque)))
+        sel = [m[idx] @ f for m, f in zip(self.read, self.full)]
+        if minus is not None:
+            sel = [s - m for s, m in zip(sel, minus)]
+        for j, n in enumerate(self.rpm):
+            d = 0.0
+            for q, k in enumerate(ORDERS):
+                u = self.Y[q][j] @ sel[q].T                        # [torque][points]
+                if speed:
+                    u = u * 1j * k * n * 2 * pi / 60
+                d = d + (u[..., None] * np.exp(1j * k * th)).real
+            out[j] = np.abs(d).max((1, 2))
+        return out
+
+
+# ------------------------------------------------------------------------------------------------------- natural frequencies
+def natural(ring, m, count=12, near=300.0):
+    """The undamped ring's natural frequencies (Hz) and motions (displacements of the cell's nodes) with m waves round it."""
+    n, nw = ring.n, ring.nw
+    Ks, _ = ring.around(m)
+    T = ring.tie(m)
+    t = T.conj().T
+    if nw:                                                        # in displacement and pressure, not symmetric: w2 B x = A x
+        A = sp.bmat([[ring.K.real, -ring.C.real], [None, ring.H.real]], format="csc") + Ks.real
+        B = sp.bmat([[ring.M, None], [ring.C.real.T, ring.Q.real]], format="csc")
+    else:
+        A, B = ring.K.real + Ks.real, ring.M
+    A, B = (t @ A @ T).tocsc().astype(complex), (t @ B @ T).tocsc().astype(complex)
+    s = -(2 * pi * near) ** 2                                     # below everything: nothing can be hit
+    lu = spl.splu((A - s * B).tocsc())
+    op = spl.LinearOperator(A.shape, matvec=lambda x: lu.solve(np.asarray(B @ x, complex)), dtype=complex)
+    v, x = spl.eigs(op, k=count, which="LM", v0=np.ones(A.shape[0], complex), ncv=max(4 * count, 40))
+    w2 = s + 1 / v
+    f = np.sqrt(np.maximum(w2.real, 0)) / (2 * pi)
+    i = np.argsort(f)
+    return f[i], (T @ x[:, i])[:2 * n]
+
+
+def breathing(ring, f, x):
+    """Which of the natural motions without waves is the breathing: the largest share of radial motion that is the same all round."""
+    w = ring.weight
+    share = [abs((w * x[0::2, j]).sum()) ** 2 / (w.sum() * (w[:, None] * (np.abs(x[:, j].reshape(-1, 2)) ** 2)).sum()) for j in range(len(f))]
+    return int(np.argmax(share)), share
+
+
+# ------------------------------------------------------------------------------------------------------ the rest that moves
+G_GRADE = 2.5e-3                                                  # m/s: ISO 21940-11, G 2.5
+K_BEARING = 1.0e8                                                 # N/m, radial, a preloaded 6207 or 6206: assumed, as on the shaft's card
+
+
+def orbit(rpm, k=K_BEARING):
+    """The rotor's whirl from the unbalance G 2.5 leaves at 18,000 rpm, half in each balancing disc, both on one side: radius (um) in
+    the middle of the stack and at the bearings, and the force on one bearing (N). The shaft as a beam, packs and magnets as mass."""
+    import machined as T
+    z = np.unique(np.concatenate([np.arange(-131.0, 158.1, 2.0), [-100.0, 99.5, -74.0, 74.0, 0.0]])) / 1000
+    n = len(z)
+    K, M = np.zeros((2 * n, 2 * n)), np.zeros((2 * n, 2 * n))
+    packs = T.PACKS_KG + T.MAGNETS_KG + 0.48
+    for i in range(n - 1):
+        l, zm = z[i + 1] - z[i], 500 * (z[i] + z[i + 1])
+        d = next(s[2] for s in D.SHAFT if s[0] <= zm <= s[1]) / 1000
+        b = D.SHAFT_BORE / 1000 if zm > 10 else 0.0
+        A, I = pi / 4 * (d * d - b * b), pi / 64 * (d ** 4 - b ** 4)
+        mu = 7850 * A + (packs / 0.156 if abs(zm) < 78 else 0.0)
+        e = 2.1e11 * I / l ** 3
+        q = slice(2 * i, 2 * i + 4)
+        K[q, q] += e * np.array([[12, 6 * l, -12, 6 * l], [6 * l, 4 * l * l, -6 * l, 2 * l * l], [-12, -6 * l, 12, -6 * l], [6 * l, 2 * l * l, -6 * l, 4 * l * l]])
+        M[q, q] += mu * l / 420 * np.array([[156, 22 * l, 54, -13 * l], [22 * l, 4 * l * l, 13 * l, -3 * l * l], [54, 13 * l, 156, -22 * l], [-13 * l, -3 * l * l, -22 * l, 4 * l * l]])
+    at = lambda x: 2 * int(np.argmin(np.abs(z - x / 1000)))
+    for x in (-100.0, 99.5):
+        K[at(x), at(x)] += k
+    mass = float(M[0::2, 0::2].sum())
+    U = mass * G_GRADE / (D.MAX_RPM * 2 * pi / 60)                # kg m: what the grade allows at full speed stays in the rotor at every speed
+    out = dict(rpm=[], middle_um=[], bearing_um=[], bearing_N=[], force_N=[])
+    for r in np.atleast_1d(rpm):
+        w2 = (r * 2 * pi / 60) ** 2
+        F_ = np.zeros(2 * n)
+        F_[at(-74.0)] = F_[at(74.0)] = U / 2 * w2
+        x = np.linalg.solve(K - w2 * M, F_)
+        out["rpm"].append(float(r)), out["middle_um"].append(1e6 * float(x[at(0.0)])), out["force_N"].append(U * w2)
+        b = max(abs(x[at(-100.0)]), abs(x[at(99.5)]))
+        out["bearing_um"].append(1e6 * float(b)), out["bearing_N"].append(k * float(b))
+    from scipy.linalg import eigh
+    w = np.sqrt(eigh(K, M, eigvals_only=True, subset_by_index=[0, 2]))
+    return {a: np.array(b) for a, b in out.items()}, dict(mass_kg=mass, unbalance_g_mm=U * 1e6, critical_rpm=(w * 60 / (2 * pi)).tolist())
+
+
+def twist(ring=None, held=True, engaged=True, frame=0.0):
+    """The stator turning as a whole on its hold in the housing: stiffness (Nm/rad), inertia (kg m2), frequency (Hz). frame: the inertia of
+    what it is held in (kg m2), 0 for something that does not move. engaged: the dogs bear; otherwise only the o-rings hold."""
+    R = ring or Ring()
+    k = (DOG["n"] * DOG["k"] * DOG["r"] ** 2 * engaged + ORING["n"] * ORING["k"] * ORING["r"] ** 2) * 1e-3
+    inside = R.body == 0
+    J = CELLS * float((R.weight[inside] * R.r[inside] ** 2).sum()) * 1e-3
+    f = sqrt(k * (1 / J + (0 if held or not frame else 1 / frame))) / (2 * pi)
+    return dict(k_Nm_rad=k, J_kg_m2=J, hz=f)
+
+
+def radiation(m, ka):
+    """How well a cylinder of radius a radiates a wave pattern of m round it (infinitely long; Fahy and Gardonio 2007, ch. 3)."""
+    from scipy.special import h1vp
+    ka = np.maximum(ka, 0.01)
+    return np.minimum(2 / (pi * ka) / np.minimum(np.abs(h1vp(int(abs(m)), ka)), 1e100) ** 2, 2.0)
+
+
+def a_weight(f):
+    """IEC 61672: the ear's A curve as a factor on amplitude."""
+    f2 = np.maximum(f, 1e-3) ** 2
+    ra = 12194.0 ** 2 * f2 ** 2 / ((f2 + 20.6 ** 2) * np.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194.0 ** 2))
+    return ra * 10 ** (2.0 / 20)
+
+
+# -------------------------------------------------------------------------------------------------------------- the files
+def functionals(S):
+    """Sums of the nodal forces that have a name: the two teeth of the cell (radial, tangential) and the bars of its slots, by order,
+    for every speed and torque: teeth [rpm][torque][order][2 teeth][2], bars [rpm][torque][order][12 bars][2], N, whole stack."""
+    P, Lo = S.pull, S.loads
+    a = np.degrees(np.arctan2(P.nodes[:, 1], P.nodes[:, 0]))
+    nn, nt, no = len(S.rpm), len(S.torque), len(ORDERS) + 1
+    raw = Lo.raw                                                  # [I][gamma][order][node][2]
+    pick = []
+    for j in (0, 1):                                              # nodes on the line between two pitches (slot axes, no iron tooth there) count half
+        w = P.iron * ((a > 7.5 * j) & (a < 7.5 * (j + 1))) + 0.5 * P.iron * ((np.abs(a - 7.5 * j) < 1e-6) | (np.abs(a - 7.5 * (j + 1)) < 1e-6))
+        pick.append([(w.astype(float), 0.0)])
+    for sl in (0, 1):
+        for l in range(1, D.LAYERS + 1):
+            pick.append([((P.bar == 10 + l).astype(float), 0.0)] if sl else [((P.bar == l).astype(float) * P.copper, 0.0), ((P.bar == 20 + l).astype(float) * P.copper, radians(CELL))])
+    out = np.zeros((nn, nt, no, len(pick), 2), complex)
+    I, g = S.I.ravel(), S.g.ravel()
+    for q in range(no):
+        for i, terms in enumerate(pick):
+            for d in (0, 1):
+                v = sum((raw[:, :, q, :, d] @ w) * np.exp(1j * 8 * q * ph) for w, ph in terms)
+                re, im = (RectBivariateSpline(Lo.Is, Lo.gs, f(v), kx=3, ky=3) for f in (np.real, np.imag))
+                t = 0.0
+                for b in D.SKEW:
+                    ga = np.clip(g - F.P2 * b, Lo.gs[0], Lo.gs[-1])
+                    t = t + np.exp(1j * radians(8 * q * b)) / len(D.SKEW) * (re(I, ga, grid=False) + 1j * im(I, ga, grid=False))
+                out[:, :, q, i, d] = t.reshape(nt, nn).T
+    return out[:, :, :, :2], out[:, :, :, 2:]
+
+
+def over_turn(c, n=180):
+    """The value over 45 degrees of the turn from its orders: c [.., order, ..] -> the same with th in the order's place."""
+    th = np.arange(n) / n * radians(45.0)
+    e = np.exp(1j * 8 * np.arange(c.shape[2])[:, None] * th)
+    return np.einsum("jiq...,qt->jit...", c, e).real
+
+
+def named(S, log=print):
+    """The tables behind vib.* and force.*: [rpm][torque]."""
+    r, phi = S.r, S.phi
+    row = lambda x: int(np.argmin(np.abs(r - x)))
+    teeth = [int(np.argmin(np.abs(phi - a))) for a in (3.75, 11.25)]
+    some = list(range(0, len(phi) - 1, 5))
+    um = 1e3
+    # the stator's uniform turning, measured on the sleeve
+    np_ = len(phi)
+    ring_t = [(m[[(row(R_SLEEVE) * np_ + j) * 2 + 1 for j in range(0, np_ - 1)]] @ f).mean(0)[None] * (k % CELLS == 0) for k, m, f in zip(ORDERS, S.read, S.full)]
+    vib = dict(tooth_radial=um * S.wave([0], teeth, 0), tooth_tangential=um * S.wave([0], teeth, 1), tooth_sway=um * S.wave([0], teeth, 1, minus=ring_t),
+               yoke=um * S.wave([row(RY)], some, 0), sleeve=um * S.wave([row(R_SLEEVE)], some, 0), housing=um * S.wave([len(r) - 1], some, 0),
+               housing_mm_s=S.wave([len(r) - 1], some, 0, speed=True))
+    nn, nt = len(S.rpm), len(S.torque)
+    # the twist at the screws and what they carry
+    k_dog = DOG["n"] * DOG["k"] * DOG["r"] ** 2
+    share = k_dog / (k_dog + ORING["n"] * ORING["k"] * ORING["r"] ** 2)
+    tw = np.stack([np.array([y @ m[0] for y in Y]) if k % CELLS == 0 else np.zeros((nn, nt), complex) for k, Y, m in zip(ORDERS, S.Y, ring_t)], 2)          # mm on the sleeve
+    tw = np.concatenate([np.zeros((nn, nt, 1), complex), tw], 2)
+    swing = np.abs(over_turn(tw)).max(2)
+    vib["stator_twist_um"] = um * swing
+    T = np.minimum(np.abs(S.torque)[None], S.duty.limit(S.rpm)[:, None])
+    dog = share * T * 1e3 / DOG["n"] / DOG["r"] + DOG["k"] * swing * DOG["r"] / R_SLEEVE
+    # the loudest order: A-weighted sound power of the housing as a plain cylinder
+    c0, a0 = 343.0, r[-1] / 1e3
+    p = np.radians(phi[:-1])
+    loud = np.zeros((nn, nt, len(ORDERS)))
+    for q, k in enumerate(ORDERS):
+        A = S.read[q][[((len(r) - 1) * np_ + j) * 2 for j in range(np_ - 1)]] @ S.full[q]
+        for j in range(-2, 3):
+            m = -k + CELLS * round(k / CELLS) + CELLS * j
+            v = np.abs(S.Y[q] @ (np.exp(-1j * m * p) @ A / len(p)))
+            f = k * S.rpm / 60
+            loud[:, :, q] += (v * (2 * pi * f * a_weight(f))[:, None]) ** 2 * radiation(m, 2 * pi * f / c0 * a0)[:, None]
+    i = loud.argmax(2)
+    vib["order"] = ORDERS[i].astype(float)
+    vib["order_hz"] = vib["order"] * S.rpm[:, None] / 60
+    ob, rotor = orbit(S.rpm)
+    vib["rotor_um"] = np.repeat(ob["middle_um"][:, None], nt, 1)
+    tooth, bars = functionals(S)
+    t = over_turn(tooth)
+    b = over_turn(bars)
+    force = dict(tooth_pull_N=-tooth[:, :, 0, :, 0].real.mean(2), tooth_pull_swing_N=0.5 * (t[..., 0].max(2) - t[..., 0].min(2)).max(2), tooth_push_N=np.abs(t[..., 1]).max((2, 3)),
+                 wire_N=np.hypot(b[..., 0], b[..., 1]).max((2, 3)), unbalance_N=np.repeat(ob["force_N"][:, None], nt, 1), dog_N=dog)
+    return vib, force, tooth, dict(rotor=rotor, orbit=ob, bars=bars)
+
+
+def write(S, folder=GEN, log=print):
+    """run_vibration.bin and .json, each whole under another name first."""
+    from em_export import dump
+    vib, force, tooth, more = named(S, log)
+    c64 = lambda x: np.stack([x.real, x.imag], -1).astype("<f4")
+    parts = dict(shape=S.shape.astype("<f4"), amplitude=c64(S.a), tooth_force=c64(tooth))
+    tables, at, raw = {}, 0, b""
+    for k, v in parts.items():
+        tables[k] = dict(offset=at, shape=list(v.shape))
+        raw += v.tobytes()
+        at += v.size
+    folder = Path(folder)
+    tmp = folder / "run_vibration.bin.tmp"
+    tmp.write_bytes(raw)
+    tight = lambda x: np.round(np.asarray(x, float).T, 5).tolist()
+    pts = {f"vib.{k}": tight(v) for k, v in vib.items()} | {f"force.{k}": tight(v) for k, v in force.items()}
+    d = dict(what="the trembling of the stator in its frame: magnetic forces by order, elastic answer of the plane, unbalance", orders=ORDERS.tolist(), modes=len(S.shape),
+             rpm=S.rpm.tolist(), rpm_even=False, torque_Nm=S.torque.tolist(), torque_even=False, r_mm=S.r.tolist(), phi_deg=S.phi.tolist(), cell_deg=CELL,
+             formula="d(r, p, c, th) = sum_m shape[m](r, p) * Re(sum_k amplitude[rpm][torque][k][m] * exp(i k (th - 15 deg * c))), micrometres, (radial, tangential); c = floor(phi / 15 deg), p = phi - 15 c",
+             tables=dict(shape=tables["shape"], amplitude=tables["amplitude"]), layout=dict(shape="[modes][r][phi][radial, tangential]", amplitude="[rpm][torque][orders][modes][re, im]"),
+             tooth_force=dict(**tables["tooth_force"], layout="[rpm][torque][order 0, 8, 16 ..][tooth 0 at 3.75 deg, tooth 1 at 11.25 deg][radial, tangential][re, im]", unit="N, whole stack",
+                              formula="f(c, th) = f_0 + Re(sum_k f_k * exp(i k (th - 15 deg * c))); radial outwards, tangential towards +phi"),
+             points=pts, operating_points=S.duty.source, left_out=S.left_out)
+    d.update(more_of(S, more))
+    j = folder / "run_vibration.json.tmp"
+    dump(j, d)
+    tmp.replace(folder / "run_vibration.bin")
+    j.replace(folder / "run_vibration.json")
+    log("written:", folder / "run_vibration.json", round((folder / "run_vibration.json").stat().st_size / 1e6, 1), "MB,", "run_vibration.bin", round(at * 4 / 1e6, 1), "MB")
+    return d
+
+
+def more_of(S, more):
+    """What stands beside the tables: natural frequencies, the rotor, the twist, assumptions."""
+    f0, x0 = natural(S.ring, 0)
+    b, _ = breathing(S.ring, f0, x0)
+    out = dict(natural_hz=dict(breathing=float(f0[b])))
+    out["natural_hz"]["twist"] = twist(S.ring)["hz"]
+    out["rotor"] = more["rotor"]
+    return out
+
+
+def read(folder=GEN):
+    """The files as the scene reads them: the dictionary with shape, amplitude and tooth force as arrays."""
+    d = json.loads((Path(folder) / "run_vibration.json").read_text(encoding="utf-8"))
+    raw = np.fromfile(Path(folder) / "run_vibration.bin", "<f4")
+    for k, t in (("shape", d["tables"]["shape"]), ("amplitude", d["tables"]["amplitude"]), ("force", d["tooth_force"])):
+        n = int(np.prod(t["shape"]))
+        a = raw[t["offset"]:t["offset"] + n].reshape(t["shape"])
+        d["_" + k] = a if k == "shape" else a[..., 0] + 1j * a[..., 1]
+    return d
+
+
+def rebuild(d, rpm, torque, th, cell=0):
+    """Displacements (um) on the raster at a rotor angle (degrees), from the files alone, as the scene does it."""
+    R, T = np.array(d["rpm"]), np.array(d["torque_Nm"])
+    j, i = (int(np.clip(np.searchsorted(x, v, side="right") - 1, 0, len(x) - 2)) for x, v in ((R, rpm), (T, torque)))
+    s, t = (rpm - R[j]) / (R[j + 1] - R[j]), (torque - T[i]) / (T[i + 1] - T[i])
+    A = d["_amplitude"]
+    a = (A[j, i] * (1 - t) + A[j, i + 1] * t) * (1 - s) + (A[j + 1, i] * (1 - t) + A[j + 1, i + 1] * t) * s
+    w = (a * np.exp(1j * np.radians(np.array(d["orders"]) * (th - CELL * cell)))[:, None]).real.sum(0)
+    return np.tensordot(w, d["_shape"], 1)
+
+
+def bend(d, xy, rpm, torque, th):
+    """Points of the stator (mm, the machine's frame) and their displacement (mm) at a rotor angle, from the files."""
+    r, a = np.hypot(*xy.T), np.degrees(np.arctan2(xy[:, 1], xy[:, 0])) % 360.0
+    c = np.minimum(np.floor(a / CELL).astype(int), CELLS - 1)
+    R, P = np.array(d["r_mm"]), np.array(d["phi_deg"])
+    i = np.clip(np.searchsorted(R, r, side="right") - 1, 0, len(R) - 2)
+    s = np.clip((r - R[i]) / (R[i + 1] - R[i]), 0, 1)[:, None]
+    q = (a - CELL * c) / CELL * (len(P) - 1)
+    j = np.clip(q.astype(int), 0, len(P) - 2)
+    t = (q - j)[:, None]
+    fields = np.stack([rebuild(d, rpm, torque, th, k) for k in range(CELLS)])
+    u = ((fields[c, i, j] * (1 - t) + fields[c, i, j + 1] * t) * (1 - s) + (fields[c, i + 1, j] * (1 - t) + fields[c, i + 1, j + 1] * t) * s) * 1e-3
+    e = np.radians(a)
+    return np.stack([u[:, 0] * np.cos(e) - u[:, 1] * np.sin(e), u[:, 0] * np.sin(e) + u[:, 1] * np.cos(e)], 1)
+
+
+def picture(d, path, points, th=0.0, most=2.5):
+    """The ring bent, one panel for each (rpm, torque), enlarged until the largest displacement is `most` mm: for the eye."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import PolyCollection
+    from shapely import affinity
+    fine = lambda c: np.concatenate([np.linspace(a, b, max(2, int(np.hypot(*(b - a)) / 0.5) + 1))[:-1] for a, b in zip(c[:-1], c[1:])])
+    sheet = L.stator_sheet(0.02)
+    q = np.radians(np.linspace(0, 360, 1441))
+    ring = lambda r: np.c_[r * np.cos(q), r * np.sin(q)]
+    bars = [np.asarray(affinity.rotate(box(D.layer_radius(k) - D.WIRE_H / 2, -D.WIRE_W / 2, D.layer_radius(k) + D.WIRE_H / 2, D.WIRE_W / 2), D.slot_angle(s), origin=(0, 0)).exterior.coords)
+            for s in range(D.SLOTS) for k in range(1, D.LAYERS + 1)]
+    fig, ax = plt.subplots(2, len(points), figsize=(11 * len(points), 21), squeeze=False)
+    for n, (rpm, torque) in enumerate(points):
+        out = fine(np.asarray(sheet.exterior.coords))
+        ins = [fine(np.asarray(h.coords)) for h in sheet.interiors]
+        parts = [(out, "#8fa3b5"), *[(h, "#ffffff") for h in ins]] if len(ins) else [(out, "#8fa3b5")]
+        big = max(np.abs(rebuild(d, rpm, torque, x)).max() for x in np.linspace(0, 45, 7)) * 1e-3
+        f = most / big
+        for a in ax[:, n]:
+            move = lambda x: x + f * bend(d, x, rpm, torque, th)
+            hs = np.concatenate([move(ring(d["r_mm"][-1])), move(ring(R_BORE))[::-1]])
+            sl = np.concatenate([move(ring(R_SLEEVE)), move(ring(RY + 1e-3))[::-1]])
+            a.add_collection(PolyCollection([hs], facecolors="#d8d2c4", edgecolors="k", linewidths=0.4))
+            a.add_collection(PolyCollection([sl], facecolors="#c9dbe6", edgecolors="k", linewidths=0.4))
+            for x, col in parts:
+                a.add_collection(PolyCollection([move(x)], facecolors=col, edgecolors="k", linewidths=0.4))
+            a.add_collection(PolyCollection([move(x) for x in bars], facecolors="#d08a4a", edgecolors="k", linewidths=0.3))
+            a.plot(*ring(RY).T, "r:", lw=0.6)
+            a.plot(*ring(RS).T, "r:", lw=0.6)
+            a.set_aspect("equal")
+            a.set_title(f"{rpm:.0f} rpm, {torque:.0f} Nm, enlarged {f:.0f} x, rotor angle {th:.1f} deg, largest {1e3 * big:.3f} um", fontsize=11)
+        ax[0, n].set_xlim(-135, 135), ax[0, n].set_ylim(-135, 135)
+        ax[1, n].set_xlim(68, 132), ax[1, n].set_ylim(-6, 58)
+    fig.tight_layout()
+    fig.savefig(path, dpi=60)
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    if "--read" in sys.argv:
+        o = read()
+        print({k: v for k, v in o.items() if not k.startswith("_") and k not in ("points", "rpm", "torque_Nm", "r_mm", "phi_deg")})
+    else:
+        S_ = Sweep()
+        S_.squeeze()
+        write(S_)
