@@ -624,6 +624,16 @@ int App::run(const Options& opt) {
                 key(GLFW_KEY_ESCAPE); gallery();
                 continue;
             }
+            if (infos_[s].id == "motor" && part == "yokus") {
+                // the hill with the trailer to its end: the magnets come to their limit, the power is cut, the car slows and settles,
+                // in every view and on the map (--autotest-only motor/yokus --hidden --step 60)
+                running(); key(GLFW_KEY_1); wait(0.5); key(GLFW_KEY_SPACE); wait(41.0); log("motor yokus, 80 km/sa"); shot("motor_yokus_once");
+                film("yokus_sonu"); wait(15.0); cutFilm(); log("motor yokus, guc kisildi"); shot("motor_yokus_1");
+                for (int k = 2; k <= 5; ++k) { key(GLFW_KEY_0 + k); wait(3.0); shot("motor_yokus_" + std::to_string(k)); }
+                key(GLFW_KEY_1); key(GLFW_KEY_V); wait(4.0); shot("motor_yokus_harita");
+                key(GLFW_KEY_ESCAPE); gallery();
+                continue;
+            }
             if (infos_[s].id == "motor" && part == "tutus") {
                 // how the stator is held, before and after: the torque turning round and the strike, pulling away; from the
                 // motor laid out; the wheel leaves it (--autotest-only motor/tutus)
