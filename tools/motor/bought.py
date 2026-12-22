@@ -363,8 +363,8 @@ def bearing(side):
     p.save(group=kg, density=1.51, mass_g=round(p.volume() * 1.51e-3, 2), material=dict(tr="PEEK-GF30", en="PEEK-GF30"),
            process=dict(tr="Enjeksiyonla kalıplanır, bilyelerin üstüne yandan bastırılıp oturtulur", en="Injection moulded, pressed over the balls from one side"),
            fit=dict(tr="Bilyeler üzerinde yüzer; cepte çapta 0,28 mm oyun (varsayım)", en="Rides on the balls; 0.28 mm of play on the diameter in a pocket (assumption)"),
-           note=dict(tr="Bilyeleri eşit aralıkta tutar. Perçinli sac kafes bu hızda sürtünüp fazla ısınır; yerine hafif, az sürtünen plastik bir kafes kullanılır. Yaygın poliamid 120 °C'nin üstünde yumuşar, uzun yokuşta bilyeler oraya varır; PEEK 160 °C'ye dayanır.",
-                     en="Keeps the balls evenly apart. A riveted sheet-steel cage would rub and run too hot at this speed; a light plastic one with little friction takes its place. The usual polyamide softens above 120 °C, which the balls reach on a long hill; PEEK stands 160 °C."),
+           note=dict(tr="Bilyeleri eşit aralıkta tutar. Perçinli sac kafes bu hızda sürtünüp fazla ısınır; yerine hafif, az sürtünen plastik bir kafes kullanılır. Yaygın poliamid 120 °C'nin üstünde çabuk yaşlanır, uzun yokuşta bilyeler oraya varır; PEEK bu hızda 150 °C'ye dayanır (SKF).",
+                     en="Keeps the balls evenly apart. A riveted sheet-steel cage would rub and run too hot at this speed; a light plastic one with little friction takes its place. The usual polyamide ages fast above 120 °C, which the balls reach on a long hill; at this speed PEEK stands 150 °C (SKF)."),
            data=[kind, speed, num("Cep oyunu", "Play in a pocket", "0.28 mm", OURS)])
     out["cage"] = (p, body)
     p, body = shield(side)

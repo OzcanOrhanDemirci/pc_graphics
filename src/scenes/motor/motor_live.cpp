@@ -778,7 +778,7 @@ public:
         const MotorRun::Strain w = r.worst();
         if (v == 1 && r.rpm() > 20.0)
             s += r.braking() ? L("Frende rotor öne geçer, alan onu geri çeker.", "Braking, the rotor runs ahead and the field pulls it back.")
-                             : L("Bakırdaki akım dönen bir alan kurar, rotor onu izler.", "The current in the copper sets up a turning field and the rotor follows it.");
+                             : L("Bakırdaki akım dönen bir alan kurar, rotor onunla birlikte döner.", "The current in the copper sets up a turning field and the rotor turns in step with it.");
         else if (v == 2 && std::isfinite(bridge) && std::isfinite(bore))
             // two strains that are not one: the tight fit's, there at rest already, and the spin's, which grows with the square of the speed
             s += L("Rotor mile sıkı geçtiği için dururken de gergindir: göbeğindeki parlak halka ", "The rotor sits tight on the shaft and is strained at rest already: the bright ring at its bore ") + say(bore, 0) +
@@ -799,8 +799,8 @@ public:
             if (!cut) s += L("En sıcak yer: ", "The hottest place: ") + warm(r.hottest()) + ".";
             else if (r.holding().id == "magnet") s += L("Rotora su değmiyor: en zor soğuyan yer mıknatıslar.", "No water reaches the rotor, so the magnets cool the slowest.");
         } else if (v == 4 && std::isfinite(sway) && sway > 1e-4) {
-            if (a_.cut == 1 && std::isfinite(pull)) s += L("Oklar, mıknatısların dişleri çektiği kuvvet; en uzunu ", "The arrows are the pull of the magnets on the teeth; the longest ") + (lang ? say(std::round(pull / 10.0) * 10.0, 0) + " N. " : say(tidyUp(pull / 9.80665), 0) + " kilogramlık bir çekiş. ");
-            s += (a_.cut == 1 && std::isfinite(pull) ? L("Bu çekiş demiri ", "It bends the iron by ") : L("Mıknatısların çekişi demiri ", "The magnets' pull bends the iron by ")) + say(sway, sway < 0.095 ? 3 : 2) + L(" µm esnetiyor; bir saç teli bunun ", " µm; a hair is ") + say(tidyUp(70.0 / sway), 0) + L(" katı kalınlıkta.", " times as thick.");
+            if (a_.cut == 1 && std::isfinite(pull)) s += L("Oklar, rotorun dişleri nasıl çektiği; en uzunu ", "The arrows are the rotor's pull on the teeth; the longest ") + (lang ? say(std::round(pull / 10.0) * 10.0, 0) + " N. " : say(tidyUp(pull / 9.80665), 0) + " kilogramlık bir ağırlık gibi. ");
+            s += (a_.cut == 1 && std::isfinite(pull) ? L("Bu çekiş demiri ", "It bends the iron by ") : L("Rotorun çekişi demiri ", "The rotor's pull bends the iron by ")) + say(sway, sway < 0.095 ? 3 : 2) + L(" µm esnetiyor; bir saç teli bunun ", " µm; a hair is ") + say(tidyUp(70.0 / sway), 0) + L(" katı kalınlıkta.", " times as thick.");
         } else if (cut) {
             // (said above: what it is cut back for)
         } else if (a_.working() && w.share < 0.25) {
