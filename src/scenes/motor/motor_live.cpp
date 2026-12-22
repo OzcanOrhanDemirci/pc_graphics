@@ -69,18 +69,20 @@ public:
                "nears its limit in twenty seconds and the motor's electronics cut the power. What it can hold for ever is 98 kW at most. The hill with a trailer is "
                "no real road but a test load we chose.")},
             {L("Ne kadar doğru?", "How right is it?"),
-             L("Ölçülmüş motorlara uygulandı. 2004 Prius: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek. 2012 Leaf: 80 kW'ta bir saat sonra "
-               "en sıcak yer 136 °C ölçülmüş, bizde 130. Verimi Prius'ta ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyoruz. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
-               "Put to measured motors. The 2004 Prius: with nothing adjusted, peak torque 8.9% high on average. The 2012 Leaf: 136 °C measured at the hottest "
-               "place after an hour at 80 kW, 130 by our method. The Prius's efficiency comes out 1.0 points too high at heavy load and 6.5 at light load. All comparisons and assumptions are behind key 0 in the scene.")},
+             L("Kendi motorumuz ölçülmedi, yöntem ölçülmüş motorlara uygulandı. 2004 Prius (Oak Ridge, 2007 düzeltmesi): kilitli rotorda tepe tork, hiçbir şey "
+               "ayarlanmadan ortalama %8,9 yüksek; mıknatısın gücü ölçülen gerilimden alınınca fark ortalama %1,7. 2012 Leaf, ölçülen kayıplarıyla: 80 kW'ta bir saat sonra "
+               "en sıcak yer 136 °C, bizde 130. Verimi Prius'ta ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyoruz. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
+               "Our own motor was never measured; the method was put to motors that were. The 2004 Prius (Oak Ridge, 2007 revision): peak torque with the rotor locked "
+               "8.9% high on average with nothing adjusted, 1.7% off with the magnets' strength taken from the measured voltage. The 2012 Leaf, with its measured losses: "
+               "136 °C at the hottest place after an hour at 80 kW, ours 130. The Prius's efficiency comes out 1.0 points too high at heavy load and 6.5 at light load. All comparisons and assumptions are behind key 0 in the scene.")},
             {L("Hareket eden parçada ışık", "Light on parts that move"),
              L("Parçalar hareket ettiği için üstlerine ışık pişirilmez. Her karede ışık yolları OptiX ile yeniden izlenir, kareleri NVIDIA DLSS Ray "
                "Reconstruction birleştirir. Salonun kendi ışığı açılışta bir kez hesaplanır.",
                "Because the parts move, no light is baked onto them. The light paths are traced again every frame with OptiX and NVIDIA DLSS Ray "
                "Reconstruction combines the frames. The hall's own light is computed once at the start.")},
             {L("Teşekkür", "Credits"),
-             L("Prius ölçümleri: Oak Ridge Ulusal Laboratuvarı. Sacın mıknatıslanma eğrisi: thyssenkrupp Steel ürün bilgisi. NVIDIA DLSS (NVIDIA RTX SDK).",
-               "Prius measurements: Oak Ridge National Laboratory. The sheet's magnetisation curve: thyssenkrupp Steel product information. NVIDIA DLSS (NVIDIA RTX SDK).")}};
+             L("Prius ve Leaf ölçümleri: Oak Ridge Ulusal Laboratuvarı ve NREL. Sacın mıknatıslanma eğrisi: thyssenkrupp Steel ürün bilgisi. NVIDIA DLSS (NVIDIA RTX SDK).",
+               "Prius and Leaf measurements: Oak Ridge National Laboratory and NREL. The sheet's magnetisation curve: thyssenkrupp Steel product information. NVIDIA DLSS (NVIDIA RTX SDK).")}};
         i.tags = {L("Mühendislik", "Engineering"), L("Yol izleme", "Path tracing"), L("Sonlu elemanlar", "Finite elements")};
         i.image = "assets/gallery/motor.jpg";
         i.accent = 0xD98A4E;
@@ -904,7 +906,7 @@ public:
                             num = theme::mono(S, 18.0f), src{ui::Font::Sans, S(14.0f), theme::faint(), 0.0f, false};
         const auto fmt = [](double v) {
             const double a = std::fabs(v);
-            return theme::num(v, a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3);
+            return say(v, a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3);
         };
         // what was measured first, then another's solver, then exact solutions; our own second routes in a line each
         const Json& page = a_.checks[size_t(std::clamp(showChecks_ - 1, 0, int(a_.checks.size()) - 1))];
@@ -986,14 +988,15 @@ public:
             const bool brief = rank(r) == 4;
             if (!brief) ui::textWrapped(x + pad, t + S(26.0f), cName - S(20.0f), r["text"][lk].text(), txt, 1.22f);
             const std::string unit = r["unit"].text().empty() ? "" : r["unit"].text() == "um" ? " µm" : " " + r["unit"].text();
-            const auto sized = [&](double v) { return unit == " %" && lang == 0 ? "%" + fmt(v) : fmt(v) + unit; };
+            // (a stiffness of a hundred million has three figures that are known, not nine)
+            const auto sized = [&](double v) { return unit == " %" && lang == 0 ? "%" + fmt(v) : unit == " Nm/rad" && std::fabs(v) >= 1e6 ? fmt(v * 1e-6) + " MNm/rad" : fmt(v) + unit; };
             if (!r["value"].isNull()) ui::text(x1, t, sized(r["value"].number()), num);
             if (!r["reference"].isNull()) ui::text(x2, t, sized(r["reference"].number()), num);
             if (!r["error_pct"].isNull()) {
                 const double e = std::fabs(r["error_pct"].number());
                 ui::TextStyle en = num;
                 en.color = e < 1.0 ? ui::hex(0x9CC79A) : e < 6.0 ? ui::hex(info_.accent) : ui::hex(0xE5764A);
-                ui::text(x3 + S(26.0f), t, (app::lang() == app::Lang::TR ? "%" : "") + (e < 0.005 ? std::string("0") : theme::num(e, e < 1 ? 2 : 1)) + (app::lang() == app::Lang::TR ? "" : "%"), en);
+                ui::text(x3 + S(26.0f), t, std::string(e < 0.005 ? "<" : "") + (app::lang() == app::Lang::TR ? "%" : "") + theme::num(std::max(e, 0.01), e < 1 ? 2 : 1) + (app::lang() == app::Lang::TR ? "" : "%"), en);
             }
             const float sx = x4 + S(22.0f);
             const float kh = ui::textWrapped(sx, t + S(2.0f), sw, kind(r["reference_kind"].text(), r["id"].text()), txt, 1.25f);

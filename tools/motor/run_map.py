@@ -754,8 +754,8 @@ def check_magnets():
     s = drawn()["magnets"][2, 8]                                               # 200 A at 70 degrees, 18,000 rpm
     free, held, long_ = (float(magnet_eddy(s, 1200.0, r, length=x)) for r, x in ((True, None), (False, None), (True, 139.0)))
     return [entry("magnet_eddy", "Mıknatısta girdap kaybı", "Eddy current loss in a magnet", v, ref, "W", 100 * (v / ref - 1), "computed another way", "aynı levha ince bir ızgarada",
-                  f"13 x 17,4 mm'lik tek parça, 7200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da akımların kendi alanı kaybı %{100 * (1 - free / held):.0f} azaltır; bütün mıknatıslar {free:.0f} W, eksen boyunca bölünmeseler {long_:.0f} W olurdu",
-                  f"One piece of 13 x 17.4 mm, 10 mT at 7200 Hz: our closed form against a solution on a grid. At 18,000 rpm the currents' own field takes {100 * (1 - free / held):.0f} % off; all magnets lose {free:.0f} W, undivided along the axis they would lose {long_:.0f} W")]
+                  f"13 × 17,4 mm'lik tek parça, 7200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da, saf sinüs akımla, akımların kendi alanı kaybı %{100 * (1 - free / held):.0f} azaltır; bütün mıknatıslar {free:.0f} W, eksen boyunca bölünmeseler {long_:.0f} W olurdu",
+                  f"One piece of 13 × 17.4 mm, 10 mT at 7200 Hz: our closed form against a solution on a grid. At 18,000 rpm and with a pure sine the currents' own field takes {100 * (1 - free / held):.0f} % off; all magnets lose {free:.0f} W, undivided along the axis they would lose {long_:.0f} W")]
 
 
 def check_seal():
@@ -808,15 +808,15 @@ ASSUMED = dict(
         "Keçenin öbür yanında dişli kutusunun yağı var, 80 °C; keçe kuru çalışsa yanardı",
         "Sargı reçineyle doyurulmuş; telle demir arasındaki ince boşlukta reçine ve hava karışık (0,12 W/mK)",
         "Sacların preste kesilmesi ve gömleğin sıkması demir kaybını 1,3 katına çıkarır",
-        "Eviricinin akımdaki dalgası hesaplandı, frekansı 10 kHz sayıldı. 16 kHz olsa mıknatıslar römorklu yokuşta sınırına 23 değil 32 dakikada varır, o yol yine orada biter",
+        "Eviricinin akımdaki dalgası hesaplandı, frekansı 10 kHz sayıldı. 16 kHz olsa mıknatıslar römorklu yokuşta sınırına 1,4 kat geç varır, o yol yine orada biter",
         "Akım, istenen torku en az toplam kayıpla verecek açıda (800 V ve 500 A içinde)",
         "Her halka çevresi boyunca tek sıcaklıkta; suyun ısınması gömlek boyunca izlenir",
         "Literatürde aralığı olan her değer aralığın ortasından alındı, hiçbiri sonuca göre ayarlanmadı"],
-    en=["Coolant: water and glycol half and half, 65 C at the inlet, 10 litres a minute; the hall's air 25 C",
-        "Beyond the seal stands the gearbox's oil at 80 C; a lip running dry would burn",
+    en=["Coolant: water and glycol half and half, 65 °C at the inlet, 10 litres a minute; the hall's air 25 °C",
+        "Beyond the seal stands the gearbox's oil at 80 °C; a lip running dry would burn",
         "The winding is soaked in resin; in the thin play between wire and iron resin and air are mixed (0.12 W/mK)",
         "Punching the sheets and the sleeve's grip raise the iron's loss 1.3 times",
-        "The ripple the inverter leaves in the current is computed, its frequency taken as 10 kHz. At 16 kHz the magnets would reach their limit on the hill with the trailer in 32 minutes instead of 23, and that road would still end there",
+        "The ripple the inverter leaves in the current is computed, its frequency taken as 10 kHz. At 16 kHz the magnets would take 1.4 times as long to reach their limit on the hill with the trailer, and that road would still end there",
         "The current stands at the angle that gives the torque for the least total loss (within 800 V and 500 A)",
         "Each ring has one temperature round its circumference; the coolant's warming is followed along the sleeve",
         "Every value with a range in the literature is taken from the middle of it, none is fitted to an outcome"])

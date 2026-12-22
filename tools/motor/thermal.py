@@ -1087,7 +1087,7 @@ def check_leaf():
     nrel = "NREL/MP-5400-64941 (2016), https://www.nrel.gov/docs/fy16osti/64941.pdf; OSTI 1860480, Fig. 9, https://www.osti.gov/servlets/purl/1860480"
     ends, bore = q["ends"] - water, q["bore"] - water
     base = "2012 Nissan Leaf motoru (su gömlekli, 48 oluk, 8 kutup); sargısına 567 W doğru akım, 65 °C su, 10 l/dk"
-    base_en = "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 C, 10 l/min"
+    base_en = "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 °C, 10 l/min"
     o = [entry("leaf_ends", "Leaf motoru: sargı başının suya göre ısınması", "Leaf motor: how much its end winding warms over the coolant", ends, 91.4 - ref, "K", 100 * (ends / (91.4 - ref) - 1),
                "published measurement", nrel, base + ". Yöntemimiz o motorun yayımlanmış ölçülerine uygulandı; sargısının iletkenliği ve kâğıdının teması da ölçülmüş değerler",
                base_en + ". Our method on that motor's published sizes; its winding's conductivity and its liner's contact are measured values too"),
@@ -1113,7 +1113,7 @@ def check_leaf():
         o.append(entry(f"leaf_{k}kW", f"Leaf motoru çalışırken, {k} kW: en sıcak yerin suya göre ısınması", f"Leaf motor at work, {k} kW: its hottest place over the coolant", x["ours_C"] - ref, x["measured_C"] - ref, "K",
                        100 * ((x["ours_C"] - ref) / (x["measured_C"] - ref) - 1), "published measurement", src,
                        f"7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen {x['measured_C']:.0f} °C, bizimki {x['ours_C']:.0f} °C; dört güçte {-max(d):.0f} ile {-min(d):.0f} derece düşük",
-                       f"Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured {x['measured_C']:.0f} C, ours {x['ours_C']:.0f} C; over four powers {-max(d):.0f} to {-min(d):.0f} K low",
+                       f"Held for an hour at 7000 rpm, coolant 65 °C; the loss from the measured efficiency, its split between copper and iron assumed. Measured {x['measured_C']:.0f} °C, ours {x['ours_C']:.0f} °C; over four powers {-max(d):.0f} to {-min(d):.0f} K low",
                        table=run, split=f"power factor 1.0 to 0.9 moves the 80 kW point from {lo:.0f} to {hi:.0f} C"))
     t, meas = ORNL_WARMING
     ours = leaf_running(50, minutes=t)
@@ -1302,7 +1302,7 @@ def check_launch():
     hand = R.rho_cu(65.0) * J * J * x / (CU[1] * CU[2])
     return [entry("launch", "Kalkışta bakırın ısınma hızı", "How fast the copper warms at launch", v, hand, "K/s", 100 * (v / hand - 1), "calculated by hand", "ρ J² / (c γ)",
                   f"500 A, 3000 d/dk, ilk yarım saniye; elle: {comma(f'{J / 1e6:.1f}')} A/mm², alternatif akım kaybı {comma(f'{x:.2f}')} katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
-                  f"500 A, 3000 rpm, the first half second; by hand: {J / 1e6:.1f} A/mm2 and alternating current's factor {x:.2f}, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron")]
+                  f"500 A, 3000 rpm, the first half second; by hand: {J / 1e6:.1f} A/mm² and alternating current's factor {x:.2f}, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron")]
 
 
 if __name__ == "__main__":

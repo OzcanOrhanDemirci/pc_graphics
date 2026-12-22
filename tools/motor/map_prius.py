@@ -1053,10 +1053,10 @@ def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, re
         whole["mean_ours_W"], whole["mean_meas_W"], "W", off(whole), "published measurement", src,
         f"428 noktada kaybı az, verimi ortalama {tr(pts(whole))} puan fazla buluyoruz: ağır yükte (200 Nm'nin üstü) {tr(pts(heavy))}, hafif yükte (40 Nm'ye kadar) "
         f"{tr(pts(light))} puan. Testin akımıyla hesaplayınca hafif yükte eksik kalan, dakikada 3.900 tura kadar her hızda hemen hemen aynı: {tr(rest_Nm)} Nm'lik bir "
-        f"sürtünme. Elektrikten gelen bir kayıp hızla büyürdü; bu yağ, kaplin ya da ölçü aletinin sıfırı olabilir. Hangisi olduğunu bilmiyoruz, hesabı ona uydurmadık",
+        f"sürtünme. Sacın kaybı olamaz: aynı motor akımsız dönerken ölçülen demir kaybı orada 0,6 Nm'yi geçmiyor. Yağ, kaplin ya da ölçü aletinin sıfırı olabilir; hangisi olduğunu bilmiyoruz, hesabı ona uydurmadık",
         f"Over 428 points we find too little loss, and efficiency {pts(whole):.1f} points too high on average: {pts(heavy):.1f} at heavy load (above 200 Nm), "
         f"{pts(light):.1f} at light load (up to 40 Nm). With the test's own current, what is missing at light load is nearly the same at every speed up to 3,900 rpm: a drag of "
-        f"{rest_Nm:.1f} Nm. A loss of the electricity's would grow with the speed; this may be the oil, the coupling or the instrument's zero. We do not know which, and nothing was adjusted to it",
+        f"{rest_Nm:.1f} Nm. It cannot be the sheets: the iron loss measured on the same motor turning without current stays under 0.6 Nm there. It may be the oil, the coupling or the instrument's zero; we do not know which, and nothing was adjusted to it",
         left_at_light_load=left, switching_Hz=SWITCHING_HZ,
         with_pwm=whole, without_pwm=reg_opt_nopwm["all"], with_measured_current=reg_meas_pwm["all"], catalogue_magnets_1_0=reg_cat_pwm["all"],
         regions=reg_opt_pwm, regions_measured_current=reg_meas_pwm, speed_torque_table=st_tab, table_scatter=scatter, angle_proof=proof,

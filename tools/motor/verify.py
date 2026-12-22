@@ -85,8 +85,8 @@ def spm():
     rms = float(np.sqrt(np.mean((br - ref)[inner] ** 2) / np.mean(ref[inner] ** 2)))
     return entry("spm", "Oluksuz yüzey mıknatıslı makine", "Slotless surface-magnet machine", b1, r1, "T", 100 * (b1 / r1 - 1), "exact solution",
                  "Zhu, Howe, Bolte, Ackermann, IEEE Trans. Magn. 29(1), 124-135, 1993, https://doi.org/10.1109/20.195557",
-                 f"Kâğıt üstünde kesin çözümü olan bir makinede hava aralığı alanının temel bileşeni; bütün eğri boyunca fark % {100 * rms:.2f}".replace(".", ","),
-                 f"The air-gap field's fundamental in a machine whose exact solution is known; along the whole curve the difference is {100 * rms:.2f} %",
+                 f"Kâğıt üstünde kesin çözümü olan bir makinede hava aralığı alanının temel bileşeni; bütün eğri boyunca fark %{max(100 * rms, 0.01):.2f}'in altında".replace(".", ","),
+                 f"The air-gap field's fundamental in a machine whose exact solution is known; along the whole curve the difference stays under {max(100 * rms, 0.01):.2f} %",
                  curve=dict(angle_deg=th[::16], ours_T=br[::16], exact_T=ref[::16]))
 
 
@@ -245,7 +245,7 @@ def disc():
     ref_u = ref * a / S.STEEL["E"]
     return entry("disc", "Dönen halka", "Spinning ring", v, ref, "MPa", 100 * (v / ref - 1), "exact solution", "Timoshenko, Goodier, Theory of Elasticity, art. 32",
                  f"Rotorun boyunda delikli diskin 18.000 d/dk'da delik kenarındaki çevre gerilmesi; delik büyümesi {1e3 * ub:.2f} µm, formül {1e3 * ref_u:.2f} µm".replace(".", ",").replace("18,000", "18.000"),
-                 f"Hoop stress at the bore of a plain ring of the rotor's size at 18,000 rpm; bore growth {1e3 * ub:.2f} um, by the formula {1e3 * ref_u:.2f} um")
+                 f"Hoop stress at the bore of a plain ring of the rotor's size at 18,000 rpm; bore growth {1e3 * ub:.2f} µm, by the formula {1e3 * ref_u:.2f} µm")
 
 
 def sheet():

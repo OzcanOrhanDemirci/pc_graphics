@@ -18,17 +18,17 @@
    "Keçenin öbür yanında dişli kutusunun yağı var, 80 °C; keçe kuru çalışsa yanardı",
    "Sargı reçineyle doyurulmuş; telle demir arasındaki ince boşlukta reçine ve hava karışık (0,12 W/mK)",
    "Sacların preste kesilmesi ve gömleğin sıkması demir kaybını 1,3 katına çıkarır",
-   "Eviricinin anahtarlaması kayıpları %3 artırır (aynı sınıftan bir motorda ölçülen: %2-4)",
+   "Eviricinin akımdaki dalgası hesaplandı, frekansı 10 kHz sayıldı. 16 kHz olsa mıknatıslar römorklu yokuşta sınırına 1,4 kat geç varır, o yol yine orada biter",
    "Akım, istenen torku en az toplam kayıpla verecek açıda (800 V ve 500 A içinde)",
    "Her halka çevresi boyunca tek sıcaklıkta; suyun ısınması gömlek boyunca izlenir",
    "Literatürde aralığı olan her değer aralığın ortasından alındı, hiçbiri sonuca göre ayarlanmadı"
   ],
   "en": [
-   "Coolant: water and glycol half and half, 65 C at the inlet, 10 litres a minute; the hall's air 25 C",
-   "Beyond the seal stands the gearbox's oil at 80 C; a lip running dry would burn",
+   "Coolant: water and glycol half and half, 65 °C at the inlet, 10 litres a minute; the hall's air 25 °C",
+   "Beyond the seal stands the gearbox's oil at 80 °C; a lip running dry would burn",
    "The winding is soaked in resin; in the thin play between wire and iron resin and air are mixed (0.12 W/mK)",
    "Punching the sheets and the sleeve's grip raise the iron's loss 1.3 times",
-   "The inverter's switching adds 3 % to the losses (measured on a motor of the class: 2 to 4 %)",
+   "The ripple the inverter leaves in the current is computed, its frequency taken as 10 kHz. At 16 kHz the magnets would take 1.4 times as long to reach their limit on the hill with the trailer, and that road would still end there",
    "The current stands at the angle that gives the torque for the least total loss (within 800 V and 500 A)",
    "Each ring has one temperature round its circumference; the coolant's warming is followed along the sleeve",
    "Every value with a range in the literature is taken from the middle of it, none is fitted to an outcome"
@@ -50,7 +50,7 @@
    "source": "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
    "text": {
     "tr": "7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 136 °C, bizimki 130 °C; dört güçte 3 ile 6 derece düşük",
-    "en": "Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 136 C, ours 130 C; over four powers 3 to 6 K low"
+    "en": "Held for an hour at 7000 rpm, coolant 65 °C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 136 °C, ours 130 °C; over four powers 3 to 6 K low"
    },
    "table": [
     {
@@ -103,7 +103,7 @@
    "source": "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
    "text": {
     "tr": "7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 109 °C, bizimki 106 °C; dört güçte 3 ile 6 derece düşük",
-    "en": "Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 109 C, ours 106 C; over four powers 3 to 6 K low"
+    "en": "Held for an hour at 7000 rpm, coolant 65 °C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 109 °C, ours 106 °C; over four powers 3 to 6 K low"
    },
    "table": [
     {
@@ -212,7 +212,7 @@
    "source": "NREL/MP-5400-64941 (2016), https://www.nrel.gov/docs/fy16osti/64941.pdf; OSTI 1860480, Fig. 9, https://www.osti.gov/servlets/purl/1860480",
    "text": {
     "tr": "2012 Nissan Leaf motoru (su gömlekli, 48 oluk, 8 kutup); sargısına 567 W doğru akım, 65 °C su, 10 l/dk. Yöntemimiz o motorun yayımlanmış ölçülerine uygulandı; sargısının iletkenliği ve kâğıdının teması da ölçülmüş değerler",
-    "en": "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 C, 10 l/min. Our method on that motor's published sizes; its winding's conductivity and its liner's contact are measured values too"
+    "en": "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 °C, 10 l/min. Our method on that motor's published sizes; its winding's conductivity and its liner's contact are measured values too"
    }
   },
   {
@@ -230,7 +230,7 @@
    "source": "NREL/MP-5400-64941 (2016), https://www.nrel.gov/docs/fy16osti/64941.pdf; OSTI 1860480, Fig. 9, https://www.osti.gov/servlets/purl/1860480",
    "text": {
     "tr": "2012 Nissan Leaf motoru (su gömlekli, 48 oluk, 8 kutup); sargısına 567 W doğru akım, 65 °C su, 10 l/dk: sac, gömleğe sıkı geçme ve su filmi, hepsi bizim değerlerimizle",
-    "en": "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 C, 10 l/min: sheets, the fit in the jacket and the coolant's film, all with our own values"
+    "en": "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 °C, 10 l/min: sheets, the fit in the jacket and the coolant's film, all with our own values"
    }
   },
   {
@@ -560,8 +560,8 @@
    "error_pct": 0.0135893,
    "source": "aynı levha ince bir ızgarada",
    "text": {
-    "tr": "13 x 17,4 mm'lik tek parça, 7200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da akımların kendi alanı kaybı %18 azaltır; bütün mıknatıslar 8 W, eksen boyunca bölünmeseler 11 W olurdu",
-    "en": "One piece of 13 x 17.4 mm, 10 mT at 7200 Hz: our closed form against a solution on a grid. At 18,000 rpm the currents' own field takes 18 % off; all magnets lose 8 W, undivided along the axis they would lose 11 W"
+    "tr": "13 × 17,4 mm'lik tek parça, 7200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da, saf sinüs akımla, akımların kendi alanı kaybı %18 azaltır; bütün mıknatıslar 8 W, eksen boyunca bölünmeseler 11 W olurdu",
+    "en": "One piece of 13 × 17.4 mm, 10 mT at 7200 Hz: our closed form against a solution on a grid. At 18,000 rpm and with a pure sine the currents' own field takes 18 % off; all magnets lose 8 W, undivided along the axis they would lose 11 W"
    }
   },
   {
@@ -644,7 +644,7 @@
    "source": "ρ J² / (c γ)",
    "text": {
     "tr": "500 A, 3000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
-    "en": "500 A, 3000 rpm, the first half second; by hand: 27.6 A/mm2 and alternating current's factor 1.07, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron"
+    "en": "500 A, 3000 rpm, the first half second; by hand: 27.6 A/mm² and alternating current's factor 1.07, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron"
    }
   },
   {

@@ -71,7 +71,7 @@ KINDS = dict(current_rms_A="given", current_angle_deg="computed", torque_avg_Nm=
 ASSUMPTIONS = dict(
     en=["two-dimensional: no end windings, no axial flux; the four packs are separate slices",
         "no eddy currents; the sheet's 50 Hz curve; cut edges as good as the sheet",
-        "magnets at 100 C on a straight line, uniform", "sinusoidal phase currents, spread evenly over each conductor",
+        "magnets at 100 °C on a straight line, uniform", "sinusoidal phase currents, spread evenly over each conductor",
         "beyond 1.8 T the law of approach to saturation, fitted to the last two published points"],
     tr=["iki boyutlu: sargı başları ve eksenel akı yok; dört paket ayrı birer dilim",
         "girdap akımı yok; sacın 50 Hz eğrisi; kesim kenarları sacın kendisi kadar iyi sayıldı",
