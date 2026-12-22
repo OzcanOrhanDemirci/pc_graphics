@@ -61,11 +61,11 @@ public:
                "The field wants that bridge gone, the centrifugal force wants it there.")},
             {L("Çalışan motor", "The motor at work"),
              L("Bir arabayı dört yolda yürütür, beşincide test tezgâhında tam yükte çalışır. Her kayıp yeriyle hesaplanır, yaklaşık 900 düğümlü bir ısı ağı "
-               "her karede ilerler, rotorun her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tepe gücü 226 kW'tır: tam yükte sargı yirmi saniyede "
+               "her karede ilerler, rotorun her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tepe gücü 229 kW'tır: tam yükte sargı yirmi saniyede "
                "sınırına yaklaşır, motorun elektroniği gücü kısar. Durmadan verebildiği en çok 98 kW'tır. Römorklu yokuş gerçek bir yol değil, bizim seçtiğimiz "
                "bir sınama yüküdür.",
                "It drives a car along four roads and in the fifth runs on a test bench at full load. Every loss is computed at its place, a heat network of some 900 "
-               "nodes moves on with every frame, and the rotor's pull on each tooth and the iron's answer are found. Its peak power is 226 kW: at full load the winding "
+               "nodes moves on with every frame, and the rotor's pull on each tooth and the iron's answer are found. Its peak power is 229 kW: at full load the winding "
                "nears its limit in twenty seconds and the motor's electronics cut the power. What it can hold for ever is 98 kW at most. The hill with a trailer is "
                "no real road but a test load we chose.")},
             {L("Ne kadar doğru?", "How right is it?"),
@@ -763,8 +763,8 @@ public:
                 // and nothing before it (the power goes to the quieter line)
                 const std::string min = say(std::round(r.lasted() / 60.0), 0), up = say(std::round(r.climbed() / 100.0) * 100.0, 0), now = say(std::round(r.kmh()), 0);
                 const bool rotor = h.id == "magnet";     // (they lie inside it, out of sight)
-                s = lang ? "The car climbed " + up + " metres in " + min + " minutes, then " + h.name[1] + (rotor ? " in the rotor" : "") + " grew too hot: the motor's electronics cut the power to protect " + (rotor ? "them" : "it") + ", now " + now + " km/h. "
-                         : "Araba " + min + " dakikada " + up + " metre tırmandı, sonra " + (rotor ? "rotordaki " : "") + h.name[0] + " çok ısındı: motorun elektroniği " + (rotor ? "onları" : "onu") + " korumak için gücü kıstı, hız saatte " + now + " kilometreye indi. ";
+                s = lang ? "The car climbed " + up + " metres in " + min + " minutes, then " + (rotor ? std::string("the rotor's magnets") : h.name[1]) + " grew too hot: the electronics cut the power to protect " + (rotor ? "them" : "it") + ", now " + now + " km/h. "
+                         : "Araba " + min + " dakikada " + up + " metre tırmandı, " + (rotor ? "rotordaki " : "") + h.name[0] + " çok ısındı: motorun elektroniği " + (rotor ? "onları" : "onu") + " korumak için gücü kıstı, hız " + now + " km/sa'e indi. ";
                 figures = std::string(L("Bu yokuş gerçek bir yol değil, bizim seçtiğimiz bir sınama yükü. ", "This hill is no real road but a test load we chose. ")) +
                           (lang ? say(std::round(r.rpm() / 10.0) * 10.0, 0) + " rpm, " + say(std::fabs(r.torque()), 0) + " Nm, " : "Dakikada " + say(std::round(r.rpm() / 10.0) * 10.0, 0) + " tur, " + say(std::fabs(r.torque()), 0) + " Nm tork, ") +
                           say(r.value("kW"), 0) + " kW; " + h.name[lang] + " " + say(h.value, 0) + " °C (" + limit(h) + "). ";
@@ -781,7 +781,7 @@ public:
                              : L("Bakırdaki akım dönen bir alan kurar, rotor onunla birlikte döner.", "The current in the copper sets up a turning field and the rotor turns in step with it.");
         else if (v == 2 && std::isfinite(bridge) && std::isfinite(bore))
             // two strains that are not one: the tight fit's, there at rest already, and the spin's, which grows with the square of the speed
-            s += L("Rotor mile sıkı geçtiği için dururken de gergindir: göbeğindeki parlak halka ", "The rotor sits tight on the shaft and is strained at rest already: the bright ring at its bore ") + say(bore, 0) +
+            s += L("Rotor mile sıkı geçtiği için dururken de gergindir: göbeğindeki parlak halka ", "The rotor sits tight on the shaft and is under stress at rest already: the bright ring at its bore ") + say(bore, 0) +
                  L(" MPa. Dönüş, dış kenardaki ince köprüyü ", " MPa. The spin has taken the thin bridge at the rim from ") + say(r.value("stress.bridge_rest"), 0) + L("'dan ", " to ") + say(bridge, 0) +
                  L(" MPa'ya çıkardı; sac oda sıcaklığında 420'de kalıcı uzamaya başlar, sıcakta daha erken.", " MPa; at room temperature the sheet starts to stretch for good at 420, sooner when hot.");
         else if (v == 3 && hasHeat()) {

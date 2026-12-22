@@ -658,7 +658,7 @@ the hairpins slide out, the stack opens into its sheets. Turned back, the motor 
   through them. For the trembling it is the eye's ray that is moved back by the displacement of what it meets, so 13.7 million
   triangles sway without one vertex being written.
 - **The magnetic field, solved.** Nonlinear finite elements of our own: at the peak, held for seconds, 350 Nm at 500 A rms and
-  226 kW at the shaft. Without end the motor can give 98 kW at most, by our heat network with coolant at 65 °C. The section shows
+  229 kW at the shaft. Without end the motor can give 98 kW at most, by our heat network with coolant at 65 °C. The section shows
   flux density and flux lines turning with the rotor at eight computed loads.
 - **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm. At 420 the steel starts to stretch
   for good (it breaks at 572); at 1.2 times that speed the bridge just reaches it, with no margin left. That limit is the one at

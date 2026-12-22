@@ -648,7 +648,7 @@ döner.
   Titreşimde gözün ışını, değdiği parçanın yer değiştirmesi kadar geri kaydırılır: 13,7 milyon üçgen, tek bir köşesi yazılmadan
   salınır.
 - **Manyetik alan çözüldü.** Kendi yazdığımız doğrusal olmayan sonlu elemanlar: yalnız saniyeler süren tepe yükte, 500 A etkin
-  akımla 350 Nm ve milde 226 kW. Motorun durmadan verebildiği, ısı ağımıza göre ve 65 °C suyla, en çok 98 kW. Kesitte akı
+  akımla 350 Nm ve milde 229 kW. Motorun durmadan verebildiği, ısı ağımıza göre ve 65 °C suyla, en çok 98 kW. Kesitte akı
   yoğunluğu ve akı çizgileri, hesaplanmış sekiz yükte rotorla birlikte döner.
 - **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa. Çelik 420'de kalıcı uzamaya başlar
   (572'de kopar); 1,2 kat hızda köprü tam o sınıra varır, pay kalmaz. Bu, oda sıcaklığının sınırıdır: benzer saclar 120 °C'de

@@ -59,9 +59,9 @@
 
 Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` ve `stress.json`'da; hepsi bizim hesabımız:
 
-- **Tepede** 500 A etkin akımla 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.300 d/dk'da milde 226 kW (hava
-  aralığında 230), 18.000 d/dk'da 130 kW. Tam yükte sargı yirmi saniyede sınırına yaklaşır. **Durmadan** (65 °C su, ısı ağı): en
-  çok 98 kW, 10.000-11.000 d/dk'da; 1.000 d/dk'ya kadar 180 Nm.
+- **Tepede** 500 A etkin akımla 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.500 d/dk'da milde 229 kW (tam yük
+  tezgâhında, 6.300 d/dk'da, 226), 18.000 d/dk'da 130 kW. Tam yükte sargı yirmi saniyede sınırına yaklaşır. **Durmadan** (65 °C
+  su, ısı ağı): en çok 98 kW, 10.000-11.000 d/dk'da; 1.000 d/dk'ya kadar 180 Nm.
 - Rotor sacında 18.000 d/dk'da en çok 332 MPa (köprüde 318); sac 420'de kalıcı uzamaya başlar (kopması 572). 1,2 kat aşırı hızda
   köprü tam o sınırda (421): pay yok. Bu, oda sıcaklığının sınırıdır; benzer saclar 120 °C'de %7-17'sini yitiriyor (Materials
   2024, 17, 1936), rotorun ısısı hesapta yok.
