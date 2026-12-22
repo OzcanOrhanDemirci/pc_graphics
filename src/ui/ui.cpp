@@ -12,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <unordered_map>
 
 namespace ui {
 namespace gl {
@@ -751,42 +752,55 @@ float measure(const std::string& utf8, const TextStyle& s) {
     return layout(decode(s.upper ? upperTR(utf8) : utf8), s, b, 0, 0, false);
 }
 
-static float wrapped(bool draw, float x, float y, float width, const std::string& utf8, const TextStyle& s, float lineSpacing, int maxLines) {
-    const float lh = lineHeight(s) * lineSpacing;
+// a text broken into lines no wider than `width`. Kept: measuring grows with the square of a paragraph's length, and a page of
+// small print asked every frame took 10 ms of it. (Texts with live numbers in them are new each time: the store is emptied
+// when it is full)
+static const std::vector<std::string>& broken(float width, const std::string& utf8, const TextStyle& s, int maxLines) {
+    static std::unordered_map<std::string, std::vector<std::string>> kept;
+    static const std::vector<std::string> none;
+    if (!bake(s.font, s.size)) return none;
+    char k[96];
+    std::snprintf(k, sizeof(k), "%d|%.3f|%.4f|%d|%.2f|%d|", int(s.font), s.size, s.tracking, int(s.upper), width, maxLines);
+    const std::string id = k + utf8;
+    const auto at = kept.find(id);
+    if (at != kept.end()) return at->second;
+    if (kept.size() > 4096) kept.clear();
+    std::vector<std::string>& lines = kept[id];
     std::string line, word;
-    float yy = y;
-    int lines = 0;
-    auto flush = [&](bool last) {
-        if (maxLines > 0 && lines == maxLines - 1 && !last) {
-            if (draw) text(x, yy, line + "…", s);
-            ++lines;
+    const auto flush = [&] {
+        if (maxLines > 0 && int(lines.size()) == maxLines - 1) {
+            lines.push_back(line + "…");
             return false;
         }
-        if (draw) text(x, yy, line, s);
-        yy += lh;
-        ++lines;
+        lines.push_back(line);
         line.clear();
         return true;
     };
-    const std::string src = utf8 + " ";
-    for (size_t i = 0; i < src.size(); ++i) {
-        const char c = src[i];
-        if (c == ' ' || c == '\n') {
-            const std::string cand = line.empty() ? word : line + " " + word;
-            if (!line.empty() && measure(cand, s) > width) {
-                if (!flush(false)) return yy - y + lh;
-                line = word;
-            } else {
-                line = cand;
-            }
-            word.clear();
-            if (c == '\n') { if (!flush(false)) return yy - y + lh; }
-        } else {
+    for (const char c : utf8 + " ") {
+        if (c != ' ' && c != '\n') {
             word += c;
+            continue;
         }
+        const std::string cand = line.empty() ? word : line + " " + word;
+        if (!line.empty() && measure(cand, s) > width) {
+            if (!flush()) return lines;
+            line = word;
+        } else {
+            line = cand;
+        }
+        word.clear();
+        if (c == '\n' && !flush()) return lines;
     }
-    if (!line.empty()) flush(true);
-    return yy - y;
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+static float wrapped(bool draw, float x, float y, float width, const std::string& utf8, const TextStyle& s, float lineSpacing, int maxLines) {
+    const float lh = lineHeight(s) * lineSpacing;
+    const std::vector<std::string>& lines = broken(width, utf8, s, maxLines);
+    if (draw)
+        for (size_t k = 0; k < lines.size(); ++k) text(x, y + float(k) * lh, lines[k], s);
+    return float(lines.size()) * lh;
 }
 
 float textWrapped(float x, float y, float width, const std::string& utf8, const TextStyle& s, float lineSpacing, int maxLines) {
