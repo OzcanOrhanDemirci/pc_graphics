@@ -257,7 +257,7 @@ def sheet():
         _, _, o = R.run(D.MAX_RPM, None)
         rows.append(dict(size_at_bridge_mm=fine, nodes=len(R.mesh.P), bridge_MPa=o["peak"]["bridge"]["von_mises"], post_MPa=o["peak"]["post"]["von_mises"]))
     a, b = rows[1]["bridge_MPa"], rows[2]["bridge_MPa"]
-    out = [entry("sheet_mesh", "Köprüdeki gerilme: ağ sıklığı", "Stress in the bridge: mesh density", a, b, "MPa", 100 * (a / b - 1), "computed another way",
+    out = [entry("sheet_mesh", "Köprüdeki gerilme, yalnız dönüşten: ağ sıklığı", "Stress in the bridge, from the spin alone: mesh density", a, b, "MPa", 100 * (a / b - 1), "computed another way",
                  "üç ağ", "Köprünün dibindeki en büyük gerilme üç ağda aynı kalmalı", "The peak at the bridge's root must stay the same on three meshes", table=rows)]
     # by hand: the mean stress in the post's and the bridge's section against the load, from the solution itself
     h = R.section_forces(D.MAX_RPM)
@@ -282,7 +282,7 @@ def sheet():
     n = np.array([-sin(ph), np.cos(ph)])
     tx = st[:, 0] * n[0] + st[:, 2] * n[1]
     Fb = float(-np.trapezoid(tx, rr))
-    out.append(entry("sheet_hand", "Kutup parçasını tutan kuvvet", "The force that holds the pole piece", Fp + Fb, h["force_N_per_mm"], "N/mm", 100 * ((Fp + Fb) / h["force_N_per_mm"] - 1),
+    out.append(entry("sheet_hand", "Yarım kutup parçasını tutan kuvvet", "The force that holds half a pole piece", Fp + Fb, h["force_N_per_mm"], "N/mm", 100 * ((Fp + Fb) / h["force_N_per_mm"] - 1),
                      "calculated by hand", "kütle x yarıçap x ω²", "Orta direk ile köprünün kesitlerinde gerilmenin toplamı, kutup parçası ile mıknatısın merkezkaç kuvvetine eşit olmalı",
                      "The stress summed over the post's and the bridge's sections must equal the centrifugal force of pole piece and magnet", post_N_per_mm=Fp, bridge_N_per_mm=Fb))
     return out

@@ -49,8 +49,8 @@
    "error_pct": -8.65013,
    "source": "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
    "text": {
-    "tr": "7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 136 °C, bizimki 130 °C; dört güçte 3 ile 6 derece düşük",
-    "en": "Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 136 C, ours 130 C; over four powers 3 to 6 K low"
+    "tr": "7.000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 136 °C, bizimki 130 °C; dört güçte 3 ile 6 derece düşük",
+    "en": "Held for an hour at 7,000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 136 C, ours 130 C; over four powers 3 to 6 K low"
    },
    "table": [
     {
@@ -102,8 +102,8 @@
    "error_pct": -5.87782,
    "source": "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
    "text": {
-    "tr": "7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 109 °C, bizimki 106 °C; dört güçte 3 ile 6 derece düşük",
-    "en": "Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 109 C, ours 106 C; over four powers 3 to 6 K low"
+    "tr": "7.000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 109 °C, bizimki 106 °C; dört güçte 3 ile 6 derece düşük",
+    "en": "Held for an hour at 7,000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 109 C, ours 106 C; over four powers 3 to 6 K low"
    },
    "table": [
     {
@@ -302,8 +302,8 @@
    "error_pct": -0.020158,
    "source": "ORNL, T. Burress, APE006, 2013, p. 11, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
    "text": {
-    "tr": "Bizimki 6000 d/dk ve 50 Nm'de; Leaf motorunda ölçülen en iyi bölge 5000-9000 d/dk arasında %97'nin biraz üstü. Aynı motor değil: bu yalnız doğru yerde olduğumuzu gösterir; evirici dalgasının payı ikisinde de var",
-    "en": "Ours at 6000 rpm and 50 Nm; the best region measured on the Leaf's motor is a little over 97 % between 5000 and 9000 rpm. Not the same machine: it only shows we stand in the right place; both hold the inverter's ripple"
+    "tr": "Bizimki 6.000 d/dk ve 50 Nm'de; Leaf motorunda ölçülen en iyi bölge 5.000-9.000 d/dk arasında %97'nin biraz üstü. Aynı motor değil: bu yalnız doğru yerde olduğumuzu gösterir; evirici dalgasının payı ikisinde de var",
+    "en": "Ours at 6,000 rpm and 50 Nm; the best region measured on the Leaf's motor is a little over 97 % between 5,000 and 9,000 rpm. Not the same machine: it only shows we stand in the right place; both hold the inverter's ripple"
    }
   },
   {
@@ -320,8 +320,8 @@
    "error_pct": -19.0378,
    "source": "ORNL/TM-2004/185 rev. 2007, Fig. 15, https://www.osti.gov/servlets/purl/921782",
    "text": {
-    "tr": "2004 Toyota Prius motoru akımsız dönerken, 6000 d/dk; mıknatıs gücü ölçülen gerilimden alındı. On iki hızın ortalamasında ölçümden %17 az. Mıknatıs katalogdaki gibi alınırsa 526 W çıkar: ölçüm ikisinin arasında",
-    "en": "The 2004 Toyota Prius motor turning without current, 6000 rpm; magnet strength from the measured voltage. Over twelve speeds 17 % low on average. With the magnets as catalogued it is 526 W: the measurement lies between the two"
+    "tr": "2004 Toyota Prius motoru akımsız dönerken, 6.000 d/dk; mıknatıs gücü ölçülen gerilimden alındı. On iki hızın ortalamasında ölçümden %17 az. Mıknatıs katalogdaki gibi alınırsa 526 W çıkar: ölçüm ikisinin arasında",
+    "en": "The 2004 Toyota Prius motor turning without current, 6,000 rpm; magnet strength from the measured voltage. Over twelve speeds 17 % low on average. With the magnets as catalogued it is 526 W: the measurement lies between the two"
    },
    "curve": {
     "rpm": [
@@ -407,8 +407,8 @@
    "error_pct": -6.575,
    "source": "Knauder, Allmaier, Sander, Sams, Measurement of the Crankshaft Seals Friction Losses, 2019, https://engrxiv.org/preprint/view/873",
    "text": {
-    "tr": "Kullandığımız formül (ISO/TR 14179-1) bir otomobil motorunun iki krank keçesinde (90 ve 55 mm, floro-kauçuk); 2000 d/dk üstünde ölçülen tork hızdan bağımsız, 0,56-0,60 Nm",
-    "en": "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2000 rpm: 0.56 to 0.60 Nm, whatever the speed"
+    "tr": "Kullandığımız formül (ISO/TR 14179-1) bir otomobil motorunun iki krank keçesinde (90 ve 55 mm, floro-kauçuk); 2.000 d/dk üstünde ölçülen tork hızdan bağımsız, 0,56-0,60 Nm",
+    "en": "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2,000 rpm: 0.56 to 0.60 Nm, whatever the speed"
    }
   },
   {
@@ -560,8 +560,8 @@
    "error_pct": 0.0135893,
    "source": "aynı levha ince bir ızgarada",
    "text": {
-    "tr": "13 x 17,4 mm'lik tek parça, 7200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da akımların kendi alanı kaybı %18 azaltır; bütün mıknatıslar 8 W, eksen boyunca bölünmeseler 11 W olurdu",
-    "en": "One piece of 13 x 17.4 mm, 10 mT at 7200 Hz: our closed form against a solution on a grid. At 18,000 rpm the currents' own field takes 18 % off; all magnets lose 8 W, undivided along the axis they would lose 11 W"
+    "tr": "13 x 17,4 mm'lik tek parça, 7.200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da akımların kendi alanı kaybı %18 azaltır; bütün mıknatıslar 8 W, eksen boyunca bölünmeseler 11 W olurdu",
+    "en": "One piece of 13 x 17.4 mm, 10 mT at 7,200 Hz: our closed form against a solution on a grid. At 18,000 rpm the currents' own field takes 18 % off; all magnets lose 8 W, undivided along the axis they would lose 11 W"
    }
   },
   {
@@ -643,8 +643,8 @@
    "error_pct": -2.43736,
    "source": "ρ J² / (c γ)",
    "text": {
-    "tr": "500 A, 3000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
-    "en": "500 A, 3000 rpm, the first half second; by hand: 27.6 A/mm2 and alternating current's factor 1.07, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron"
+    "tr": "500 A, 3.000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
+    "en": "500 A, 3,000 rpm, the first half second; by hand: 27.6 A/mm2 and alternating current's factor 1.07, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron"
    }
   },
   {
@@ -661,8 +661,8 @@
    "error_pct": -4.71068e-10,
    "source": "Enerji korunumu",
    "text": {
-    "tr": "Kayıpların toplamı, çıkan ısıya eşit olmalı: suya 3321 W, dişli kutusunun yağına 94 W, salonun havasına 207 W",
-    "en": "The losses' sum must equal the heat that leaves: 3321 W with the coolant, 94 W into the gearbox's oil, 207 W into the hall's air"
+    "tr": "Kayıpların toplamı, çıkan ısıya eşit olmalı: suya 3.321 W, dişli kutusunun yağına 94 W, salonun havasına 207 W",
+    "en": "The losses' sum must equal the heat that leaves: 3,321 W with the coolant, 94 W into the gearbox's oil, 207 W into the hall's air"
    }
   },
   {

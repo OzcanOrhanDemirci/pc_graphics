@@ -1257,8 +1257,8 @@
    "error_pct": 19.7898,
    "source": "ORNL/TM-2004/185 rev. 2007, Fig. 13; ORNL/TM-2004/247, Table 3.4",
    "text": {
-    "tr": "6000 d/dk'da akımsız, fazlar arası etkin gerilim, 25 °C. Onların aralıkta ölçtüğü akı da bizimkinden aynı oranda düşük; mıknatısların yerinde tam mıknatıslanmamış olması ve iki uçtan kaçan akı olası nedenler",
-    "en": "Line voltage without current at 6000 rpm, rms, 25 C. The flux they measured in the gap is lower than ours by the same share; magnets not fully magnetised in place and flux lost at the two ends are the likely causes"
+    "tr": "6.000 d/dk'da akımsız, fazlar arası etkin gerilim, 25 °C. Onların aralıkta ölçtüğü akı da bizimkinden aynı oranda düşük; mıknatısların yerinde tam mıknatıslanmamış olması ve iki uçtan kaçan akı olası nedenler",
+    "en": "Line voltage without current at 6,000 rpm, rms, 25 C. The flux they measured in the gap is lower than ours by the same share; magnets not fully magnetised in place and flux lost at the two ends are the likely causes"
    },
    "peak_V": 969.164,
    "measured_peak_V": 850.0,
@@ -1294,7 +1294,10 @@
    "reference_kind": "computed another way",
    "unit": "Nm",
    "error_pct": 0.000209128,
-   "source": "Enerji korunumu: ortalama tork = (3/2) p (ψd iq - ψq id)",
+   "source": {
+    "tr": "Enerji korunumu: ortalama tork = (3/2) p (ψd iq - ψq id)",
+    "en": "energy: mean torque = (3/2) p (ψd iq - ψq id)"
+   },
    "text": {
     "tr": "Bir çevrim boyunca hava aralığından geçen güç, sargıya giren güce eşit olmalı; iki sayı çözümün başka yerlerinden gelir",
     "en": "Over a cycle the power through the air gap must equal the power into the winding; the two numbers come from different places of the solution"
@@ -1312,7 +1315,10 @@
    "reference_kind": "computed another way",
    "unit": "Nm",
    "error_pct": -0.000240218,
-   "source": "Sanal iş ilkesi",
+   "source": {
+    "tr": "Sanal iş ilkesi",
+    "en": "the principle of virtual work"
+   },
    "text": {
     "tr": "Akımlar dondurulup rotor 0,1° döndürüldüğünde depolanan koenerjinin değişimi, tek bir konumda",
     "en": "Change of the stored co-energy when the rotor turns 0.1 degree at frozen currents, at one position"
@@ -1330,7 +1336,10 @@
    "reference_kind": "computed another way",
    "unit": "Nm",
    "error_pct": -0.00433389,
-   "source": "ağ boyutu çarpanı 1.6, 1.25, 1.0, 0.8, 0.65",
+   "source": {
+    "tr": "ağ boyutu çarpanı 1.6, 1.25, 1.0, 0.8, 0.65",
+    "en": "mesh size factors 1.6, 1.25, 1.0, 0.8, 0.65"
+   },
    "text": {
     "tr": "Aynı nokta daha seyrek ve daha sık ağlarda: sayı ağdan bağımsız olmalı",
     "en": "The same point on coarser and finer meshes: the number must not depend on the mesh"
@@ -1372,8 +1381,8 @@
    "error_pct": 0.00142169,
    "source": "NGSolve 6.2.2608, TU Wien, https://ngsolve.org",
    "text": {
-    "tr": "Aynı anın torku, bizim yazmadığımız açık bir çözücüde: bütün makine, 235085 üçgen, Akı bağlarında en büyük fark % 0,20",
-    "en": "The torque of the same instant in an open solver we did not write: the whole machine, 235085 triangles. Largest difference in the flux linkages 0.20 %"
+    "tr": "Aynı anın torku, bizim yazmadığımız açık bir çözücüde: bütün makine, 235.085 üçgen, akı bağlarında en büyük fark % 0,20",
+    "en": "The torque of the same instant in an open solver we did not write: the whole machine, 235,085 triangles. Largest difference in the flux linkages 0.20 %"
    },
    "operating_point": {
     "I_rms_A": 500.0,
@@ -1393,7 +1402,10 @@
    "reference_kind": "calculated by hand",
    "unit": "Wb",
    "error_pct": -11.2005,
-   "source": "Mıknatısın yük doğrusu, Carter katsayısı, köprüler 2,0 T'da doymuş kaçak",
+   "source": {
+    "tr": "Mıknatısın yük doğrusu, Carter katsayısı, köprüler 2,0 T'da doymuş kaçak",
+    "en": "the magnet's load line, Carter's coefficient, bridges leaking at a saturated 2.0 T"
+   },
    "text": {
     "tr": "Kâğıt üstünde mıknatıs devresi; demirin kendi direncini saymaz, bu yüzden biraz yüksek çıkar",
     "en": "The magnet circuit on paper; it leaves out the iron's own reluctance, so it comes out a little high"
@@ -1411,7 +1423,10 @@
    "reference_kind": "calculated by hand",
    "unit": "Nm",
    "error_pct": -16.505,
-   "source": "Elektrik yüklemesi x dişlerin taşıyabildiği akı",
+   "source": {
+    "tr": "Elektrik yüklemesi x dişlerin taşıyabildiği akı",
+    "en": "electric loading x the flux the teeth can carry"
+   },
    "text": {
     "tr": "Çevrede 155 kA/m akım ile dişler 1,95 T'dayken aralıktan geçen akının çarpımı; kabaca aynı yerde olmalı",
     "en": "155 kA/m of current round the bore times the flux that passes when the teeth stand at 1.95 T; it should land in the same place"
@@ -1439,8 +1454,8 @@
   {
    "id": "sheet_mesh",
    "name": {
-    "tr": "Köprüdeki gerilme: ağ sıklığı",
-    "en": "Stress in the bridge: mesh density"
+    "tr": "Köprüdeki gerilme, yalnız dönüşten: ağ sıklığı",
+    "en": "Stress in the bridge, from the spin alone: mesh density"
    },
    "value": 284.111,
    "value_kind": "computed",
@@ -1448,7 +1463,10 @@
    "reference_kind": "computed another way",
    "unit": "MPa",
    "error_pct": -0.0328131,
-   "source": "üç ağ",
+   "source": {
+    "tr": "üç ağ",
+    "en": "three meshes"
+   },
    "text": {
     "tr": "Köprünün dibindeki en büyük gerilme üç ağda aynı kalmalı",
     "en": "The peak at the bridge's root must stay the same on three meshes"
@@ -1477,8 +1495,8 @@
   {
    "id": "sheet_hand",
    "name": {
-    "tr": "Kutup parçasını tutan kuvvet",
-    "en": "The force that holds the pole piece"
+    "tr": "Yarım kutup parçasını tutan kuvvet",
+    "en": "The force that holds half a pole piece"
    },
    "value": 391.244,
    "value_kind": "computed",
@@ -1486,7 +1504,10 @@
    "reference_kind": "calculated by hand",
    "unit": "N/mm",
    "error_pct": 1.97218,
-   "source": "kütle x yarıçap x ω²",
+   "source": {
+    "tr": "kütle x yarıçap x ω²",
+    "en": "mass x radius x ω²"
+   },
    "text": {
     "tr": "Orta direk ile köprünün kesitlerinde gerilmenin toplamı, kutup parçası ile mıknatısın merkezkaç kuvvetine eşit olmalı",
     "en": "The stress summed over the post's and the bridge's sections must equal the centrifugal force of pole piece and magnet"

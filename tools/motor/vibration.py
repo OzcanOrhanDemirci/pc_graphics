@@ -1251,7 +1251,7 @@ def checks(log=print):
     ex = ring_exact(0, R_, h, 200e3, 0.29, 7600e-12)
     f, x = natural(plain_ring(R_, h, mat), 0, 6)
     v = float(f[breathing(plain_ring(R_, h, mat), f, x)[0]])
-    out.append(entry("ring_breathing", "Düz halkanın soluması", "Breathing of a plain ring", v, ex, "Hz", 100 * (v / ex - 1), "exact solution", "Bessel functions, plane stress; J. W. S. Rayleigh, Theory of Sound",
+    out.append(entry("ring_breathing", "Düz halkanın soluması", "Breathing of a plain ring", v, ex, "Hz", 100 * (v / ex - 1), "exact solution", dict(tr="Rayleigh, Theory of Sound; düzlem gerilme, Bessel işlevleriyle", en="Rayleigh, Theory of Sound; plane stress, by Bessel functions"),
                      "Statorun sırtı kadar kalın (16,5 mm) düz bir çelik halkanın genişleyip daraldığı frekans; kesin çözümü vardır", "The frequency at which a plain steel ring as thick as the stator's back (16.5 mm) grows and shrinks; "
                      "its exact answer is known"))
     thin = 2.0

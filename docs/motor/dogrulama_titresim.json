@@ -47,7 +47,10 @@
    "reference_kind": "exact solution",
    "unit": "Hz",
    "error_pct": 7.17685e-06,
-   "source": "Bessel functions, plane stress; J. W. S. Rayleigh, Theory of Sound",
+   "source": {
+    "tr": "Rayleigh, Theory of Sound; düzlem gerilme, Bessel işlevleriyle",
+    "en": "Rayleigh, Theory of Sound; plane stress, by Bessel functions"
+   },
    "text": {
     "tr": "Statorun sırtı kadar kalın (16,5 mm) düz bir çelik halkanın genişleyip daraldığı frekans; kesin çözümü vardır",
     "en": "The frequency at which a plain steel ring as thick as the stator's back (16.5 mm) grows and shrinks; its exact answer is known"
@@ -83,7 +86,10 @@
    "reference_kind": "computed another way",
    "unit": "Hz",
    "error_pct": 0.01108,
-   "source": "üç ağ / three meshes",
+   "source": {
+    "tr": "üç ağ",
+    "en": "three meshes"
+   },
    "text": {
     "tr": "Bütün motorun soluma frekansı üç ağda aynı kalmalı",
     "en": "The breathing frequency of the whole assembly must stay the same on three meshes"
