@@ -1,0 +1,844 @@
+"""Scene "motor": the motor at work, second half: the heat. A network of temperatures generated from dims.py, solved here and,
+frame by frame, by the scene.
+
+    python tools/motor/thermal.py                assets/motor/gen/run_thermal.json, then every duty: after the pull-away, settled,
+                                                 what limits, and the torque the motor could hold for ever at each speed
+    python tools/motor/thermal.py --sens         every uncertain value to the ends of its published range: which one moves what
+    python tools/motor/thermal.py --check        the checks, into docs/motor/dogrulama_isi.json
+
+run_map.py's losses go in. RUNNING.md is the agreement on the files.
+
+THE NETWORK. Every body that is round is cut into rings over its radius and its length ("domain": a tensor grid of nodes, the
+outermost nodes on the body's surfaces); a node stands for its ring's whole circumference, so a tooth and the copper beside it
+are two domains at one place. Between nodes stand conductances: metal by its section, contacts and films by their area. What
+turns the rotor's air changes with the speed ("laws"). The coolant is a row of nodes along its helix, each fed by the one
+before it. Copper losses follow the temperature of the very node they arise in.
+
+What a number is worth: every value with a spread in the literature stands in P below with its range and its source; the
+middle of the range is used, none is tuned to an outcome. --sens tells what the range does to the hottest spot.
+"""
+import json
+import os
+import sys
+import time
+from collections import defaultdict
+from math import cos, exp, log, pi, radians, sin, sqrt, tanh
+from pathlib import Path
+
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
+    os.environ.setdefault(_v, "2")
+
+import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.linalg as spl
+
+import dims as D
+import field as F
+import run_map as R
+from em_export import dump
+
+GEN = F.GEN
+LAYERS = [D.layer_radius(k) for k in range(1, D.LAYERS + 1)]
+
+# ------------------------------------------------------------------------------------------------- values with a spread
+# name: (value used, low, high, unit, source)
+P = dict(
+    k_sheet=(22.0, 20.6, 23.0, "W/mK", "measured, four motor steels: Cousineau, Bennion et al., Int. J. Heat Mass Transfer 129, 2019 (OSTI 1476248), table 2"),
+    r_sheets=(2.25e-4, 1.7e-4, 2.8e-4, "m2K/W", "between two sheets, measured at 138 to 552 kPa: the same paper, fig. 8"),
+    r_shrink=(3.0e-4, 2.0e-4, 4.5e-4, "m2K/W", "stator to aluminium jacket: measured 1.5 to 2.5e-4 at 5.5 to 9.7 MPa, their model taken to this fit's 2 to 4 MPa: Cousineau et al., J. Thermal Sci. Eng. Appl. 10, 2018 (OSTI 1437928)"),
+    k_enamel=(0.22, 0.17, 0.26, "W/mK", "polyimide and PEEK wire films, makers' data"),
+    k_liner=(0.18, 0.13, 0.25, "W/mK", "aramid / polyimide / aramid laminate, dry to resin-soaked"),
+    k_fill=(0.12, 0.05, 0.25, "W/mK", "what fills the play between wire, liner and iron: resin 0.2 to 0.3 with voids of air 0.03"),
+    h_end=(1.0, 0.5, 1.6, "-", "factor on the air film at the end windings"),
+    nu_gap=(1.0, 0.8, 1.4, "-", "factor on Becker and Kaye's heat transfer in the gap"),
+    r_rotor_shaft=(2.0e-4, 1.0e-4, 5.0e-4, "m2K/W", "shrink fit of the packs on the shaft"),
+    bearing=(1.0, 0.5, 2.0, "-", "factor on the bearings' conductance"),
+    h_out=(8.0, 5.0, 12.0, "W/m2K", "the housing in still air: natural convection and radiation of cast aluminium"),
+    h_coolant=(1.0, 0.85, 1.2, "-", "factor on Gnielinski's film in the helical channel"),
+    oil=(0.25, 0.1, 0.5, "-", "how much of the shaft's end the gearbox's oil wets: share of the film on a cylinder turning in oil"),
+)
+
+# plain material data: conductivity W/mK, density kg/m3, specific heat J/kgK
+CU, AL, CAST, SHAFT, RING, CERAMIC, NDFEB = (385.0, 8940.0, 390.0), (172.0, 2700.0, 900.0), (130.0, 2680.0, 910.0), (42.0, 7850.0, 475.0), \
+    (42.0, 7810.0, 475.0), (25.0, 3230.0, 800.0), (8.0, 7550.0, 460.0)
+SHEET_CP = 463.0
+COOLANT = dict(name="water and ethylene glycol 50/50 by volume at 65 C", rho=1043.0, cp=3525.0, k=0.405, mu=1.15e-3, flow_l_min=10.0)
+HALL_C = 25.0
+OIL_C = 80.0                                                                  # the gearbox's oil on the far side of the seal, assumed
+LAW_RPM = np.arange(0, D.MAX_RPM + 1, 1000)
+
+
+def card_mass(part, back):
+    """Mass of a part (all copies), kg, from its card; back: the value the parts gave, if they are not there."""
+    try:
+        d = json.loads((GEN / f"{part}.json").read_text(encoding="utf-8"))
+        return float(d["mass_g"]) * (len(d["instances"]) if d.get("instances") else 1) * 1e-3
+    except (OSError, KeyError, ValueError):
+        return back
+
+
+# ------------------------------------------------------------------------------------------------------------- the network
+def edges_of(x):
+    """The borders of the rings round nodes at x."""
+    x = np.asarray(x, float)
+    return np.r_[x[0], 0.5 * (x[1:] + x[:-1]), x[-1]]
+
+
+class Net:
+    def __init__(self):
+        self.domains, self.ix, self.C = [], {}, []
+        self.G, self.Gr, self.laws, self.flow, self.fixed = defaultdict(float), defaultdict(float), [], [], []
+        self.src = defaultdict(lambda: defaultdict(float))
+        self.probes, self.parts = {}, []
+
+    def domain(self, name, r, z):
+        r, z = np.atleast_1d(np.asarray(r, float)), np.atleast_1d(np.asarray(z, float))
+        first = len(self.C)
+        self.C += [0.0] * (len(r) * len(z))
+        self.domains.append(dict(name=name, r=r, z=z, first=first))
+        self.ix[name] = first + np.arange(len(r) * len(z)).reshape(len(z), len(r))
+        return self.ix[name]
+
+    def edge(self, a, b, g):
+        if g > 0 and a != b:
+            self.G[(min(int(a), int(b)), max(int(a), int(b)))] += float(g)
+
+    def law(self, name, f):
+        for i, l in enumerate(self.laws):
+            if l["name"] == name:
+                return i
+        self.laws.append(dict(name=name, rpm=LAW_RPM, value=np.array([float(f(n)) for n in LAW_RPM])))
+        return len(self.laws) - 1
+
+    def edge_rpm(self, a, b, scale, law):
+        if scale > 0:
+            self.Gr[(min(int(a), int(b)), max(int(a), int(b)), law)] += float(scale)
+
+    def body(self, name, r, z, mat, share=lambda r: 1.0, kr=None, kz=None, stretch=None):
+        """A round body: rings over r and z. share(r): how much of the circumference is metal; stretch(z): path length per
+        length of axis. Conductances and heat capacity from its material."""
+        ix = self.domain(name, r, z)
+        r, z = np.atleast_1d(np.asarray(r, float)), np.atleast_1d(np.asarray(z, float))
+        k, rho, cp = mat
+        kr, kz = kr or (lambda x: k), k if kz is None else kz
+        rb, zb = edges_of(r), edges_of(z)
+        fine = lambda a, b: np.linspace(a, b, 41)
+        A = np.array([np.trapezoid([2 * pi * x * share(x) for x in fine(a, b)], fine(a, b)) for a, b in zip(rb[:-1], rb[1:])]) * 1e-6
+        dz = np.diff(zb) * 1e-3
+        for j in range(len(z)):
+            for i in range(len(r)):
+                self.C[ix[j, i]] += rho * cp * A[i] * dz[j]
+            for i in range(len(r) - 1):
+                x = fine(r[i], r[i + 1])
+                self.edge(ix[j, i], ix[j, i + 1], dz[j] * 1e0 / np.trapezoid([1 / (2 * pi * y * share(y) * kr(y)) for y in x], x))
+        for j in range(len(z) - 1):
+            for i in range(len(r)):
+                self.edge(ix[j, i], ix[j + 1, i], kz * A[i] / ((z[j + 1] - z[j]) * 1e-3))
+        return ix
+
+    def heat(self, loss, nodes, weights=None):
+        n = np.asarray(nodes).ravel()
+        w = np.ones(len(n)) if weights is None else np.broadcast_to(weights, np.shape(nodes)).ravel()
+        for a, b in zip(n, w / w.sum()):
+            self.src[loss][int(a)] += float(b)
+
+    def probe(self, name, nodes, how="mean", weights=None):
+        self.probes[name] = dict(nodes=np.asarray(nodes).ravel(), how=how)
+
+    # ------------------------------------------------------------------------------------------------------ and its solution
+    def freeze(self):
+        """Arrays for the solver."""
+        n = len(self.C)
+        self.n = n
+        self.c = np.array(self.C)
+        g = np.array([(a, b, v) for (a, b), v in self.G.items()])
+        self.ea, self.eb, self.eg = g[:, 0].astype(int), g[:, 1].astype(int), g[:, 2]
+        h = np.array([(a, b, l, v) for (a, b, l), v in self.Gr.items()])
+        self.ra, self.rb, self.rl, self.rs = h[:, 0].astype(int), h[:, 1].astype(int), h[:, 2].astype(int), h[:, 3]
+        self.fix = np.array([i for i, _, _ in self.fixed])
+        self.fixT = np.array([t for _, t, _ in self.fixed], float)
+        self.free = np.setdiff1d(np.arange(n), self.fix)
+        self.names = list(self.src)
+        self.S = sp.csc_matrix((np.concatenate([list(v.values()) for v in self.src.values()]),
+                                (np.concatenate([list(v) for v in self.src.values()]), np.repeat(np.arange(len(self.src)), [len(v) for v in self.src.values()]))),
+                               shape=(n, len(self.src)))
+        self.K0 = self._k(self.ea, self.eb, self.eg)
+        f = [(b, b, w) for a, b, w in self.flow] + [(b, a, -w) for a, b, w in self.flow]
+        self.K0 = self.K0 + sp.csc_matrix(([v for _, _, v in f], ([i for i, _, _ in f], [j for _, j, _ in f])), shape=(n, n))
+        self.copper = np.array([k.startswith("cu_") for k in self.names])
+        return self
+
+    def _k(self, a, b, g):
+        n = self.n
+        return sp.csc_matrix((np.r_[g, g, -g, -g], (np.r_[a, b, a, b], np.r_[a, b, b, a])), shape=(n, n))
+
+    def matrix(self, rpm):
+        """K: heat leaving a node = K T."""
+        v = np.array([np.interp(rpm, l["rpm"], l["value"]) for l in self.laws])
+        return self.K0 + self._k(self.ra, self.rb, self.rs * v[self.rl])
+
+    def heat_at(self, loss, dc, T):
+        """W into every node. loss: name -> W at the reference temperature; dc: the direct current part of the copper's."""
+        q = self.S @ np.array([0.0 if c else loss.get(k, 0.0) for k, c in zip(self.names, self.copper)])
+        r = (1 + R.ALPHA_CU * (T - 20)) / (1 + R.ALPHA_CU * (D.COPPER_C - 20))
+        d = self.S @ np.array([dc.get(k, 0.0) if c else 0.0 for k, c in zip(self.names, self.copper)])
+        a = self.S @ np.array([loss.get(k, 0.0) - dc.get(k, 0.0) if c else 0.0 for k, c in zip(self.names, self.copper)])
+        return q + d * r + a / r
+
+    def steady(self, rpm, loss, dc, T=None, tol=1e-4):
+        """The temperatures that stay. The copper's losses follow them, so a few rounds; None if they run away."""
+        K = self.matrix(rpm)
+        T = np.full(self.n, 80.0) if T is None else T.copy()
+        T[self.fix] = self.fixT
+        f = self.free
+        lu = spl.splu(K[f][:, f].tocsc())
+        back = K[f][:, self.fix] @ self.fixT
+        for _ in range(200):
+            new = lu.solve(self.heat_at(loss, dc, T)[f] - back)
+            e = np.abs(new - T[f]).max()
+            T[f] = new
+            if e < tol:
+                return T
+            if T.max() > 2000:
+                return None
+        return T
+
+    def march(self, T, rpm, loss, dc, dt, steps):
+        """Backward Euler, the scene's own way of stepping: the copper's losses at the temperature before the step."""
+        f = self.free
+        T = T.copy()
+        K = self.matrix(rpm)
+        lu = spl.splu((K[f][:, f] + sp.diags(self.c[f] / dt)).tocsc())
+        back = K[f][:, self.fix] @ self.fixT
+        for _ in range(steps):
+            T[f] = lu.solve(self.c[f] / dt * T[f] + self.heat_at(loss, dc, T)[f] - back)
+        return T
+
+    def read(self, T):
+        return {k: float(T[p["nodes"]].max() if p["how"] == "max" else T[p["nodes"]].mean()) for k, p in self.probes.items()}
+
+
+# ------------------------------------------------------------------------------------------------------------ films of air
+def nu_gap(rpm, t=100.0):
+    """Nusselt number (on twice the gap) between the cylinders: Becker and Kaye, Trans. ASME J. Heat Transfer 84, 1962, 97."""
+    rho, mu, k = R.air(t)
+    w, g, rm = rpm * 2 * pi / 60, D.AIR_GAP * 1e-3, (F.RO + F.RS) / 2e3
+    Ta = w ** 2 * rm * g ** 3 * (rho / mu) ** 2
+    return max(2.0, 0.128 * Ta ** 0.367 if Ta < 1e4 else 0.409 * Ta ** 0.241)
+
+
+def h_gap(rpm):
+    """W/m2K between the rotor's skin and the bore; 7 of it is radiation between two varnished faces."""
+    return nu_gap(rpm) * R.air(100.0)[2] / (2e-3 * D.AIR_GAP) + 7.0
+
+
+def h_space(rpm):
+    """Film at what stands still in the end space: h = 15 (1 + 0.4 v^0.9), v the air's speed there, a fifth of the rotor's."""
+    v = 0.2 * rpm * 2 * pi / 60 * D.END_PLATE_OD / 2e3
+    return 15.0 * (1 + 0.4 * v ** 0.9)
+
+
+def h_disc(rpm, r=D.END_PLATE_OD / 2e3, t=90.0):
+    """Film at a turning disc, mean over its face; still air: 6 W/m2K."""
+    rho, mu, k = R.air(t)
+    Re = rho * rpm * 2 * pi / 60 * r * r / mu
+    return max(6.0, 0.4 * Re ** 0.5 * k / r if Re < 2.4e5 else 0.015 * Re ** 0.8 * k / r)
+
+
+def h_shaft(rpm, r=15e-3, t=60.0):
+    """Film at a turning shaft in free air: Nu = 0.133 Re^(2/3) Pr^(1/3) on the diameter (Kays and Bjorklund)."""
+    rho, mu, k = R.air(t)
+    Re = rho * rpm * 2 * pi / 60 * r * 2 * r / mu
+    return max(8.0, 0.133 * Re ** (2 / 3) * 0.7 ** (1 / 3) * k / (2 * r))
+
+
+def h_oil(rpm, r=15e-3):
+    """The same law in a thin gear oil at 80 C: 10 mm2/s, 0.13 W/mK, Pr 130."""
+    Re = rpm * 2 * pi / 60 * r * 2 * r / 10e-6
+    return max(60.0, 0.133 * Re ** (2 / 3) * 130 ** (1 / 3) * 0.13 / (2 * r))
+
+
+def ball_bearing(balls, dw, dm, B):
+    """W/K from ring to ring over the speed: the air and grease between them, and each contact, which passes its heat in the
+    time a ball rolls over it. Half of the way (one ring to the balls) has twice this."""
+    a, b = 0.35e-3, 0.06e-3                                                    # half axes of a contact under this preload, m
+    still = 0.03 * pi * dm * 1e-3 * B * 1e-3 / 0.3e-3                          # Staton's equivalent gap of 0.3 mm
+
+    def g(rpm):
+        U = rpm * 2 * pi / 60 * dm * 1e-3 / 4                                  # the rolling speed
+        one = pi * a * b / (1 / (1.13 * sqrt(42 * 7810 * 475 * U / (2 * b)) + 1e-9) + 1 / (1.13 * sqrt(25 * 3230 * 800 * U / (2 * b)) + 1e-9)) if U else 0.0
+        return still + balls * one / 2
+    return g
+
+
+# ------------------------------------------------------------------------------------------------------------- the motor
+Z = np.array([-70, -65, -58, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 58, 65, 70], float)
+CROWN, WELDS = 96.3, 103.4
+
+
+def build(p=None):
+    """The motor's network. p: values that replace P's."""
+    v = {k: x[0] for k, x in P.items()}
+    v.update(p or {})
+    N = Net()
+    dz = np.diff(edges_of(Z)) * 1e-3
+    a_cu = R.BAR_AREA * 1e-6
+    hall = N.domain("hall", [200], [0])[0, 0]
+    N.C[hall] = 1e9
+    N.fixed.append((hall, HALL_C, "the hall's air"))
+
+    # -------------------------------------------------------------------------------- the stator's sheets: teeth and yoke
+    sf = D.STACK_FACTOR
+    def tooth(r):
+        w = D.SLOT_OPEN_W if r < 74.7 else np.interp(r, [74.7, D.SLOT_TOP_R], [D.SLOT_OPEN_W, D.SLOT_W]) if r < D.SLOT_TOP_R else D.SLOT_W if r < D.SLOT_BOTTOM_R else 0.0
+        return 1 - D.SLOTS * w / (2 * pi * r)
+    kz = D.STACK_L / D.SHEETS * 1e-3 / (D.SHEET_T * 1e-3 / v["k_sheet"] + v["r_sheets"])
+    rs = np.r_[F.RS, LAYERS, 95.0, 98.5, 102.0, 106.0, D.STATOR_OD / 2]
+    st = N.body("stator_iron", rs, Z, (v["k_sheet"] * sf, F.NO27_DENSITY * sf, SHEET_CP), tooth, kz=kz)
+    nl = len(LAYERS)
+
+    # ------------------------------------------------------------------------------------------------- the winding's copper
+    de, nde = R.copper_ends()
+    zw = np.r_[-WELDS, -96.0, -88.0, -79.0, Z, 77.0, 84.0, 90.5, CROWN]
+    zbw = edges_of(zw)
+    s_de, s_nde = de / (CROWN - 70), nde / (WELDS - 70)
+    path = lambda a, b: max(0, min(b, 70) - max(a, -70)) + s_de * max(0, b - max(a, 70)) + s_nde * max(0, min(b, -70) - a)
+    w = N.domain("winding", LAYERS, zw)
+    j0 = 4                                                                    # where the stack's first z stands in zw
+    for j in range(len(zw)):
+        for l in range(nl):
+            N.C[w[j, l]] += D.SLOTS * a_cu * path(zbw[j], zbw[j + 1]) * 1e-3 * CU[1] * CU[2] * 1.03         # 3 % for the film
+            if j + 1 < len(zw):
+                N.edge(w[j, l], w[j + 1, l], D.SLOTS * CU[0] * a_cu / (path(zw[j], zw[j + 1]) * 1e-3))
+    for j, l in [(j, l) for j in (0, len(zw) - 1) for l in (0, 2, 4)]:           # the crown's bend, the welds
+        N.edge(w[j, l], w[j, l + 1], D.SLOTS * CU[0] * a_cu / 6e-3)
+    film, play, lin = D.WIRE_INS * 1e-3 / v["k_enamel"], 0.03e-3 / v["k_fill"], D.LINER_T * 1e-3 / v["k_liner"]
+    # the liner between copper and tooth, a node for each layer
+    zl = np.r_[-74.0, Z, 74.0]
+    li = N.domain("liner", LAYERS, zl)
+    m_l = card_mass("liner", 0.0826)
+    side = 2 * (D.WIRE_H + D.WIRE_INS) * 1e-3 * D.SLOTS                          # m2 per m of stack: both sides of every bar
+    wide = (D.WIRE_W + D.WIRE_INS) * 1e-3 * D.SLOTS
+    for j in range(len(zl)):
+        for l in range(nl):
+            N.C[li[j, l]] += m_l * 1300 / li.size
+            if j + 1 < len(zl):
+                N.edge(li[j, l], li[j + 1, l], 0.18 * D.SLOTS * 2 * D.LINER_T * 1e-3 * 2.9e-3 / ((zl[j + 1] - zl[j]) * 1e-3))
+    for l in range(nl):
+        N.edge(li[0, l], w[j0, l], side * 2e-3 / (film + play + lin / 2))
+        N.edge(li[-1, l], w[j0 + len(Z) - 1, l], side * 2e-3 / (film + play + lin / 2))
+    for j in range(len(Z)):
+        c = j0 + j
+        for l in range(nl):
+            N.edge(w[c, l], li[j + 1, l], side * dz[j] / (film + play + lin / 2))
+            N.edge(li[j + 1, l], st[j, l + 1], side * dz[j] / (play + lin / 2))
+            if l + 1 < nl:
+                N.edge(w[c, l], w[c, l + 1], wide * dz[j] / (2 * film + 0.07e-3 / v["k_fill"]))
+        N.edge(w[c, nl - 1], st[j, nl + 1], wide * dz[j] / (film + 2 * play + lin + 0.75e-3 / v["k_sheet"]))    # the slot's bottom
+        N.edge(w[c, 0], st[j, 0], wide * 0.7 * dz[j] / (film + 2 * play + 2 * lin))                       # its lips, liner lapped
+
+    # ---------------------------------------------------------------------------------- the sleeve, its channel, the coolant
+    q = COOLANT["flow_l_min"] / 60e3
+    sec = (D.CHANNEL_W * D.CHANNEL_DEPTH - (4 - pi) / 2 * 1.5 ** 2) * 1e-6
+    dh = 4 * sec / (2 * (D.CHANNEL_W + D.CHANNEL_DEPTH) * 1e-3)
+    Re = COOLANT["rho"] * q / sec * dh / COOLANT["mu"]
+    Pr = COOLANT["mu"] * COOLANT["cp"] / COOLANT["k"]
+    fr = (0.79 * log(Re) - 1.64) ** -2
+    curve = 1 + 3.6 * (1 - dh / 0.234) * (dh / 0.234) ** 0.8
+    h_c = fr / 8 * (Re - 1000) * Pr / (1 + 12.7 * sqrt(fr / 8) * (Pr ** (2 / 3) - 1)) * COOLANT["k"] / dh * curve * v["h_coolant"]
+    N.coolant = dict(h=h_c, Re=Re, Pr=Pr, speed=q / sec, heat_W_per_K=q * COOLANT["rho"] * COOLANT["cp"])
+    pitch = D.CHANNEL_W + D.CHANNEL_RIB
+    z0, z1 = D.COOLANT_PORTS[0]["z"], D.COOLANT_PORTS[1]["z"]
+    cover = lambda z: max(0.0, min(z + D.CHANNEL_W / 2, z1) - max(z - D.CHANNEL_W / 2, z0)) / pitch      # share of the round that is channel at z
+    zs = np.r_[-84.0, -77.0, Z, 77.0, 84.0]
+    ri, rm, ro = D.SLEEVE_ID / 2, D.SLEEVE_OD / 2 - D.CHANNEL_DEPTH, D.SLEEVE_OD / 2
+    rsl = np.array([ri, rm, ro])
+    sl = N.domain("sleeve", rsl, zs)
+    zbs = edges_of(zs)
+    for j in range(len(zs)):
+        d = (zbs[j + 1] - zbs[j]) * 1e-3
+        c = np.mean([cover(z) for z in np.linspace(zbs[j], zbs[j + 1], 21)])
+        ring = lambda a, b: pi * (b * b - a * a) * 1e-6
+        N.C[sl[j, 0]] += AL[1] * AL[2] * ring(ri, (ri + rm) / 2) * d
+        N.C[sl[j, 1]] += AL[1] * AL[2] * (ring((ri + rm) / 2, rm) + ring(rm, (rm + ro) / 2) * (1 - c)) * d
+        N.C[sl[j, 2]] += AL[1] * AL[2] * ring((rm + ro) / 2, ro) * (1 - c) * d
+        N.edge(sl[j, 0], sl[j, 1], 2 * pi * AL[0] * d / log(rm / ri))
+        N.edge(sl[j, 1], sl[j, 2], 2 * pi * AL[0] * d * max(1 - c, 0.05) / log(ro / rm))
+        if j + 1 < len(zs):
+            c2 = cover((zs[j] + zs[j + 1]) / 2)
+            l = (zs[j + 1] - zs[j]) * 1e-3
+            N.edge(sl[j, 0], sl[j + 1, 0], AL[0] * ring(ri, (ri + rm) / 2) / l)
+            N.edge(sl[j, 1], sl[j + 1, 1], AL[0] * (ring((ri + rm) / 2, rm) + ring(rm, (rm + ro) / 2) * (1 - c2) * 0.3) / l)
+            N.edge(sl[j, 2], sl[j + 1, 2], AL[0] * ring((rm + ro) / 2, ro) * (1 - c2) * 0.3 / l)
+    for j in range(len(Z)):
+        N.edge(st[j, -1], sl[j + 2, 0], 2 * pi * ri * 1e-3 * 0.97 * dz[j] / v["r_shrink"])                  # 3 % are weld grooves
+    # the coolant, one node for each ring of the sleeve it runs through
+    run = [j for j in range(len(zs)) if cover(np.clip(zs[j], z0, z1)) > 0 and abs(zs[j]) <= 58.5]
+    zc = zs[run]
+    co = N.domain("coolant", [0.5 * (rm + ro)], zc)[:, 0]
+    inlet = N.domain("coolant_inlet", [0.5 * (rm + ro)], [z0])[0, 0]
+    N.C[inlet] = 1e9
+    N.fixed.append((inlet, D.COOLANT_C, "coolant at the inlet"))
+    zbc = np.r_[z0 - 6.5, 0.5 * (zc[1:] + zc[:-1]), z1 + 6.5]
+    vol = sec * (z1 - z0) / pitch * 2 * pi * 0.117
+    ho_z = np.r_[-114.0, -100.0, zs, 100.0, 114.0]
+    ho = N.domain("housing", [D.HOUSING_ID / 2, D.HOUSING_ID / 2 + D.HOUSING_WALL], ho_z)
+    for i, j in enumerate(run):
+        a, b = zbc[i], zbc[i + 1]
+        x = np.linspace(a, b, 41)
+        c = np.trapezoid([cover(t) for t in x], x) * 1e-3                       # m of axis times share of the round
+        N.C[co[i]] += COOLANT["rho"] * COOLANT["cp"] * vol * c / ((z1 - z0) * 1e-3 * D.CHANNEL_W / pitch)
+        floor = 2 * pi * rm * 1e-3 * c
+        N.edge(co[i], sl[j, 1], h_c * floor * (1 + 0.93 * D.CHANNEL_DEPTH / D.CHANNEL_W))
+        N.edge(co[i], sl[j, 2], h_c * floor * 0.93 * D.CHANNEL_DEPTH / D.CHANNEL_W)
+        N.edge(co[i], ho[j + 2, 0], h_c * 2 * pi * ro * 1e-3 * c)
+        N.flow.append((inlet if i == 0 else co[i - 1], co[i], N.coolant["heat_W_per_K"]))
+
+    # --------------------------------------------------------------------------------------- the housing and the two shields
+    m_h = card_mass("housing", 4.649) + card_mass("terminal_cover", 0.117) + card_mass("bolt_de", 0.157) + card_mass("bolt_nde", 0.157)
+    zbh = edges_of(ho_z)
+    A_out = 0.30                                                              # m2 of outer skin with ribs, box and feet
+    for j in range(len(ho_z)):
+        s = (zbh[j + 1] - zbh[j]) / (ho_z[-1] - ho_z[0])
+        N.C[ho[j, 0]] += 0.45 * m_h * CAST[2] * s
+        N.C[ho[j, 1]] += 0.55 * m_h * CAST[2] * s
+        d = (zbh[j + 1] - zbh[j]) * 1e-3
+        N.edge(ho[j, 0], ho[j, 1], 2 * pi * CAST[0] * d / log(1 + D.HOUSING_WALL / 120))
+        N.edge(ho[j, 1], hall, v["h_out"] * A_out * s)
+        if j + 1 < len(ho_z):
+            for i in (0, 1):
+                N.edge(ho[j, i], ho[j + 1, i], CAST[0] * pi * (0.1255 ** 2 - 0.12 ** 2) * (0.5 if i == 0 else 0.75) / ((ho_z[j + 1] - ho_z[j]) * 1e-3))
+        if 2 <= j < 2 + len(zs):
+            k = j - 2
+            c = np.mean([cover(z) for z in np.linspace(zbs[k], zbs[k + 1], 21)])
+            wet = abs(zs[k]) < 70
+            N.edge(sl[k, 2], ho[j, 0], 2 * pi * 0.12 * d * (1 - c) * (0.40 / 0.055e-3 if wet else 0.029 / 0.055e-3))
+    shields = {}
+    for s, name, r0, mass in ((1, "shield_de", 36.0, 1.243), (-1, "shield_nde", 31.0, 1.093)):
+        r = np.array([r0, 45.0, 60.0, 80.0, 100.0, 122.0, 139.0])
+        t = lambda x: 24.0 if x < 45 else 6.5 if x < 120 else 10.0               # its wall with the ribs, mm
+        sh = N.domain(name, r, [s * 118.0])[0]
+        rb = edges_of(r)
+        vols = np.array([np.trapezoid([2 * pi * x * t(x) for x in np.linspace(a, b, 41)], np.linspace(a, b, 41)) for a, b in zip(rb[:-1], rb[1:])])
+        for i in range(len(r)):
+            N.C[sh[i]] += card_mass(name, mass) * CAST[2] * vols[i] / vols.sum()
+            N.edge(sh[i], hall, v["h_out"] * pi * (rb[i + 1] ** 2 - rb[i] ** 2) * 1e-6 * 1.3)
+            if i + 1 < len(r):
+                x = np.linspace(r[i], r[i + 1], 41)
+                N.edge(sh[i], sh[i + 1], 1e-3 / np.trapezoid([1 / (2 * pi * y * t(y) * CAST[0]) for y in x], x))
+        end = ho[-1 if s > 0 else 0]
+        for i, k in ((0, 5), (1, 6)):
+            N.edge(end[i], sh[k], 0.5 * 0.0067 * 7000)                         # the bolted faces: 163 kN on 67 cm2, a film of sealant
+        shields[s] = sh
+
+    # --------------------------------------------------------------------------------- the rotor: sheets, magnets, discs, shaft
+    rr = np.array([24.0, 28.0, 32.5, 37.0, 41.5, 46.0, 51.0, 55.5, 60.0, 64.5, 69.0, F.RO])
+    rx = np.array([24, 32, 32.6, 36, 39, 42, 45.5, 46.2, 56, 57, 58, 59, 60, 61, 63, 65, 67, 69, 70, 71, 72, 73.2])
+    fx = np.array([1, 1, .50, .391, .36, .334, .40, 1, 1, .90, .77, .68, .61, .565, .59, .70, .65, .714, .746, .82, 1, 1])
+    share = lambda r: float(np.interp(r, rx, fx))
+    # between the magnets the iron is a post and two thin bridges beside the wide pole edge: its way is longer
+    kr = lambda r: v["k_sheet"] * sf * (0.6 if 57 < r < 71 else 1.0)
+    ro_ = N.body("rotor_iron", rr, Z, (v["k_sheet"] * sf, F.NO27_DENSITY * sf, SHEET_CP), share, kr=kr, kz=kz)
+    mg = N.domain("magnet", [59.4, 62.4, 65.9], Z)
+    for j in range(len(Z)):
+        for i, (lo, hi) in enumerate(((7, 9), (7, 10), (8, 10))):
+            N.C[mg[j, i]] += card_mass("magnet", 1.085) * NDFEB[2] / 3 * dz[j] / 0.14
+            g = 16 * 13e-3 / 3 * dz[j] / (0.1e-3 / 0.2 + 2.5e-3 / NDFEB[0])
+            N.edge(mg[j, i], ro_[j, lo], g)
+            N.edge(mg[j, i], ro_[j, hi], g)
+    discs = {}
+    for s, name, mass in ((1, "end_plate_de", 0.238), (-1, "end_plate_nde", 0.237)):
+        r = np.array([24.0, 36.0, 48.0, 60.0, 71.5])
+        zz = [70.0, 78.0] if s > 0 else [-78.0, -70.0]
+        ep = N.body(name, r, zz, AL)
+        inner = ep[0] if s > 0 else ep[1]
+        rb = edges_of(r)
+        for i in range(len(r)):                                              # clamped with 28 kN on the packs' ends
+            near = np.argsort(np.abs(rr - r[i]))[:2]
+            for q_ in near:
+                N.edge(inner[i], ro_[-1 if s > 0 else 0, q_], pi * (rb[i + 1] ** 2 - rb[i] ** 2) * 1e-6 * share(r[i]) / 2 / 3e-4)
+        discs[s] = ep
+    zsh = np.r_[-131.0, -122.0, -114.0, -105.0, -96.0, -90.0, -83.0, -76.0, Z, 76.0, 83.0, 89.0, 95.0, 104.0, 111.0, 115.0, 119.0, 126.0, 136.0, 147.0, 158.0]
+    sh = N.domain("shaft", [12.0], zsh)[:, 0]
+    dia = lambda z: next((d for a, b, d, _ in D.SHAFT if a <= z <= b), 30.0)
+    sect = lambda z: pi / 4 * (dia(z) ** 2 - (D.SHAFT_BORE ** 2 if z > 10 else 0)) * 1e-6
+    zb = edges_of(zsh)
+    for j in range(len(zsh)):
+        x = np.linspace(zb[j], zb[j + 1], 41)
+        N.C[sh[j]] += SHAFT[1] * SHAFT[2] * np.trapezoid([sect(t) for t in x], x) * 1e-3
+        if j + 1 < len(zsh):
+            x = np.linspace(zsh[j], zsh[j + 1], 41)
+            N.edge(sh[j], sh[j + 1], SHAFT[0] / (np.trapezoid([1 / sect(t) for t in x], x) * 1e-3))
+    s0 = 8
+    for j in range(len(Z)):
+        N.edge(ro_[j, 0], sh[s0 + j], 2 * pi * 0.024 * dz[j] / (v["r_rotor_shaft"] + 0.012 / SHAFT[0] / 2))
+    at = lambda z: int(sh[np.argmin(np.abs(zsh - z))])
+    N.edge(discs[1][0, 0], at(76), 2 * pi * 0.024 * 0.008 / 3e-4)
+    N.edge(discs[-1][1, 0], at(-76), 2 * pi * 0.024 * 0.008 / 3e-4)
+    N.edge(discs[1][1, 0], at(83), pi * (0.028 ** 2 - 0.024 ** 2) / 2e-4)       # the shoulder of 56 mm
+    N.edge(discs[-1][0, 0], at(-83), pi * (0.0325 ** 2 - 0.024 ** 2) / 2e-4)    # the nut
+
+    # ------------------------------------------------------------------------------------------------- the air gap, the rims
+    l_gap = N.law("air gap film", h_gap)
+    for j in range(len(Z)):
+        N.edge_rpm(ro_[j, -1], st[j, 0], 2 * pi * (F.RO + F.RS) / 2e3 * dz[j] * v["nu_gap"], l_gap)
+
+    # ------------------------------------------------------------------------------------------------------ the end spaces
+    l_sp, l_di = N.law("end space film", h_space), N.law("turning disc film", h_disc)
+    airs = {}
+    for s, name in ((1, "air_de"), (-1, "air_nde")):
+        a = N.domain(name, [80.0], [s * 92.0])[0, 0]
+        N.C[a] += 1.5
+        airs[s] = a
+        e = range(j0 + len(Z), len(zw)) if s > 0 else range(0, j0)
+        for j in e:
+            L_ = path(zbw[j], zbw[j + 1]) * 1e-3
+            for l in range(nl):
+                open_ = 0.85 if l in (0, nl - 1) else 0.45                     # the inner layers stand behind one another
+                N.edge_rpm(a, w[j, l], v["h_end"] * D.SLOTS * L_ * 2 * (D.WIRE_WI + D.WIRE_HI) * 1e-3 * open_, l_sp)
+        rb = edges_of(discs[s][0] * 0 + np.array([24.0, 36.0, 48.0, 60.0, 71.5]))
+        face = discs[s][1 if s > 0 else 0]
+        for i in range(5):
+            N.edge_rpm(a, face[i], pi * (rb[i + 1] ** 2 - rb[i] ** 2) * 1e-6 + (2 * pi * 0.0715 * 0.008 if i == 4 else 0), l_di)
+        N.edge_rpm(a, at(s * 83), 2 * pi * 0.027 * 0.02, l_di)
+        rows = st[-1 if s > 0 else 0]
+        rb = edges_of(rs)
+        for i in range(1, len(rs)):
+            N.edge_rpm(a, rows[i], pi * (rb[i + 1] ** 2 - rb[i] ** 2) * 1e-6 * tooth(rs[i]) * 0.8, l_sp)
+        for j in ((-2, -1) if s > 0 else (0, 1)):
+            N.edge_rpm(a, sl[j, 0], 2 * pi * 0.11 * 0.007, l_sp)
+            N.edge_rpm(a, ho[j, 0], 2 * pi * 0.12 * 0.014, l_sp)
+        rb = edges_of([36.0 if s > 0 else 31.0, 45.0, 60.0, 80.0, 100.0, 122.0, 139.0])
+        for i in range(5):
+            N.edge_rpm(a, shields[s][i], pi * (rb[i + 1] ** 2 - rb[i] ** 2) * 1e-6 * 1.2, l_sp)
+
+    # ------------------------------------------------------------------------------------------- bearings, seal, spline end
+    for s, tag, b, ring_i, ball, ring_o in ((1, "de", D.BEARING_DE, 0.0853, 0.0209, 0.1339), (-1, "nde", D.BEARING_NDE, 0.0610, 0.0131, 0.0950)):
+        zz = 0.5 * (b["z0"] + b["z1"])
+        i = N.domain(f"bearing_{tag}_inner", [b["d"] / 2 + 3], [zz])[0, 0]
+        m = N.domain(f"bearing_{tag}_ball", [b["pcd"] / 2], [zz])[0, 0]
+        o = N.domain(f"bearing_{tag}_outer", [b["D"] / 2 - 3], [zz])[0, 0]
+        N.C[i], N.C[m], N.C[o] = ring_i * RING[2], ball * CERAMIC[2] + 0.004 * 1700, ring_o * RING[2]
+        g = N.law(f"bearing {b['name']}", ball_bearing(b["balls"], b["ball_d"], b["pcd"], b["B"]))
+        N.edge_rpm(i, m, 2 * v["bearing"], g)
+        N.edge_rpm(m, o, 2 * v["bearing"], g)
+        seat = 2 * pi * b["d"] / 2e3 * b["B"] * 1e-3
+        for z in ((95.0, 104.0) if s > 0 else (-96.0, -105.0)):
+            N.edge(i, at(z), seat / 2 / (1.5e-4 + b["d"] / 2e3 / 2 / SHAFT[0]))
+        # the outer ring slides in its seat: a gap of some 20 um, wider warm, one side touching; its face on the shoulder
+        N.edge(o, shields[s][0], 2 * pi * b["D"] / 2e3 * b["B"] * 1e-3 * 1500 + (0.0006 * 3000 if s > 0 else 0))
+        N.edge_rpm(airs[s], o, 0.0015, l_sp)
+        N.edge_rpm(airs[s], i, 0.0015, l_di)
+        N.heat(f"bearing_{tag}", [i, m, o], [0.25, 0.5, 0.25])
+        for k, n in zip(("inner", "ball", "outer"), (i, m, o)):
+            N.probe(f"bearing_{tag}_{k}", [n])
+    # the lip: 0.2 mm of contact round a shaft: the heat spreads into steel from a line, a little leaves through the rubber
+    lip = N.domain("seal", [17.45], [115.0])[0, 0]
+    N.C[lip] = 0.25
+    N.edge(lip, at(115.0), 2 * pi * 0.01745 * pi * SHAFT[0] / log(8e-3 / 0.1e-3))
+    N.edge(lip, shields[1][0], 0.25)
+    oil = N.domain("gearbox_oil", [40.0], [150.0])[0, 0]
+    N.C[oil] = 1e9
+    N.fixed.append((oil, OIL_C, "the gearbox's oil"))
+    l_s, l_o = N.law("turning shaft film", h_shaft), N.law("shaft end in oil", h_oil)
+    N.edge_rpm(at(115.0), oil, 2 * pi * 0.01745 * 0.006, l_o)                     # beside the lip the oil stands on the shaft
+    for j, z in enumerate(zsh):
+        a = pi * dia(z) * 1e-3 * (zb[j + 1] - zb[j]) * 1e-3
+        if z > 117:
+            N.edge_rpm(sh[j], oil, a * v["oil"], l_o)
+        elif z < -110:
+            N.edge_rpm(sh[j], airs[-1], a, l_s)
+
+    # ----------------------------------------------------------------------------------------- resolver, leads, cable, sensor
+    rot = N.domain("resolver_rotor", [18.0], [-118.5])[0, 0]
+    N.C[rot] = card_mass("resolver_rotor", 0.062) * 465
+    N.edge(rot, at(-122.0), 1.5)
+    N.edge(rot, at(-114.0), 1.5)
+    sta = N.domain("resolver_stator", [32.0], [-118.5])[0, 0]
+    N.C[sta] = card_mass("resolver_stator", 0.112) * 500
+    N.edge(sta, shields[-1][0], 2 * pi * 0.04 * 0.009 * 1500)
+    N.edge(sta, rot, 0.04)
+    N.edge_rpm(airs[-1], rot, 0.003, l_di)
+    N.edge(sta, airs[-1], 0.04)
+    le = N.domain("leads", [100.0], [-97.0])[0, 0]
+    te = N.domain("terminals", [135.0], [-80.0])[0, 0]
+    ca = N.domain("cable", [150.0], [-140.0])[0, 0]
+    N.C[le] = (0.067 + 0.012) * 400
+    N.C[te] = 0.098 * 390 + 0.04 * 480 + 0.076 * 1000
+    N.C[ca] = 0.42 * 320
+    N.edge(w[1, nl - 1], le, 3 * CU[0] * 25e-6 / 0.045)
+    N.edge(le, te, 3 * CU[0] * 37e-6 / 0.045)
+    N.edge(te, ca, 3 * CU[0] * 50e-6 / 0.10)
+    N.edge(te, ho[1, 1], 0.6)                                                  # the block of PPS on its four lands
+    N.edge_rpm(airs[-1], le, 0.009, l_sp)
+    N.edge(ca, hall, 0.42 * 0.53)
+    r_ = R.leads(1.0)
+    N.heat("cu_leads", [le, te, ca], [0.30, 0.27, 0.43])
+    ntc = N.domain("sensor", [97.0], [-93.5])[0, 0]
+    N.C[ntc] = 0.6
+    N.edge(ntc, w[1, nl - 1], 0.05)
+    N.edge_rpm(airs[-1], ntc, 1.5e-4, l_sp)
+
+    # ----------------------------------------------------------------------------------------------------- where losses arise
+    for l in range(nl):
+        N.heat(f"cu_slot_{l + 1}", w[j0:j0 + len(Z), l], dz)
+    for name, a, b in (("cu_end_de", 70.0, CROWN), ("cu_end_nde", -WELDS, -70.0)):
+        share_ = np.array([max(0.0, min(zbw[j + 1], b) - max(zbw[j], a)) for j in range(len(zw))])
+        N.heat(name, w, np.repeat(share_[:, None], nl, 1))
+    o = R.drawn()
+    rc = np.linspace(74, 110, 73)
+    rc = 0.5 * (rc[1:] + rc[:-1])
+    hs = o["r_stator_none"] / o["r_stator_none"].sum() + o["r_stator_some"] / o["r_stator_some"].sum()
+    for name, m in (("fe_teeth", rc < D.SLOT_BOTTOM_R), ("fe_yoke", rc >= D.SLOT_BOTTOM_R)):
+        N.heat(name, st, dz[:, None] * spread(rs, rc[m], hs[m])[None])
+    rc = np.linspace(24, 73.2, 83)
+    rc = 0.5 * (rc[1:] + rc[:-1])
+    N.heat("fe_rotor", ro_, dz[:, None] * spread(rr, rc, o["r_rotor_none"] / o["r_rotor_none"].sum() + o["r_rotor_some"] / o["r_rotor_some"].sum())[None])
+    N.heat("magnets", mg, np.repeat(dz[:, None], 3, 1))
+    N.heat("gap_air", np.r_[ro_[:, -1], st[:, 0]], np.r_[dz, dz])
+    N.heat("end_air", [airs[1], airs[-1]])
+    N.heat("seal", [lip])
+    N.heat("resolver", [sta])
+
+    # ------------------------------------------------------------------------------------------------------- the names to read
+    mid = slice(j0, j0 + len(Z))
+    N.probe("winding_hot", w, "max")
+    N.probe("winding_slot", w[mid])
+    N.probe("winding_end_de", w[j0 + len(Z):])
+    N.probe("winding_end_nde", w[:j0])
+    N.probe("ntc", [ntc])
+    N.probe("liner", li[1:-1])
+    N.probe("tooth", st[:, 1:nl + 1])
+    N.probe("yoke", st[:, nl + 1:])
+    N.probe("sleeve", sl)
+    N.probe("housing", ho)
+    N.probe("shield_de", shields[1])
+    N.probe("shield_nde", shields[-1])
+    N.probe("seal_lip", [lip])
+    N.probe("shaft", sh[s0:s0 + len(Z)])
+    N.probe("shaft_spline", sh[-4:])
+    N.probe("rotor_iron", ro_)
+    N.probe("magnet", mg)
+    N.probe("magnet_hot", mg, "max")
+    N.probe("end_plate_de", discs[1])
+    N.probe("end_plate_nde", discs[-1])
+    N.probe("resolver_rotor", [rot])
+    N.probe("resolver_stator", [sta])
+    N.probe("terminals", [te])
+    N.probe("leads", [le])
+    N.probe("cable", [ca])
+    N.probe("coolant_in", [inlet])
+    N.probe("coolant_out", [co[-1]])
+    N.probe("air", [airs[1], airs[-1]])
+    N.probe("hall", [hall])
+    return N.freeze()
+
+
+def spread(nodes, x, y):
+    """Weights of a histogram (x, y) carried to nodes: each part to its two neighbours."""
+    o = np.zeros(len(nodes))
+    for a, b in zip(x, y):
+        i = int(np.clip(np.searchsorted(nodes, a) - 1, 0, len(nodes) - 2))
+        t = np.clip((a - nodes[i]) / (nodes[i + 1] - nodes[i]), 0, 1)
+        o[i] += b * (1 - t)
+        o[i + 1] += b * t
+    return o
+
+
+# which domain paints a part: the longest pattern that matches
+PARTS = dict([
+    ("pin_*", "winding"), ("weld_*", "winding"), ("jumper_*", "winding"), ("star_bar", "winding"), ("sensor_*", "winding"), ("liner", "liner"),
+    ("lead_*", "leads"), ("phase_link", "terminals"), ("link_*", "terminals"), ("terminal_block", "terminals"), ("terminal_nut", "terminals"),
+    ("terminal_screw", "terminals"), ("window_frame", "terminals"), ("hv_cable", "cable"), ("hv_gland", "housing"), ("gland_screw", "housing"),
+    ("stator_*", "stator_iron"), ("sleeve", "sleeve"), ("oring_sleeve", "sleeve"), ("lock_screw", "sleeve"), ("coolant_port", "coolant"),
+    ("housing", "housing"), ("terminal_cover", "housing"), ("oring_terminal", "housing"), ("bolt_terminal", "housing"), ("drain_plug", "housing"),
+    ("vent_plug", "housing"), ("lv_connector", "resolver_stator"), ("shield_de", "shield_de"), ("bolt_de", "shield_de"), ("dowel_*", "shield_de"),
+    ("shield_nde", "shield_nde"), ("bolt_nde", "shield_nde"), ("wave_spring", "shield_nde"), ("resolver_cover", "shield_nde"), ("bolt_resolver", "shield_nde"),
+    ("oring_resolver", "shield_nde"), ("resolver_screw", "resolver_stator"), ("resolver_stator", "resolver_stator"), ("resolver_rotor", "resolver_rotor"),
+    ("resolver_nut", "shaft"), ("resolver_washer", "shaft"), ("shaft", "shaft"), ("stack_nut", "shaft"), ("stack_washer", "shaft"),
+    ("rotor_*", "rotor_iron"), ("magnet", "magnet"), ("end_plate_de", "end_plate_de"), ("end_plate_nde", "end_plate_nde"),
+    ("bearing_de_inner", "bearing_de_inner"), ("bearing_de_ball", "bearing_de_ball"), ("bearing_de_cage", "bearing_de_ball"), ("bearing_de_*", "bearing_de_outer"),
+    ("bearing_nde_inner", "bearing_nde_inner"), ("bearing_nde_ball", "bearing_nde_ball"), ("bearing_nde_cage", "bearing_nde_ball"), ("bearing_nde_*", "bearing_nde_outer"),
+    ("seal_de", "seal"), ("*", "hall")])
+
+
+
+# ----------------------------------------------------------------------------------------------- what the magnets bear
+HCJ20, HCJ_K, SQUARE = 1910.0, -0.0051, 0.92    # kA/m, per K: N45UH in Arnold's catalogue (Br 1.35 T, -0.12 %/K, class 180 C); the knee at 0.92 HcJ
+
+
+def knee(t):
+    """Flux density below which a magnet of this grade begins to lose strength for good, T."""
+    br = F.MAGNET_BR20 * (1 + F.MAGNET_ALPHA * (t - 20))
+    return br - F.MAGNET_MUR * R.MU0 * SQUARE * HCJ20 * 1e3 * (1 + HCJ_K * (t - 20))
+
+
+def magnet_limit(I, gamma):
+    """Temperature at which the weakest corner of a magnet (0.2 % of its section) reaches the knee at this current: the lowest
+    flux density of the solved field at 100 C, carried to other temperatures with Br."""
+    o = R.drawn()
+    m = R.T.Maps()
+    f = lambda g: float(R.Plane(m, o["low"]).one(I, g))
+    low = min(f(gamma - F.P2 * a) for a in D.SKEW)
+    share = o["low"][0, 0] / F.MAGNET_BR
+    t = np.linspace(20, 260, 2401)
+    b = low + share * F.MAGNET_BR20 * F.MAGNET_ALPHA * (t - D.MAGNET_C)
+    return float(t[np.argmax(knee(t) >= b)]), low
+
+
+def limits():
+    """What the drive cuts the torque back for."""
+    d = json.loads((GEN / "run_map.json").read_text(encoding="utf-8"))
+    i = int(np.argmax(np.array(d["I_rms"])[:, 0]))
+    g = float(np.array(d["gamma_deg"])[i, 0])
+    T_, low = magnet_limit(D.I_MAX_RMS, g if g < 90 else 180 - g)
+    return dict(
+        winding=dict(probe="winding_hot", T=180.0, kind="assumed", tr="sargı", en="winding", source="thermal class 180 (H) of enamel, liner and resin, IEC 60085"),
+        magnet=dict(probe="magnet_hot", T=round(T_), kind="computed", tr="mıknatıslar", en="magnets", lowest_B_T=low,
+                    source=f"at 500 A the weakest corner of a magnet stands at {low:.2f} T (our field at 100 C); an N45UH magnet (HcJ 1910 kA/m, -0.51 %/K, Arnold's catalogue) "
+                           "begins to lose strength there at this temperature"))
+
+
+# what a part stands lastingly; nothing the torque is cut back for
+RATINGS = dict(
+    seal=dict(probe="seal_lip", T=200.0, kind="published", tr="keçenin dudağı", en="seal lip", source="FKM, seal makers' catalogues"),
+    bearing_de=dict(probe="bearing_de_inner", T=150.0, kind="assumed", tr="ön rulman", en="front bearing", source="lasting temperature of a high-speed ester grease"),
+    bearing_nde=dict(probe="bearing_nde_inner", T=150.0, kind="assumed", tr="arka rulman", en="rear bearing", source="lasting temperature of a high-speed ester grease"))
+LIMITS = {}
+
+
+# ------------------------------------------------------------------------------------------------------------- the car's work
+class Map:
+    """run_map.json read as the scene reads it."""
+
+    def __init__(self):
+        self.d = json.loads((GEN / "run_map.json").read_text(encoding="utf-8"))
+        self.rpm, self.t = np.array(self.d["rpm"], float), np.array(self.d["torque_Nm"], float)
+        self.L = {k: np.array(v) for k, v in self.d["loss_W"].items()}
+        self.I = np.array(self.d["I_rms"])
+        self.M = {k: np.array(v) for k, v in self.d["loss_rpm_W"].items()}
+        self.dc = self.d["reference"]["dc_W_per_A2"]
+        self.top = np.array(self.d["max_torque_Nm"])
+
+    def at(self, rpm, torque):
+        x, y = self.rpm, self.t
+        j, i = int(np.clip(np.searchsorted(x, rpm) - 1, 0, len(x) - 2)), int(np.clip(np.searchsorted(y, torque) - 1, 0, len(y) - 2))
+        a, b = min(max((rpm - x[j]) / (x[j + 1] - x[j]), 0), 1), min(max((torque - y[i]) / (y[i + 1] - y[i]), 0), 1)
+        f = lambda t: (t[i, j] * (1 - a) + t[i, j + 1] * a) * (1 - b) + (t[i + 1, j] * (1 - a) + t[i + 1, j + 1] * a) * b
+        I = f(self.I)
+        loss = {k: float(f(v)) for k, v in self.L.items()}
+        loss.update({k: float(np.interp(rpm, x, v)) for k, v in self.M.items()})
+        dc = {k: min(c * I * I, loss[k]) for k, c in self.dc.items()}
+        return loss, dc, float(I)
+
+    def limit(self, rpm):
+        return float(np.interp(rpm, self.rpm, self.top))
+
+
+CAR = dict(mass=1850.0, turning=1.05, roll=0.010, drag=0.57, rho=1.2, wheel=0.33, gear=9.0, eff=0.97)
+
+
+def road(rpm, grade=0.0, trailer=0.0, trailer_drag=0.0):
+    """Torque the road asks at the motor, Nm."""
+    v = rpm * 2 * pi / 60 / CAR["gear"] * CAR["wheel"]
+    m = CAR["mass"] + trailer
+    s = grade / sqrt(1 + grade ** 2)
+    F_ = m * 9.81 * (s + CAR["roll"] * sqrt(1 - s * s)) + 0.5 * CAR["rho"] * (CAR["drag"] + trailer_drag) * v * v
+    return F_ * CAR["wheel"] / CAR["gear"] / CAR["eff"]
+
+
+ROADS = dict(sehir={}, otoyol={}, yokus=dict(grade=0.10, trailer=1500.0, trailer_drag=0.9), sonhiz={}, tamyuk={})
+
+
+def pull_away(N, m, rpm_to, T, dt=0.1, **r):
+    """From rest at the torque limit to a speed; the car's own acceleration. Temperatures, seconds."""
+    rpm, t = 0.0, 0.0
+    M = (CAR["mass"] * CAR["turning"] + r.get("trailer", 0.0)) * (CAR["wheel"] / CAR["gear"]) ** 2 / CAR["eff"]
+    f = N.free
+    while rpm < rpm_to and t < 120:
+        tq = m.limit(rpm)
+        loss, dc, _ = m.at(rpm, tq)
+        K = N.matrix(rpm)
+        T[f] = spl.spsolve((K[f][:, f] + sp.diags(N.c[f] / dt)).tocsc(), N.c[f] / dt * T[f] + N.heat_at(loss, dc, T)[f] - K[f][:, N.fix] @ N.fixT)
+        rpm += (tq - road(rpm, **r)) / M * dt * 60 / (2 * pi)
+        t += dt
+    return T, t
+
+
+def shares(N, T):
+    """How far every limit is used up, counted from the coolant's temperature."""
+    q = N.read(T)
+    return {k: (q[l["probe"]] - D.COOLANT_C) / (l["T"] - D.COOLANT_C) for k, l in LIMITS.items()}
+
+
+def continuous(N, m, rpm):
+    """The torque the motor holds for ever at a speed: the largest whose settled temperatures stay inside every limit."""
+    lo, hi = 0.0, m.limit(rpm)
+    ok = lambda t: (lambda T: T is not None and max(shares(N, T).values()) <= 1.0)(N.steady(rpm, *m.at(rpm, t)[:2]))
+    if ok(hi):
+        return hi, None
+    if not ok(0.0):
+        s = shares(N, N.steady(rpm, *m.at(rpm, 0.0)[:2]))
+        return 0.0, max(s, key=s.get)
+    for _ in range(14):
+        c = 0.5 * (lo + hi)
+        lo, hi = (c, hi) if ok(c) else (lo, c)
+    s = shares(N, N.steady(rpm, *m.at(rpm, lo)[:2]))
+    return lo, max(s, key=s.get)
+
+
+def report(N, log=print):
+    """Every duty in numbers."""
+    m = Map()
+    out = {}
+    cold = np.full(N.n, HALL_C)
+    cold[N.fix] = N.fixT
+    idle = N.steady(0, {}, {})
+    for n, (rpm, tq) in R.DUTIES.items():
+        T1, t1 = pull_away(N, m, rpm, idle.copy(), **ROADS[n])
+        loss, dc, I = m.at(rpm, tq)
+        T2 = N.steady(rpm, loss, dc)
+        a, b = N.read(T1), (N.read(T2) if T2 is not None else None)
+        out[n] = dict(rpm=rpm, torque=tq, I=I, loss=sum(loss.values()), pull_away_s=t1, after_pull_away=a, settled=b)
+        log(f"{n:8s} {rpm} rpm {tq} Nm: pull-away {t1:.1f} s, winding {a['winding_hot']:.0f} C; settled: " +
+            ("no settling, the copper runs away" if b is None else "  ".join(f"{k} {b[k]:.0f}" for k in (
+                "winding_hot", "winding_slot", "winding_end_de", "winding_end_nde", "ntc", "tooth", "yoke", "sleeve", "coolant_out", "housing", "rotor_iron", "magnet_hot",
+                "shaft", "bearing_de_inner", "bearing_nde_inner", "seal_lip", "air", "leads", "cable"))))
+    return out
+
+
+def write(N, log=print):
+    t = lambda x: np.asarray(x)
+    d = dict(
+        what="the motor's temperatures as a network (RUNNING.md): C dT/dt = sum G (Tother - T) + sources; made by tools/motor/thermal.py",
+        units="J/K, W/K, C, mm; node = first + iz * len(r) + ir",
+        step="stiff: the small bodies (air, coolant, sleeve) answer in hundredths of a second; step it implicitly (backward Euler)",
+        domains=[dict(name=x["name"], r=x["r"], z=x["z"], first=x["first"]) for x in N.domains],
+        C=N.c, edges=[[int(a), int(b), float(g)] for a, b, g in zip(N.ea, N.eb, N.eg)],
+        edges_rpm=[[int(a), int(b), float(s), N.laws[int(l)]["name"]] for a, b, s, l in zip(N.ra, N.rb, N.rs, N.rl)],
+        laws=[dict(name=l["name"], rpm=l["rpm"], value=l["value"]) for l in N.laws],
+        flow=[[int(a), int(b), float(g)] for a, b, g in N.flow],
+        fixed=[dict(node=int(i), T=float(T), name=n) for i, T, n in N.fixed],
+        sources={k: [[int(a), float(b)] for a, b in v.items()] for k, v in N.src.items()},
+        copper_follows="each copper loss at each node by that node's own temperature: run_map.json, reference.copper_rule",
+        parts=PARTS,
+        probes={k: dict(nodes=v["nodes"], how=v["how"]) for k, v in N.probes.items()},
+        limits=LIMITS, ratings=RATINGS,
+        values={k: dict(value=x[0], low=x[1], high=x[2], unit=x[3], source=x[4]) for k, x in P.items()},
+        coolant=dict(COOLANT, **N.coolant), geometry=F.geometry_key())
+    dump(GEN / "run_thermal.json", d)
+    log("run_thermal.json", len(N.c), "nodes", len(N.ea) + len(N.ra), "edges", len(N.flow), "flow")
+
+
+if __name__ == "__main__":
+    LIMITS.update(limits())
+    print({k: v["T"] for k, v in LIMITS.items()})
+    N = build()
+    print("nodes", N.n, "edges", len(N.ea), "+", len(N.ra), "coolant", {k: round(float(x), 2) for k, x in N.coolant.items()})
+    if "--dry" not in sys.argv:
+        write(N)
+    report(N)
+    m = Map()
+    for n in range(0, 18001, 1500):
+        t, why = continuous(N, m, n)
+        print(f"{n:6d} rpm: for ever {t:5.0f} Nm of {m.limit(n):.0f} ({why})")
