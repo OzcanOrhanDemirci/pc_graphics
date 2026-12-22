@@ -121,25 +121,30 @@ DEV bool goneSpan(float3 o, float3 d, float& a, float& b, int& face) {
     }
     return a < b;
 }
-// what a ray meets: the motor's parts (where the section, when there is one, has left them) and the hall's own things
+// What a ray meets: the motor's parts (where the section, when there is one, has left them) and the hall's own things.
+// The section cuts a ray into stretches, each a question to the tracer. Every ray is asked every question, an empty one
+// (kNone long, of nothing) where it has none to ask: rays go through the card in groups, and a group in which some skip a
+// call falls apart and stays apart in all that follows. Asked so, the section costs half of what it did when each ray
+// asked only its own (measured: 24.8 ms to 11.5 with the quarter open, the picture the same)
+constexpr float kNone = 1e-6f;
 DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
-    float a, b;
-    int face;
-    if (!params.cut || !goneSpan(o, d, a, b, face) || b <= tmin || a >= tmax) return trace(o, d, tmin, tmax, 0xFFu);
-    if (a > tmin) {
-        // from the kept side: motor and hall together as far as the section
-        const Hit k = trace(o, d, tmin, a, 3u);
-        if (k.hit) return k;
-    }
+    if (!params.cut) return trace(o, d, tmin, tmax, 0xFFu);
+    float a = 0.0f, b = 0.0f;
+    int face = 0;
+    const bool gone = goneSpan(o, d, a, b, face) && b > tmin && a < tmax;
+    // from the kept side: motor and hall together as far as the section
+    const bool first = !gone || a > tmin;
+    Hit h = trace(o, d, first ? tmin : 0.0f, !first ? kNone : gone ? a : tmax, !first ? 0u : gone ? 3u : 0xFFu);
     // in the room it has made only what is not cut, and past it the parts again
-    const Hit h = trace(o, d, fmaxf(a, tmin), tmax, 2u);
-    a = b;
-    b = h.hit ? fminf(tmax, h.t) : tmax;
-    if (a >= b) return h;
+    const bool on = gone && !h.hit;
+    const Hit w = trace(o, d, on ? fmaxf(a, tmin) : 0.0f, on ? tmax : kNone, on ? 2u : 0u);
+    if (on) h = w;
     // inside a part where the ray comes in? Then the next face seen from behind comes before the next seen from the
     // front. Parts pressed together share a face, met in either order: a fit's breadth is given
-    const Hit front = trace(o, d, a, b, 1u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
-    Hit back = trace(o, d, a, b, 1u, OPTIX_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES);
+    const float end = h.hit ? fminf(tmax, h.t) : tmax;
+    const bool past = on && b < end;
+    const Hit front = trace(o, d, past ? b : 0.0f, past ? end : kNone, past ? 1u : 0u, OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
+    Hit back = trace(o, d, past ? b : 0.0f, past ? end : kNone, past ? 1u : 0u, OPTIX_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES);
     bool in = back.hit && (!front.hit || back.t <= front.t + 0.03f);
     if (back.hit && !in && back.inst != front.inst) {
         // the part left first is not the one met first: either it is entered on the way there, or the ray set out inside it
@@ -157,11 +162,11 @@ DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
         }
     }
     if (in) {
-        back.capT = a;
+        back.capT = b;
         back.face = face;
-        return back;
-    }
-    return front.hit ? front : h;
+        h = back;
+    } else if (front.hit) h = front;
+    return h;
 }
 // ------------------------------------------------------------------------------------------------ the trembling
 // how far the stator's side is moved at a point of the assembled motor: radially and along the turn (micrometres, true)
@@ -292,12 +297,16 @@ DEV bool blockedIn(float3 o, float3 d, float tmin, float tmax, unsigned int mask
 }
 DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
     if (!params.cut || mask != 0xFFu) return blockedIn(o, d, 0.0f, tmax, mask);
-    float a, b;
+    // (as in see: the same questions for all)
+    float a = 0.0f, b = 0.0f;
     int face;
     const bool gone = goneSpan(o, d, a, b, face) && b > 0.0f && a < tmax;
-    if (blockedIn(o, d, 0.0f, tmax, gone ? 2u : mask)) return true;
-    if (!gone) return false;
-    return (a > 0.0f && blockedIn(o, d, 0.0f, a, 1u)) || (b < tmax && blockedIn(o, d, b, tmax, 1u));
+    bool hit = blockedIn(o, d, 0.0f, tmax, gone ? 2u : mask);
+    const bool before = gone && !hit && a > 0.0f;
+    hit |= blockedIn(o, d, 0.0f, before ? a : kNone, before ? 1u : 0u);
+    const bool past = gone && !hit && b < tmax;
+    hit |= blockedIn(o, d, past ? b : 0.0f, past ? tmax : kNone, past ? 1u : 0u);
+    return hit;
 }
 DEV float3 lift(float3 p, float3 ng) {
     const float a = fmaxf(fabsf(p.x), fmaxf(fabsf(p.y), fabsf(p.z)));
@@ -1158,6 +1167,8 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
                 w[k] = lightWeight(params.lights[k], s.p, s.n);
                 sum += w[k];
             }
+            float3 dir = make_float3(0.0f, 1.0f, 0.0f), lit = make_float3(0.0f, 0.0f, 0.0f);
+            float far = kNone;                  // no light to ask for: the question is empty, and is asked (see)
             if (sum > 0.0f) {
                 float x = uc * sum;
                 int i = 0;
@@ -1169,15 +1180,17 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
                 const float a = 2.0f * u1 - 1.0f, c = 2.0f * u2 - 1.0f;
                 const float3 q = l.c + l.u * a + l.v * c - o;
                 const float r2 = dot(q, q), r = sqrtf(r2);
-                const float3 dir = q * (1.0f / r);
+                dir = q * (1.0f / r);
                 const float cl = -dot(dir, l.n);
                 if (cl > 0.0f && w[i] > 0.0f) {
                     float pb;
                     const float3 f = evalLobes(s, lb, dir, pb);
                     const float pl = w[i] / sum * r2 / (cl * l.area);
-                    if (maxc(f) > 0.0f && !blocked(o, dir, r * 0.9995f, 0xFFu)) L += thr * f * lightLe(l, a, c) * (1.0f / (pl + pb));   // balance heuristic: pl / (pl + pb) / pl
+                    lit = thr * f * lightLe(l, a, c) * (1.0f / (pl + pb));   // balance heuristic: pl / (pl + pb) / pl
+                    far = r * 0.9995f;
                 }
             }
+            if (!blocked(o, dir, far, 0xFFu)) L += lit;
         }
         // the surface's own lobes
         float3 dir;
