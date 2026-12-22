@@ -1,7 +1,7 @@
 # DURUM · Sahne 14 "Motor"
 
 > Plan `docs/motor/PLAN.md`; ortak ölçüler ve kurallar `tools/motor/DESIGN.md` ile `tools/motor/dims.py`; fotoğraf
-> kaynakları `docs/motor/REFERANS.md`. Dal: `motor`.
+> kaynakları `docs/motor/REFERANS.md`.
 
 ## Özcan'ın bakacağı yer
 
@@ -35,9 +35,9 @@
 Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` ve `stress.json`'da; hepsi bizim hesabımız:
 
 - 500 A'de 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.300 d/dk'da 230 kW, 18.000 d/dk'da 130 kW.
-- Rotor sacında 18.000 d/dk'da en çok 332 MPa (köprüde 318); çeliğin en düşük akma sınırı 420. 1,2 kat aşırı hızda 420.
+- Rotor sacında 18.000 d/dk'da en çok 332 MPa (köprüde 318); çeliğin en düşük akma sınırı 420. 1,2 kat aşırı hızda 420,5: sınırı kıl payı aşar, pay yok.
 - **Ölçülmüş motorla kıyas (2004 Prius, Oak Ridge):** hiçbir şey ayarlanmadan tepe tork yedi akımda ortalama %8,9
-  yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca ortalama %1,7.
+  yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark %1,7.
 - Bağımsız çözücü (NGSolve) aynı anda 356,61 Nm, bizimki 356,62. Malzeme ve çizim ikisinde de bizim: çözücüyü sınar.
 
 ## Sıfırdan kurmak

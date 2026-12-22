@@ -650,10 +650,12 @@ into its sheets. Turned back, the motor goes together and runs again.
   Reconstruction. 40 to 60 frames a second at 2560×1440, a little over 20 with the motor cut open.
 - **The magnetic field, solved.** Nonlinear finite elements of our own: 350 Nm at 500 A, up to 230 kW at the air gap (losses not taken
   off). The section shows flux density and flux lines turning with the rotor at eight computed loads.
-- **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm, the steel yields at 420. The field wants
+- **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm, the steel yields at 420; at 1.2 times
+  that speed the sheet just reaches it, with no margin left. The field wants
   that bridge gone and the centrifugal force wants it thick; the design is decided in those 1.8 mm.
 - **How far off it is, on the screen.** Held against Oak Ridge National Laboratory's measurements of the 2004 Prius motor with nothing
-  adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage alone, 1.7 %.
+  adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage
+  alone, the average difference, up or down, falls to 1.7 %.
   An independent solver (NGSolve) gives the same torque as ours to 0.01 Nm. One key opens the whole list, with what we assumed.
 
 Plan, measurements, photographs studied and what is not verified in `docs/motor/` (Turkish); the scripts that build the parts and solve

@@ -638,10 +638,12 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   Reconstruction ile birleşir. 2560×1440'ta saniyede 40-60 kare, motor kesilmişken 20'nin biraz üstü.
 - **Manyetik alan çözüldü.** Kendi yazdığımız doğrusal olmayan sonlu elemanlar: 500 A'de 350 Nm, hava aralığında en çok 230 kW (kayıplar
   düşülmedi). Kesitte akı yoğunluğu ve akı çizgileri, hesaplanmış sekiz yükte rotorla birlikte döner.
-- **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa; çelik 420'de akar. Manyetik alan o köprüyü
+- **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa; çelik 420'de akar, 1,2 kat hızda sac
+  tam o sınıra varır, pay kalmaz. Manyetik alan o köprüyü
   istemez, merkezkaç kuvveti kalın ister; tasarım o 1,8 mm'de belirlenir.
 - **Hatamız ekranda.** Oak Ridge Ulusal Laboratuvarı'nın 2004 Prius motorunda ölçtükleriyle, hiçbir şey ayarlanmadan kıyaslandı: tepe
-  torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca %1,7. Bağımsız bir çözücü (NGSolve)
+  torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark
+  %1,7'ye iner. Bağımsız bir çözücü (NGSolve)
   bizimkiyle 0,01 Nm içinde aynı torku verir. Tek tuş bütün listeyi varsayımlarımızla birlikte açar.
 
 Plan, ölçümler, incelenen fotoğraflar ve doğrulanmayanlar `docs/motor/` içinde; parçaları kuran ve alanları çözen betikler
