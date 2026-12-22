@@ -278,6 +278,30 @@ Z = np.array([-70, -65, -58, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 58,
 CROWN, WELDS = 96.3, 103.4
 
 
+def rotor_sheets(N, v, z):
+    """The packs and their magnets. Round the lightening holes and past the magnets' pockets heat does not go straight out:
+    AROUND is what the sheet's own two-dimensional solution leaves of each ring's conductance (check_rotor solves it again)."""
+    rr = np.array([24.0, 28.0, 32.5, 37.0, 41.5, 46.0, 51.0, 55.5, 60.0, 64.5, 69.0, F.RO])
+    rx = np.array([24, 32, 32.6, 36, 39, 42, 45.5, 46.2, 56, 57, 58, 59, 60, 61, 63, 65, 67, 69, 70, 71, 72, 73.2])
+    fx = np.array([1, 1, .50, .391, .36, .334, .40, 1, 1, .90, .77, .68, .61, .565, .59, .70, .65, .714, .746, .82, 1, 1])      # share of iron on the round
+    share, sf = lambda r: float(np.interp(r, rx, fx)), D.STACK_FACTOR
+    kr = lambda r: v["k_sheet"] * sf * AROUND[int(np.clip(np.searchsorted(rr, r, side="right") - 1, 0, len(rr) - 2))]
+    kz = D.STACK_L / D.SHEETS * 1e-3 / (D.SHEET_T * 1e-3 / v["k_sheet"] + v["r_sheets"])
+    ro = N.body("rotor_iron", rr, z, (v["k_sheet"] * sf, F.NO27_DENSITY * sf, SHEET_CP), share, kr=kr, kz=kz)
+    mg = N.domain("magnet", [59.4, 62.4, 65.9], z)
+    dz = np.diff(edges_of(z)) * 1e-3
+    for j in range(len(z)):
+        for i, (lo, hi) in enumerate(((7, 9), (7, 10), (8, 10))):
+            N.C[mg[j, i]] += card_mass("magnet", 1.085) * NDFEB[2] / 3 * dz[j] / 0.14
+            g = 16 * 13e-3 / 3 * dz[j] / (0.1e-3 / 0.2 + 2.5e-3 / NDFEB[0])
+            N.edge(mg[j, i], ro[j, lo], g)
+            N.edge(mg[j, i], ro[j, hi], g)
+    return ro, mg, rr, share
+
+
+AROUND = [1.0, 0.95, 0.72, 1.0, 0.67, 0.89, 0.86, 0.79, 0.295, 0.303, 1.0]
+
+
 def build(p=None):
     """The motor's network. p: values that replace P's."""
     v = {k: x[0] for k, x in P.items()}
@@ -434,20 +458,7 @@ def build(p=None):
         shields[s] = sh
 
     # --------------------------------------------------------------------------------- the rotor: sheets, magnets, discs, shaft
-    rr = np.array([24.0, 28.0, 32.5, 37.0, 41.5, 46.0, 51.0, 55.5, 60.0, 64.5, 69.0, F.RO])
-    rx = np.array([24, 32, 32.6, 36, 39, 42, 45.5, 46.2, 56, 57, 58, 59, 60, 61, 63, 65, 67, 69, 70, 71, 72, 73.2])
-    fx = np.array([1, 1, .50, .391, .36, .334, .40, 1, 1, .90, .77, .68, .61, .565, .59, .70, .65, .714, .746, .82, 1, 1])
-    share = lambda r: float(np.interp(r, rx, fx))
-    # between the magnets the iron is a post and two thin bridges beside the wide pole edge: its way is longer
-    kr = lambda r: v["k_sheet"] * sf * (0.6 if 57 < r < 71 else 1.0)
-    ro_ = N.body("rotor_iron", rr, Z, (v["k_sheet"] * sf, F.NO27_DENSITY * sf, SHEET_CP), share, kr=kr, kz=kz)
-    mg = N.domain("magnet", [59.4, 62.4, 65.9], Z)
-    for j in range(len(Z)):
-        for i, (lo, hi) in enumerate(((7, 9), (7, 10), (8, 10))):
-            N.C[mg[j, i]] += card_mass("magnet", 1.085) * NDFEB[2] / 3 * dz[j] / 0.14
-            g = 16 * 13e-3 / 3 * dz[j] / (0.1e-3 / 0.2 + 2.5e-3 / NDFEB[0])
-            N.edge(mg[j, i], ro_[j, lo], g)
-            N.edge(mg[j, i], ro_[j, hi], g)
+    ro_, mg, rr, share = rotor_sheets(N, v, Z)
     discs = {}
     for s, name, mass in ((1, "end_plate_de", 0.238), (-1, "end_plate_nde", 0.237)):
         r = np.array([24.0, 36.0, 48.0, 60.0, 71.5])
@@ -1116,6 +1127,48 @@ def check_exact():
     return o
 
 
+def check_rotor():
+    """The rotor sheet's own heat flow in two dimensions, from the rim to the shaft past holes, pockets and magnets, against
+    the network's rings."""
+    import em_fem as E
+    import lamination as L
+    from verify import entry
+    v = {k: x[0] for k, x in P.items()}
+    ks = v["k_sheet"] * D.STACK_FACTOR
+    m = F.rotor_mesh(1.0)
+    on = np.isin(m.R, (1, 2, 3, 4, 7))
+    X, T, reg = m.P * 1e-3, m.T[on], m.R[on]
+    Ns, gx, gy, w, xq = E.geometry(X, T)
+    r = np.hypot(*xq.mean(1).T) * 1e3
+    k = np.zeros((len(T), 2, 2))
+    k[reg == 1], k[np.isin(reg, (3, 4))] = np.eye(2) * ks, np.eye(2) * 0.03
+    a = radians(L.ROTOR["tilt"])
+    for i, ax in ((2, (cos(a), -sin(a))), (7, (cos(a), sin(a)))):                # a magnet between its two films of glue
+        k[reg == i] = np.eye(2) * NDFEB[0] + np.outer(ax, ax) * (5.2 / (5.0 / NDFEB[0] + 0.2 / 0.2) - NDFEB[0])
+    g = np.stack([gx, gy], -1)
+    n = len(X)
+    K = sp.csc_matrix((np.einsum("eq,eqia,eab,eqjb->eij", w, g, k, g).ravel(), (np.repeat(T, 6, 1).ravel(), np.tile(T, (1, 6)).ravel())), shape=(n, n))
+    rim = (reg == 1) & (r > 72.2)
+    f = np.zeros(n)
+    np.add.at(f, T[rim].ravel(), np.einsum("eq,qi->ei", w[rim], Ns).ravel() / (8 * w[rim].sum()))
+    used = np.unique(T)
+    free = used[np.abs(np.hypot(*X[used].T) * 1e3 - D.ROTOR_ID / 2) > 1e-3]
+    u = np.zeros(n)
+    u[free] = spl.spsolve(K[free][:, free], f[free])
+    at = (reg == 1) & (r > 72.8)
+    exact = float((np.einsum("qi,ei->eq", Ns, u[T[at]]) * w[at]).sum() / w[at].sum())
+    N = Net()
+    ro, mg, _, _ = rotor_sheets(N, v, [0.0, 1000.0])
+    N.fixed += [(int(i), 0.0, "shaft") for i in ro[:, 0]]
+    N.heat("rim", ro[:, -1])
+    N.freeze()
+    t = float(settle(N, dict(rim=1.0))[ro[:, -1]].mean())
+    s = 600 / 0.14
+    return [entry("rotor_sheet", "Rotor sacında ısı yolu", "The way of heat through the rotor's sheet", t * s, exact * s, "K", 100 * (t / exact - 1), "computed another way", "iki boyutlu sonlu elemanlar, bizim ağımız",
+                  "600 W rotorun kenarından mile gitseydi kenar milden bu kadar sıcak olurdu: mıknatıs yuvalarının ve deliklerin çevresinden dolaşan ısı, ağın halkalarıyla ve sacın kendisinde çözülerek",
+                  "If 600 W went from the rotor's rim to the shaft the rim would be this much hotter: heat finding its way round pockets and holes, by the network's rings and solved on the sheet itself")]
+
+
 def check_launch():
     """500 A for a moment: the copper by hand and in the network."""
     from verify import entry
@@ -1138,7 +1191,7 @@ def check_launch():
 if __name__ == "__main__":
     LIMITS.update(limits())
     if "--check" in sys.argv:
-        for c in (check_exact, check_leaf, check_launch):
+        for c in (check_exact, check_leaf, check_rotor, check_launch):
             R.store(c())
         raise SystemExit
     if "--sens" in sys.argv:

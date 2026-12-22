@@ -719,7 +719,25 @@ def check_seal():
                   "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2000 rpm: 0.56 to 0.60 Nm, whatever the speed")]
 
 
-ORDER = ["leaf_80kW", "leaf_50kW", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "launch", "balance", "cylinder", "cooling"]
+def check_efficiency():
+    """Our map's best point against the best region of the Leaf's measured map: machines of one class, not the same one."""
+    from verify import entry
+    d = json.loads((F.GEN / "run_map.json").read_text(encoding="utf-8"))
+    n, t = np.array(d["rpm"], float), np.array(d["torque_Nm"])[:, None]
+    w = n * 2 * pi / 60
+    mech = {k: np.array(v) for k, v in d["loss_rpm_W"].items()}
+    loss = sum(np.array(v) for v in d["loss_W"].values()) + sum(mech.values())
+    out = t * w - np.array(d["loss_W"]["fe_rotor"]) - np.array(d["loss_W"]["magnets"]) - sum(v for k, v in mech.items() if k != "resolver")
+    e = np.where((t > 0) & (t <= np.array(d["max_torque_Nm"]) * 1.001) & (out > 0), 100 * out / np.maximum(out + loss, 1e-9), np.nan)
+    i, j = np.unravel_index(np.nanargmax(e), e.shape)
+    v = float(e[i, j])
+    return [entry("efficiency_leaf", "En iyi verim: aynı sınıftan ölçülmüş bir motorla", "Best efficiency: beside a measured motor of the class", v, 97.0, "%", 100 * (v / 97.0 - 1), "published measurement",
+                  "ORNL, T. Burress, APE006, 2013, p. 11, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
+                  f"Bizimki {n[j]:.0f} d/dk ve {t[i, 0]:.0f} Nm'de; Leaf motorunda ölçülen en iyi bölge 5000-9000 d/dk arasında %97'nin biraz üstü. Aynı motor değil: bu yalnız doğru yerde olduğumuzu gösterir; ölçümde evirici dalgası da var, bizde yok",
+                  f"Ours at {n[j]:.0f} rpm and {t[i, 0]:.0f} Nm; the best region measured on the Leaf's motor is a little over 97 % between 5000 and 9000 rpm. Not the same machine: it only shows we stand in the right place; the measurement holds the inverter's ripple, ours does not")]
+
+
+ORDER = ["leaf_80kW", "leaf_50kW", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "rotor_sheet", "launch", "balance", "cylinder", "cooling"]
 
 
 def store(entries, log=print):
@@ -760,7 +778,7 @@ if __name__ == "__main__":
     if "--show" in sys.argv:
         show()
     elif "--check" in sys.argv:
-        for c in (check_slot, check_iron, check_seal):
+        for c in (check_slot, check_iron, check_seal, check_efficiency):
             store(c())
     else:
         write()

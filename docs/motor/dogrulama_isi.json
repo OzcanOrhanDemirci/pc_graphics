@@ -233,6 +233,24 @@
    ]
   },
   {
+   "id": "efficiency_leaf",
+   "name": {
+    "tr": "En iyi verim: aynı sınıftan ölçülmüş bir motorla",
+    "en": "Best efficiency: beside a measured motor of the class"
+   },
+   "value": 97.0658,
+   "value_kind": "computed",
+   "reference": 97.0,
+   "reference_kind": "published measurement",
+   "unit": "%",
+   "error_pct": 0.0678498,
+   "source": "ORNL, T. Burress, APE006, 2013, p. 11, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
+   "text": {
+    "tr": "Bizimki 6000 d/dk ve 50 Nm'de; Leaf motorunda ölçülen en iyi bölge 5000-9000 d/dk arasında %97'nin biraz üstü. Aynı motor değil: bu yalnız doğru yerde olduğumuzu gösterir; ölçümde evirici dalgası da var, bizde yok",
+    "en": "Ours at 6000 rpm and 50 Nm; the best region measured on the Leaf's motor is a little over 97 % between 5000 and 9000 rpm. Not the same machine: it only shows we stand in the right place; the measurement holds the inverter's ripple, ours does not"
+   }
+  },
+  {
    "id": "iron_prius",
    "name": {
     "tr": "Demir kaybı: ölçülmüş bir motorda",
@@ -473,6 +491,24 @@
    ]
   },
   {
+   "id": "rotor_sheet",
+   "name": {
+    "tr": "Rotor sacında ısı yolu",
+    "en": "The way of heat through the rotor's sheet"
+   },
+   "value": 73.7153,
+   "value_kind": "computed",
+   "reference": 71.9508,
+   "reference_kind": "computed another way",
+   "unit": "K",
+   "error_pct": 2.45239,
+   "source": "iki boyutlu sonlu elemanlar, bizim ağımız",
+   "text": {
+    "tr": "600 W rotorun kenarından mile gitseydi kenar milden bu kadar sıcak olurdu: mıknatıs yuvalarının ve deliklerin çevresinden dolaşan ısı, ağın halkalarıyla ve sacın kendisinde çözülerek",
+    "en": "If 600 W went from the rotor's rim to the shaft the rim would be this much hotter: heat finding its way round pockets and holes, by the network's rings and solved on the sheet itself"
+   }
+  },
+  {
    "id": "launch",
    "name": {
     "tr": "Kalkışta bakırın ısınma hızı",
@@ -483,7 +519,7 @@
    "reference": 4.75735,
    "reference_kind": "calculated by hand",
    "unit": "K/s",
-   "error_pct": -2.4412,
+   "error_pct": -2.44123,
    "source": "ρ J² / (c γ)",
    "text": {
     "tr": "500 A, 3000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor, Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
@@ -496,12 +532,12 @@
     "tr": "Motorun ısı dengesi, yokuşta",
     "en": "The motor's heat balance, uphill"
    },
-   "value": 3518.58,
+   "value": 3518.59,
    "value_kind": "computed",
-   "reference": 3518.58,
+   "reference": 3518.59,
    "reference_kind": "exact solution",
    "unit": "W",
-   "error_pct": -5.95946e-10,
+   "error_pct": -5.95568e-10,
    "source": "Enerji korunumu",
    "text": {
     "tr": "Kayıpların toplamı, çıkan ısıya eşit olmalı: suya 3219 W, dişli kutusunun yağına 91 W, salonun havasına 209 W",
