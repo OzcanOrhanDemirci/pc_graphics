@@ -40,6 +40,11 @@ Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` v
   yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca ortalama %1,7.
 - Bağımsız çözücü (NGSolve) aynı anda 356,61 Nm, bizimki 356,62. Malzeme ve çizim ikisinde de bizim: çözücüyü sınar.
 
+## Sıfırdan kurmak
+
+`python tools/motor/build.py` parçaları kurar, alanı iki yükte ve gerilmeyi çözer; sekiz yükün hepsi
+`python tools/motor/field.py --sweep` ile gelir. `MOTOR_GEN` başka bir klasöre yazdırır.
+
 ## Yabancı göz (aynı gece, sahneyi yapmayan bir akıl, mühendis gibi)
 
 Bulduğu ağır hatalar düzeltildi: gerilme hızın karesiyle bütün olarak ölçekleniyordu (sıkı geçmenin payı büyümez),
