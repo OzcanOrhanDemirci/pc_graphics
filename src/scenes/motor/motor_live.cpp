@@ -53,10 +53,12 @@ public:
                "A surface carries no picture of itself; it knows how it was machined: the lathe's feed, the tool's nose radius, the mill's path. The "
                "mark is computed from these at the point looked at and filtered to the pixel's reach, so it stays sharp however close the eye comes.")},
             {L("Alan ve gerilme", "Field and stress"),
-             L("Motorun manyetik alanı ve dönen rotor sacının gerilmesi kendi yazdığımız sonlu elemanlarla çözüldü. 500 A'de 350 Nm; 18.000 d/dk'da "
-               "mıknatısların üstündeki ince köprüde 318 MPa, çelik 420'de akar. Alan o köprüyü istemez, merkezkaç kuvveti ister.",
-               "The motor's magnetic field and the stress in the spinning rotor sheet are solved with finite elements we wrote ourselves. 350 Nm at 500 A; "
-               "318 MPa at 18,000 rpm in the thin bridge over the magnets, where the steel yields at 420. The field wants that bridge gone, the centrifugal force wants it there.")},
+             L("Motorun manyetik alanı ve dönen rotor sacının gerilmesi kendi yazdığımız sonlu elemanlarla çözüldü. Tepe tork 350 Nm, 500 A etkin akımda. "
+               "Mıknatısların üstündeki ince köprüde 18.000 d/dk'da 318 MPa; çelik oda sıcaklığında 420'de kalıcı uzamaya başlar, sıcakta daha erken. "
+               "Alan o köprüyü istemez, merkezkaç kuvveti ister.",
+               "The motor's magnetic field and the stress in the spinning rotor sheet are solved with finite elements we wrote ourselves. Peak torque 350 Nm, "
+               "at 500 A rms. In the thin bridge over the magnets 318 MPa at 18,000 rpm; at room temperature the steel starts to stretch for good at 420, sooner when hot. "
+               "The field wants that bridge gone, the centrifugal force wants it there.")},
             {L("Çalışan motor", "The motor at work"),
              L("Bir arabayı dört yolda yürütür, beşincide test tezgâhında tam yükte çalışır. Her kayıp yeriyle hesaplanır, yaklaşık 900 düğümlü bir ısı ağı "
                "her karede ilerler, rotorun her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tepe gücü 226 kW'tır: tam yükte sargı yirmi saniyede "
@@ -648,7 +650,8 @@ public:
             name = L("Rotor sacındaki gerilme", "Stress in the rotor's sheet");
             (void)q;
             note = L("Dış kenardaki ince köprü: manyetik alan onu istemez, merkezkaç kuvveti ister. Köprüde ", "The thin bridge at the rim: the field would rather have none, the centrifugal force needs it. In the bridge ") +
-                   theme::num(bridgeAt(a_.rpm), 0) + L(" MPa; çeliğin akma sınırı ", " MPa; the steel yields at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) + ".";
+                   theme::num(bridgeAt(a_.rpm), 0) + L(" MPa. Sac oda sıcaklığında ", " MPa. At room temperature the sheet starts to stretch for good at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) +
+                   L("'de kalıcı uzamaya başlar; sıcak rotorda daha erken, hesap bunu katmaz.", "; in a hot rotor sooner, which is not in the calculation.");
         }
         const float fade = v || tells ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
         const ui::TextStyle ts = theme::serif(S, 34.0f, ui::withAlpha(theme::text(), fade)), ns = theme::body(S, ui::withAlpha(theme::text(), 0.74f * fade)),
@@ -777,7 +780,7 @@ public:
             // two strains that are not one: the tight fit's, there at rest already, and the spin's, which grows with the square of the speed
             s += L("Rotor mile sıkı geçtiği için dururken de gergindir: göbeğindeki parlak halka ", "The rotor sits tight on the shaft and is strained at rest already: the bright ring at its bore ") + say(bore, 0) +
                  L(" MPa. Dönüş, dış kenardaki ince köprüyü ", " MPa. The spin has taken the thin bridge at the rim from ") + say(r.value("stress.bridge_rest"), 0) + L("'dan ", " to ") + say(bridge, 0) +
-                 L(" MPa'ya çıkardı; sac 420'de kalıcı uzar.", " MPa; the sheet yields at 420.");
+                 L(" MPa'ya çıkardı; sac oda sıcaklığında 420'de kalıcı uzamaya başlar, sıcakta daha erken.", " MPa; at room temperature the sheet starts to stretch for good at 420, sooner when hot.");
         else if (v == 3 && hasHeat()) {
             // where the heat arises is another place on every road: said from the losses of this moment
             struct From {
@@ -1060,7 +1063,7 @@ public:
         const std::string unit = v == 1 ? "T" : v == 3 ? "°C" : "MPa";
         const float w = S(20.0f), h = S(v == 1 ? 290.0f : 360.0f), x = keyX(o, S), y = o.view.y + S(mapOver() ? 296.0f : 232.0f);   // clear of the panel below
         const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text());
-        const std::string head = v == 1 ? L("Manyetik alanın gücü", "Strength of the magnetic field") : v == 3 ? L("Sıcaklık", "Temperature") : L("Sac ne kadar zorlanıyor (von Mises)", "Strain on the sheet (von Mises)"),
+        const std::string head = v == 1 ? L("Manyetik alanın gücü", "Strength of the magnetic field") : v == 3 ? L("Sıcaklık", "Temperature") : L("Sac ne kadar zorlanıyor (von Mises)", "Stress in the sheet (von Mises)"),
                           ours = v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : v == 3 ? L("bizim hesabımız, ısı ağı", "our computation, a heat network") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress");
         // (what stands under it: the operating point solved for, or the speed the stress belongs to)
         std::string under;

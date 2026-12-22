@@ -412,6 +412,13 @@ def export(bridge=None, post=None, f=0.8, folder=GEN):
                        note="these go with the speed squared exactly"),
         press_fit_only=dict(peak_MPa={k: v["von_mises"] for k, v in peak("fit").items()}, pressure_MPa=res["fit"][2]["fit_pressure"]),
         yield_MPa=dict(minimum=YIELD_MIN, typical=YIELD_TYP, tensile=TENSILE, source=YIELD_SOURCE, kind="published"),
+        assumptions=dict(
+            tr=[f"gerilme: sac esnek, düzlem gerilme; 18.000 d/dk'da en çok {worst('run'):.0f} MPa. Sınır {YIELD_MIN:.0f} MPa, oda sıcaklığında sacın kalıcı uzamaya başladığı en düşük değerdir, koptuğu değer değil ({TENSILE:.0f})",
+                "rotorun ısısı bu sınırda yok: benzer saclar 120 °C'de sınırlarının %7-17'sini yitiriyor (Materials 2024, 17, 1936), bizim rotorumuz son hızda daha da ısınır",
+                f"1,2 kat hızda köprü oda sıcaklığında bile sınırdadır ({peak('run_over')['bridge']['von_mises']:.0f} MPa): aşırı hız deneyi için pay yok"],
+            en=[f"stress: the sheet elastic, plane stress; {worst('run'):.0f} MPa at most at 18,000 rpm. The limit, {YIELD_MIN:.0f} MPa, is the least at which the sheet starts to stretch for good at room temperature, not where it breaks ({TENSILE:.0f})",
+                "the rotor's heat is not in that limit: sheets of the kind lose 7 to 17 % of theirs by 120 °C (Materials 2024, 17, 1936), and our rotor gets hotter still at top speed",
+                f"at 1.2 times the speed the bridge stands at the limit even at room temperature ({peak('run_over')['bridge']['von_mises']:.0f} MPa): nothing left for an overspeed test"]),
         safety=dict(at_max_speed=YIELD_MIN / worst("run"), at_overspeed=YIELD_MIN / worst("run_over"),
                     bridge_at_max_speed=YIELD_MIN / peak("run")["bridge"]["von_mises"], bridge_at_overspeed=YIELD_MIN / peak("run_over")["bridge"]["von_mises"],
                     against="the minimum yield strength, peak of the elastic field"),
