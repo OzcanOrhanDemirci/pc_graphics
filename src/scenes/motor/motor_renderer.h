@@ -23,6 +23,8 @@ struct MotorInstance {        // one copy on its way to the picture
     Mat34 field = identity34();
     int role = 0, phase = 0;
     float skew = 0.0f, sense = 0.0f;
+    int heat = -1;            // its body in the heat network
+    bool bends = false;       // it trembles with the stator
     bool stage = false;       // the bench: it shades the studio's own light too
 };
 
@@ -55,6 +57,12 @@ public:
     // a raster of half floats (three a texel) to a texture; 0: the file is missing
     cudaTextureObject_t loadRaster(const std::string& path, size_t offsetTexels, int w, int h, int layers);
     void setLines(const std::vector<MSeg>& l);
+    // the temperatures: a layer of kHeatW x kHeatH texels a body, refreshed as the motor warms
+    static const int kHeatW = 32, kHeatH = 96;
+    void setHeat(const std::vector<MHeat>& bodies);
+    void updateHeat(const std::vector<float>& celsius);
+    // the trembling's shapes: a layer of 64 (over one cell, both sides included) x rows (over the radius) pairs a shape
+    void setBend(const std::vector<float2>& shapes, int rows, int modes, float r0, float r1);
     void probe(std::vector<float>& d);            // how near the parts are to the eye, all round it
     static float3 probeDirection(int i);
     void release();
@@ -94,6 +102,7 @@ private:
     MMaterial* dMaterials_ = nullptr;
     MSeg* dSegs_ = nullptr;
     static const int kMaxSegs = 1024;
+    cudaArray_t heatArr_ = nullptr;
     // the instances' buffers, grown when needed
     size_t instCap_ = 0;
     OptixInstance* dInst_ = nullptr;

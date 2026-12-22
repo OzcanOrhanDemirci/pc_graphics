@@ -392,7 +392,7 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         MInst& r = hRec_[i];
         r = {};
         r.part = a.part;
-        r.flags = a.hidden ? MI_HIDDEN : 0u;
+        r.flags = (a.hidden ? MI_HIDDEN : 0u) | (a.bends ? MI_BENDS : 0u);
         std::memcpy(r.now, a.now.data(), sizeof(r.now));
         std::memcpy(r.last, a.last.data(), sizeof(r.last));
         r.key = a.key;
@@ -404,6 +404,7 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         r.sense = a.sense;
         r.tag = a.tag;
         r.group = a.part;
+        r.heat = a.heat;
         if (!a.hidden) instancedTriangles += p.tris;
     }
     const cudaStream_t s = cudaStream_t(stream_);
@@ -614,6 +615,67 @@ cudaTextureObject_t MotorRenderer::loadRaster(const std::string& path, size_t of
     arrays_.push_back(arr);
     textures_.push_back(t);
     return t;
+}
+
+void MotorRenderer::setHeat(const std::vector<MHeat>& bodies) {
+    params.nHeat = 0;
+    params.heatTex = 0;
+    if (bodies.empty()) return;
+    const cudaChannelFormatDesc f = cudaCreateChannelDesc<float>();
+    CUDA_CHECK(cudaMalloc3DArray(&heatArr_, &f, make_cudaExtent(kHeatW, kHeatH, bodies.size()), cudaArrayLayered));
+    arrays_.push_back(heatArr_);
+    cudaResourceDesc rd{};
+    rd.resType = cudaResourceTypeArray;
+    rd.res.array.array = heatArr_;
+    cudaTextureDesc td{};
+    td.addressMode[0] = td.addressMode[1] = td.addressMode[2] = cudaAddressModeClamp;
+    td.filterMode = cudaFilterModeLinear;
+    td.readMode = cudaReadModeElementType;
+    cudaTextureObject_t t = 0;
+    CUDA_CHECK(cudaCreateTextureObject(&t, &rd, &td, nullptr));
+    textures_.push_back(t);
+    params.heat = toDevice(bodies, owned_);
+    params.nHeat = int(bodies.size());
+    params.heatTex = t;
+}
+void MotorRenderer::setBend(const std::vector<float2>& v, int rows, int modes, float r0, float r1) {
+    params.nBend = 0;
+    params.bendTex = 0;
+    if (modes <= 0 || rows < 2 || v.size() < size_t(64) * rows * modes) return;
+    const cudaChannelFormatDesc f = cudaCreateChannelDesc<float2>();
+    const cudaExtent ext = make_cudaExtent(64, size_t(rows), size_t(modes));
+    cudaArray_t arr = nullptr;
+    CUDA_CHECK(cudaMalloc3DArray(&arr, &f, ext, cudaArrayLayered));
+    arrays_.push_back(arr);
+    cudaMemcpy3DParms m{};
+    m.srcPtr = make_cudaPitchedPtr(const_cast<float2*>(v.data()), 64 * sizeof(float2), 64, size_t(rows));
+    m.dstArray = arr;
+    m.extent = ext;
+    m.kind = cudaMemcpyHostToDevice;
+    CUDA_CHECK(cudaMemcpy3D(&m));
+    cudaResourceDesc rd{};
+    rd.resType = cudaResourceTypeArray;
+    rd.res.array.array = arr;
+    cudaTextureDesc td{};
+    td.addressMode[0] = td.addressMode[1] = td.addressMode[2] = cudaAddressModeClamp;
+    td.filterMode = cudaFilterModeLinear;
+    td.readMode = cudaReadModeElementType;
+    cudaTextureObject_t t = 0;
+    CUDA_CHECK(cudaCreateTextureObject(&t, &rd, &td, nullptr));
+    textures_.push_back(t);
+    params.bendTex = t;
+    params.nBend = modes;
+    params.bendR0 = r0;
+    params.bendRs = float(rows - 1) / (r1 - r0);
+}
+void MotorRenderer::updateHeat(const std::vector<float>& c) {
+    if (!heatArr_ || c.size() < size_t(kHeatW) * kHeatH * size_t(params.nHeat)) return;
+    cudaMemcpy3DParms m{};
+    m.srcPtr = make_cudaPitchedPtr(const_cast<float*>(c.data()), kHeatW * sizeof(float), kHeatW, kHeatH);
+    m.dstArray = heatArr_;
+    m.extent = make_cudaExtent(kHeatW, kHeatH, size_t(params.nHeat));
+    m.kind = cudaMemcpyHostToDevice;
+    CUDA_CHECK(cudaMemcpy3D(&m));
 }
 
 float3 MotorRenderer::probeDirection(int i) {

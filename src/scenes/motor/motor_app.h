@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "scenes/motor/motor_parts.h"
 #include "scenes/motor/motor_renderer.h"
+#include "scenes/motor/motor_run.h"
 #include "scenes/motor/motor_sequence.h"
 
 #include <string>
@@ -31,11 +32,22 @@ public:
     struct Load {
         std::string name;
         float amps = 0.0f, torque = 0.0f, rpm = 0.0f;   // rpm: 0 below the base speed
+        float gamma = 50.0f;                            // the current's angle from the q axis towards -d (electrical degrees)
         cudaTextureObject_t tex[3] = {0, 0, 0};
-        std::vector<float> phase[3], torqueAt;   // against the rotor's step
+        bool own = false;                        // solved for one of the duties: shown while the motor runs, not offered
     };
     std::vector<Load> loads;
-    int loadNow = 0;                       // the operating point shown
+    int loadNow = 0;                       // the operating point asked for (the motor standing)
+    int loadShown = 0;                     // the one shown: the nearest to what the motor does while it runs
+    // the motor at work: what the button starts. runShown: how much of it shows on the metal (0 .. 1)
+    MotorRun run;
+    float runShown = 0.0f;
+    int loadWas = 0;                       // the picture before it, fading out
+    float loadFade = 0.0f;
+    Json running;                          // scenes/motor_running.json: what each part goes through, for its card
+    std::vector<int> runningOf;            // part -> its entry there, or -1
+    void work(float dt);                   // dt seconds of watching: the motor goes on, its heat and currents to the card
+    bool working() const { return run.on() || run.turning(); }
     // the section: 0 none, 1 across the axis at cutAt, 2 along the axis (the near half taken away), cutAt its depth (mm)
     int cut = 0;
     float cutAt = 17.5f;
@@ -45,6 +57,11 @@ public:
     void drawCar();                        // the car round the motor, in lines of light
     std::vector<int> instPart, instCopy;   // of each instance: its part, its number among the copies
     float exposureEv = 0.0f;
+    // the trembling, enlarged this many times (0: it follows what trembles); shown now, gliding there. Real amplitudes run
+    // from thousandths of a micrometre in town to several on a resonance: enlarged alike, one would be nothing or the
+    // other a caricature. The picture's own swing grows with the true one, only less steeply, and the factor is on the screen
+    float enlarge = 0.0f, enlarged = 0.0f, swing = 0.0f;   // swing: the true amplitude it follows (um)
+    float enlargement() const;
     float wheelAngle = 0.0f;               // the car's wheels, turned with the motor through its gears
     float carShown = 1.0f;                 // the car's outline: there while the motor is together
 
@@ -55,7 +72,7 @@ public:
     void bakeRoom();
     MotorSequence seq;
     // the take-apart sequence at u (0 together .. seq.end() apart), the rotor turned by angle (radians): every copy's place
-    void pose(float u, float angle, bool jump = false);
+    void pose(float u, double angle, bool jump = false);
     float3 partMiddle(int instance) const;   // in the world, now
     float partRadius(int instance) const;
     void render(float dt);
@@ -67,6 +84,11 @@ public:
 
 private:
     Mat34 toWorld_ = identity34();
+    std::vector<float> heatTexels_;
+    float heatAge_ = 1e9f;
+    void warmTexels();
+    void tremble(bool jump);
+    bool apart_ = false;                   // the stator stands free of its housing
     unsigned int frame_ = 0;
     bool havePrev_ = false;
     float3 prevEye_{0, 0, 0}, prevU_{0, 0, 0}, prevV_{0, 0, 0}, prevW_{0, 0, 1};

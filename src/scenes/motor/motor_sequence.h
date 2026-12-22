@@ -25,10 +25,11 @@ public:
     float end() const { return float(stages.size()); }
     // copy c of part p at u, turned by `angle` (radians) if it is one of the rotor's: the motor's own space.
     // hidden: not there at this u
-    Mat34 place(const MotorPartInfo& p, int c, float u, float angle, bool& hidden) const;
+    Mat34 place(const MotorPartInfo& p, int c, float u, double angle, bool& hidden) const;
     // a part that changes its shape (a wire untwisting, a liner's cuffs closing): how far it has, 0 .. 1
     float shape(int part, float u) const;
     void view(float u, float3& eye, float3& at) const;
+    bool turns(int part) const { return part >= 0 && size_t(part) < turn_.size() && turn_[size_t(part)] != 0.0; }
     void link(const std::vector<MotorPartInfo>& parts);   // which moves concern which part
 
 private:
@@ -48,9 +49,9 @@ private:
         float value[2] = {0, 0};
     };
     std::vector<Move> moves_;
-    std::vector<Rule> turning_, hide_, keys_;
+    std::vector<Rule> turning_, rolling_, hide_, keys_;
     std::vector<std::vector<int>> of_;           // part -> its moves
-    std::vector<float> turn_;                    // part -> its share of the rotor's turning
+    std::vector<double> turn_, roll_;            // part -> its share of the rotor's turning; and about its own middle
     std::vector<std::vector<int>> hideOf_;
     std::vector<int> keyOf_;                     // part -> its rule in keys_, or -1
     std::vector<std::string> ids_;

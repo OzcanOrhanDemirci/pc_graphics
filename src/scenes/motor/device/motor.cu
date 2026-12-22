@@ -152,6 +152,105 @@ DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
     }
     return front.hit ? front : h;
 }
+// ------------------------------------------------------------------------------------------------ the trembling
+// how far the stator's side is moved at a point of the assembled motor: radially and along the turn (micrometres, true)
+DEV float2 tremble(float3 p, const float* q) {
+    const float r = sqrtf(p.x * p.x + p.y * p.y);
+    float a = atan2f(p.y, p.x) * (180.0f / M_PIf);
+    if (a < 0.0f) a += 360.0f;
+    const int c = min(int(a / 15.0f), MT_CELLS - 1);
+    const float x = (a / 15.0f - c) * 63.0f + 0.5f, y = (r - params.bendR0) * params.bendRs + 0.5f;
+    float2 d = make_float2(0.0f, 0.0f);
+    for (int m = 0; m < params.nBend; ++m) {
+        const float2 v = tex2DLayered<float2>(params.bendTex, x, y, m);
+        const float w = q[c * MT_MODES + m];
+        d.x += v.x * w;
+        d.y += v.y * w;
+    }
+    // held by the end shields, and nothing of it left near the axis
+    // (nor of the feet, bolted down)
+    const float z = fabsf(p.z), k = (1.0f - 0.92f * smoothstepf(params.bendZ0, params.bendZ1, z)) * smoothstepf(36.0f, 74.0f, r) * smoothstepf(-149.0f, -112.0f, p.y);
+    return make_float2(d.x * k, d.y * k);
+}
+// the same as a displacement seen (mm), for a frame `to` that carries the motor's into the world
+DEV float3 swayed(float3 p, const float to[12], const float* q, float scale) {
+    const float2 d = tremble(p, q);
+    const float r = fmaxf(sqrtf(p.x * p.x + p.y * p.y), 1e-3f);
+    const float3 e = make_float3(p.x / r, p.y / r, 0.0f);
+    return xfVector(to, make_float3(e.x * d.x - e.y * d.y, e.y * d.x + e.x * d.y, 0.0f)) * scale;
+}
+DEV bool swayOf(const Hit& h, float3 o, float3 d, float3& now, float3& was) {
+    if (!h.hit) return false;
+    const MInst& I = params.insts[h.inst];
+    if (!(I.flags & MI_BENDS)) return false;
+    const float3 x = o + d * (h.capT > 0.0f ? h.capT : h.t);
+    const float3 q = xfVectorT(I.now, make_float3(x.x - I.now[3], x.y - I.now[7], x.z - I.now[11])), p = xfPoint(I.field, q);
+    float to[12];   // the motor's frame to the world, for this copy: now after the field's own way back
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) to[i * 4 + j] = I.now[i * 4] * I.field[j * 4] + I.now[i * 4 + 1] * I.field[j * 4 + 1] + I.now[i * 4 + 2] * I.field[j * 4 + 2];
+    to[3] = to[7] = to[11] = 0.0f;
+    now = swayed(p, to, params.bend, params.bendScale);
+    was = swayed(p, to, params.bendLast, params.bendScaleLast);
+    return true;
+}
+// the first thing the eye's ray meets, everything on the stator's side seen where the trembling has moved it: the ray
+// is moved back by the displacement of what it meets until both agree. o comes back as the ray's origin then
+DEV Hit seeSwayed(float3& o, float3 d, float tmin, float tmax, float3& now, float3& was) {
+    const float3 eye = o;
+    now = was = make_float3(0, 0, 0);
+    Hit h = see(eye, d, tmin, tmax);
+    if (!params.nBend || !(params.bendScale > 0.0f)) return h;
+    float3 a, b;
+    bool on = swayOf(h, eye, d, a, b);
+    if (!on) {
+        // past it at rest: does it sway into the ray? Asked at the section, or where the ray comes nearest to its axis
+        for (int k = 0; k < params.nBodies; ++k) {
+            const MBody& B = params.bodies[k];
+            const float3 e = xfVectorT(B.to, make_float3(eye.x - B.to[3], eye.y - B.to[7], eye.z - B.to[11])), v = xfVectorT(B.to, d);
+            const float vv = v.x * v.x + v.y * v.y;
+            float t = -1.0f;
+            if (params.cut) {
+                const float dn = dot(d, params.cutN), s = (params.cutD - dot(eye, params.cutN)) / (fabsf(dn) > 1e-9f ? dn : 1e-9f);
+                if (dn < 0.0f && s > tmin) t = s;
+            }
+            float3 p = e + v * t;
+            float r = sqrtf(p.x * p.x + p.y * p.y);
+            if (t < 0.0f || r < 73.6f || r > B.r1 || p.z < B.z0 || p.z > B.z1) {
+                if (vv < 1e-6f) continue;
+                t = -(e.x * v.x + e.y * v.y) / vv;
+                p = e + v * t;
+                r = sqrtf(p.x * p.x + p.y * p.y);
+                if (t < tmin || r < B.r0 || r > B.r1 || p.z < B.z0 || p.z > B.z1) continue;
+            }
+            const float3 a2 = swayed(p, B.to, params.bend, params.bendScale);
+            const float3 o2 = eye - a2;
+            const Hit h2 = see(o2, d, tmin, tmax);
+            float3 a3, b3;
+            if (swayOf(h2, o2, d, a3, b3)) {
+                h = h2;
+                a = a3;
+                b = b3;
+                on = true;
+                break;
+            }
+        }
+        if (!on) return h;
+    }
+    for (int k = 0; k < 2; ++k) {
+        const float3 o2 = eye - a;
+        const Hit h2 = see(o2, d, tmin, tmax);
+        float3 a2, b2;
+        if (!swayOf(h2, o2, d, a2, b2)) return h2.hit ? h2 : see(eye, d, tmin, tmax);   // it has swayed out of the ray
+        h = h2;
+        o = o2;
+        now = a;       // (what the ray was moved by: the point stands exactly under the pixel)
+        was = b2 + (a - a2);   // (what is left of the difference moved then as it does now)
+        a = a2;
+        b = b2;
+    }
+    return h;
+}
+
 // a path's next ray, the threads then sorted by what it met: gone to the studio, or on another part
 DEV Hit traceSorted(float3 o, float3 d) {
     if (params.cut) {
@@ -650,8 +749,7 @@ DEV float3 heat(float t) {
     return make_float3(powf(c.x, 2.2f), powf(c.y, 2.2f), powf(c.z, 2.2f));
 }
 // the field at radius r (0 .. 1 of its raster) and angle phi at the rotor's place `deg`: (Bx, By, A)
-DEV float3 fieldAt(int layer, float r, float phi, float deg, bool rotorFrame) {
-    const cudaTextureObject_t t = params.fieldTex[layer];
+DEV float3 fieldAt(cudaTextureObject_t t, float r, float phi, float deg, bool rotorFrame) {
     const float turns = floorf(deg / 15.0f), x = (deg - 15.0f * turns) * 2.0f;   // half-degree steps
     const int i = min(int(x), 29);
     const float a = x - i;
@@ -668,10 +766,67 @@ DEV float3 fieldAt(int layer, float r, float phi, float deg, bool rotorFrame) {
     }
     return lerp3(v[0], v[1], a);
 }
+// how warm the metal is at a point (the assembled motor's frame), degrees C; < -1000: not known
+DEV float warmth(const MInst& I, float3 p) {
+    if (I.heat < 0 || I.heat >= params.nHeat || !params.heatTex) return -1e4f;
+    const MHeat& h = params.heat[I.heat];
+    return tex2DLayered<float>(params.heatTex, (sqrtf(p.x * p.x + p.y * p.y) - h.r0) * h.rs + 0.5f, (p.z - h.z0) * h.zs + 0.5f, I.heat);
+}
+// the motor at work: q0 the point where it lies in the part as assembled (a wire's twisted shape), w the footprint. The
+// temperature as a view of its own, or on the metal itself: cool light is current, warm light is heat
+DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
+    if (params.view == 3) {
+        const float T = warmth(I, xfPoint(I.field, q0));
+        if (T < -1000.0f) {
+            s.f0 = s.f0 * 0.35f;
+            s.albedo = s.albedo * 0.35f;
+            return;
+        }
+        value = T;
+        s.glow = heat(0.04f + 0.94f * (T - params.heatLo) / (params.heatHi - params.heatLo)) * 0.62f;
+        s.f0 = s.f0 * 0.30f;
+        s.albedo = s.albedo * 0.25f;
+        return;
+    }
+    if (params.view == 4) {
+        // the trembling: how far the point stands off its place along the radius, outwards warm, inwards cool
+        const float3 p = xfPoint(I.field, q0);
+        s.f0 = s.f0 * 0.30f;
+        s.albedo = s.albedo * 0.30f;
+        if (!(I.flags & MI_BENDS) || !params.nBend) return;
+        const float2 u = tremble(p, params.bend);
+        value = sqrtf(u.x * u.x + u.y * u.y);
+        const float k = clampf(u.x / params.bendTop, -1.0f, 1.0f), a = powf(fabsf(k), 0.7f);
+        s.glow = lerp3(make_float3(0.045f, 0.047f, 0.052f), k > 0.0f ? make_float3(1.0f, 0.36f, 0.05f) : make_float3(0.06f, 0.36f, 1.0f), a) * 0.75f;
+        return;
+    }
+    if (params.view != 0 || params.running <= 0.001f) return;
+    const float T = warmth(I, xfPoint(I.field, q0));
+    float3 warm = make_float3(0, 0, 0), tint = make_float3(1, 1, 1);
+    if (T > -1000.0f) {
+        const float k = saturate((T - params.warmLo) / (params.warmHi - params.warmLo)) * params.running;
+        warm = make_float3(1.0f, 0.36f, 0.060f) * (0.34f * powf(k, 1.35f));
+        tint = lerp3(tint, make_float3(1.02f, 0.70f, 0.42f), 0.66f * k);
+    }
+    float3 cool = make_float3(0, 0, 0);
+    float lit = 0.0f;
+    if (I.role >= 4 && copper) {
+        const float x = xfPoint(I.field, q0).x;
+        const float c = params.phaseNow[I.role == 4 ? I.phase : x < -11.0f ? 0 : x > 11.0f ? 2 : 1], a = fmaxf(params.ampLevel, 1e-4f);
+        const float i2 = lerpf(saturate(c * c), 0.5f, params.phaseSteady);
+        const float k = i2 * a * params.running;
+        cool = make_float3(0.035f, 0.30f, 1.0f) * (1.15f * k);
+        lit = fminf(1.0f, 1.6f * k);
+    }
+    // where the current runs strong its light stands before the warmth: two colours beside each other, not mixed to white
+    s.glow += warm * (1.0f - 0.85f * lit) + cool;
+    s.f0 = s.f0 * lerp3(tint, make_float3(0.26f, 0.38f, 0.60f), lit);
+    s.albedo = s.albedo * tint;
+}
 // the quantity at a point of the metal, laid over the surface as light of its own; w the footprint (mm)
 DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int place, float& value) {   // place: 2 the cut face, 1 flush with it, 0 elsewhere
     value = -1.0f;
-    if (!params.view || I.role == 0) return;
+    if (!params.view || params.view > 2 || I.role == 0 || I.role == 5) return;
     // the solution is a sheet's own plane, the same all along its pack: a sheet's face and any cut through the steel carry
     // it, not the walls of slots and holes, which are air's. In a section across the axis it is the cut's alone (a magnet's
     // end lies on it): a sheet further down a hole would only smear it into the air
@@ -695,7 +850,9 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
         const float u = rotor ? (r - 24.0f) / 49.2f : (r - 74.0f) / 36.0f;
         // the pack this slice of the stator faces
         const float skew = rotor ? I.skew : params.packSkew[min(max(int((p.z + 70.0f) / 35.0f), 0), 3)];
-        const float3 f = fieldAt(I.role - 1, saturate(u), phi, (params.rotorAngle + skew) * (180.0f / M_PIf), rotor);
+        const float deg = (params.rotorAngle + skew) * (180.0f / M_PIf);
+        float3 f = fieldAt(params.fieldTex[I.role - 1], saturate(u), phi, deg, rotor);
+        if (params.fieldMix > 0.0f && params.fieldWas[I.role - 1]) f = lerp3(f, fieldAt(params.fieldWas[I.role - 1], saturate(u), phi, deg, rotor), params.fieldMix);
         const float b = sqrtf(f.x * f.x + f.y * f.y);
         value = b;
         t = b / params.bTop;
@@ -777,6 +934,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         fromMaterial(s, params.materials[f.material]);
         machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
         analysis(s, I, qo, nc, w, 2, value);
+        atWork(s, I, qo, f.material == M_COPPER, value);
         s.p = pw;
         s.ng = params.cutN;
         s.n = xfVector(I.now, s.n);
@@ -795,6 +953,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
     machine(s, f, qo, n, dq, uv, w, detail);
     s.p = xfPoint(I.now, qo);
     analysis(s, I, qo, n, w, params.cutD - dot(s.p, params.cutN) < 1.0f ? 1 : 0, value);
+    atWork(s, I, P.keys > 1 ? P.pos[v.x] * b0 + P.pos[v.y] * b1 + P.pos[v.z] * b2 : qo, f.material == M_COPPER || f.material == M_COPPER_WIRE || f.material == M_TIN, value);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);
     s.t = xfVector(I.now, s.t);
@@ -1069,7 +1228,8 @@ extern "C" __global__ void __raygen__render() {
     const float cx = float(px) + 0.5f + params.jitter.x, cy = float(py) + 0.5f + params.jitter.y;
     const float x = cx / float(params.width) * 2.0f - 1.0f, y = 1.0f - cy / float(params.height) * 2.0f;
     const float3 d = normalize(params.W + params.U * x + params.V * y);
-    const Hit h = see(params.eye, d, 1.0f, 1e5f);
+    float3 from = params.eye, sway, swayLast;
+    const Hit h = seeSwayed(from, d, 1.0f, 1e5f, sway, swayLast);
     int face;
     const float tr = roomHit(params.eye, d, face);
     float t = fminf(h.t, tr);
@@ -1087,9 +1247,9 @@ extern "C" __global__ void __raygen__render() {
         float3 qo, ql;
         const float w = t * params.pixelAngle * params.footScale;
         if (h.hit && h.t <= tr) {
-            surface(h, params.eye, d, w, true, s, qo, ql, value);
-            now = s.p;
-            was = xfPoint(params.insts[h.inst].last, ql);
+            surface(h, from, d, w, true, s, qo, ql, value);
+            now = s.p + sway;
+            was = xfPoint(params.insts[h.inst].last, ql) + swayLast;
             pick = h.inst;
         } else {
             roomSurface(face, now, d, w, s);

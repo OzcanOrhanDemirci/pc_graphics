@@ -1,7 +1,8 @@
 // Scene 14 "Motor" inside the application. The wheel takes the motor apart and puts it back; the mouse looks and W A S D
 // move the eye, slower the nearer it is to something, so the same keys cross the hall and creep along a weld. Until the
 // first step the eye is led (the sequence's own stations); a click glides to the piece in the middle of the view. A piece
-// looked at from close by takes the eye along when the wheel moves it.
+// looked at from close by takes the eye along when the wheel moves it. One button runs the motor (MotorRun): whatever
+// state the wheel has left it in, every piece answers where it lies, and the wheel goes on working meanwhile.
 #include "app/scene.h"
 #include "app/theme.h"
 #include "scenes/motor/motor_app.h"
@@ -57,9 +58,9 @@ public:
                "318 MPa at 18,000 rpm in the thin bridge over the magnets, where the steel yields at 420. The field wants that bridge gone, the centrifugal force wants it there.")},
             {L("Ne kadar doğru?", "How right is it?"),
              L("Aynı çözücü, ölçülmüş bir motora, 2004 Prius'unkine uygulandı: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek çıktı. Bütün "
-               "karşılaştırmalar ve varsayımlar sahnede 4 tuşundadır; kartlardaki her sayının kaynağı yanında yazar.",
+               "karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır; kartlardaki her sayının kaynağı yanında yazar.",
                "The same solver was put to a measured motor, that of the 2004 Prius: with nothing adjusted, its peak torque came out 8.9% high on average. All "
-               "comparisons and assumptions are behind key 4 in the scene, and every number on a card says where it comes from.")},
+               "comparisons and assumptions are behind key 0 in the scene, and every number on a card says where it comes from.")},
             {L("Hareket eden parçada ışık", "Light on parts that move"),
              L("Parçalar hareket ettiği için üstlerine ışık pişirilmez. Her karede ışık yolları OptiX ile yeniden izlenir, kareleri NVIDIA DLSS Ray "
                "Reconstruction birleştirir. Salonun kendi ışığı açılışta bir kez hesaplanır.",
@@ -74,9 +75,11 @@ public:
         i.keys = {{L("Sökme ve takma", "Apart and together"),
                    {{L("Tekerlek", "Wheel"), L("Parçalarına ayır, geri topla", "Take apart, put back")},
                     {"←|→", L("Önceki, sonraki adım", "Previous, next step")},
-                    {L("Boşluk", "Space"), L("Motoru çalıştır, durdur", "Run the motor, stop it")},
-                    {"1|2|3", L("Metal, manyetik alan, gerilme", "Metal, magnetic field, stress")},
-                    {"4", L("Hesabın doğrulaması ve varsayımları", "The computation's checks and assumptions")},
+                    {L("Boşluk", "Space"), L("Motoru çalıştır, durdur; parçalar nerede olursa olsun", "Run the motor, stop it, wherever its pieces are")},
+                    {"Y", L("Yol: şehir, otoyol, yokuş, son hız, tam yük", "Road: town, motorway, hill, top speed, full load")},
+                    {"PgUp|PgDn", L("Ağır çekim: daha yavaş, daha hızlı", "Slow motion: slower, faster")},
+                    {"1|2|3|4|5", L("Metal, manyetik alan, gerilme, sıcaklık, titreşim", "Metal, magnetic field, stress, temperature, trembling")},
+                    {"0", L("Hesabın doğrulaması ve varsayımları", "The computation's checks and assumptions")},
                     {"X", L("Kesit: eksene dik, eksen boyunca, yok", "Section: across, along, none")},
                     {"R", L("Başa dön", "Back to the start")}}},
                   {L("Bakış", "Looking"),
@@ -141,25 +144,48 @@ public:
     void setCut(int k) {
         a_.cut = k;
         a_.cutAt = k == 1 ? 17.5f : 0.0f;
+        ownCut_ = false;
+    }
+    // the motor at work: started, the road he chose; its own time goes on whatever the wheel does meanwhile
+    void toggleRun() {
+        MotorRun& r = a_.run;
+        if (intro_ < kIntro) endIntro();
+        if (r.on()) r.stop();
+        else r.start();
+        sinceWheel_ = 1e3f;
+    }
+    void endIntro() {
+        intro_ = kIntro;
+        a_.cut = 0;
+        a_.R.params.view = 0;
+    }
+    bool hasHeat() const { return a_.run.heat.ok(); }
+    void slower(float by) {
+        double& s = a_.R.params.view == 4 ? slowTremble_ : slowTurn_;
+        s = std::clamp(s * by, 100.0, 20000.0);
     }
     bool hasField() const { return !a_.loads.empty(); }
     bool hasStress() const { return a_.R.params.stressTex != 0; }
     void setView(int k) {
-        if ((k == 1 && !hasField()) || (k == 2 && !hasStress())) return;
+        if ((k == 1 && !hasField()) || (k == 2 && !hasStress()) || (k == 3 && !hasHeat()) || (k == 4 && !a_.run.trembles()) || k > 4) return;
         a_.R.params.view = k;
-        // a closed motor shows nothing of either: the wheel goes where it can be seen, the eye with it, if it is still led
-        if (k == 1 && u_ < 4.2f && want_ < 4.2f) {
-            want_ = 0.0f;                    // together and running, cut open across the axis
-            a_.cut = 1;
-            a_.cutAt = 17.5f;
+        // a closed motor shows nothing of its inside: it is cut open where the wheel has left it, across the axis for the
+        // field and the stress of the sheets, along it for the heat on its way out. The cut goes with the view that made it
+        if (ownCut_) a_.cut = 0;
+        ownCut_ = false;
+        const bool shut = std::max(u_, want_) < 4.2f;
+        if (k == 2 && !a_.working() && u_ < 6.9f && want_ < 6.9f) want_ = 7.0f;   // standing: the rotor's own face, laid open
+        else if (k > 0 && shut && !a_.cut) {
+            a_.cut = k == 3 ? 2 : 1;
+            a_.cutAt = k == 3 ? 0.0f : 17.5f;
+            ownCut_ = true;
         }
-        if (k != 1 && a_.cut) a_.cut = 0;
-        if (k == 2 && u_ < 6.9f && want_ < 6.9f) want_ = 7.0f;
     }
 
     void home() {
         want_ = 0.0f;
         a_.cut = 0;
+        ownCut_ = false;
         a_.R.params.view = 0;
         led_ = true;
         gliding_ = false;
@@ -183,7 +209,9 @@ public:
                 want_ = e.value * end;
                 led_ = led_ || length(vel_) < 1.0f;
             }
-            if (e.id == "run") running_ = !running_;
+            if (e.id == "run") toggleRun();
+            if (e.id == "duty" && e.item >= 0) a_.run.duty = std::min(e.item, int(a_.run.duties.size()) - 1);
+            if (e.id == "slow") (a_.R.params.view == 4 ? slowTremble_ : slowTurn_) = tidy(100.0 * std::pow(200.0, double(e.value)));
             if (e.id == "checks") showChecks_ = !showChecks_;
             if (e.id == "view" && e.item >= 0) setView(e.item);
             if (e.id == "cut" && e.item >= 0) setCut(e.item);
@@ -197,12 +225,15 @@ public:
         }
         if (in.pressed(GLFW_KEY_R)) home();
         if (in.pressed(GLFW_KEY_X)) setCut((a_.cut + 1) % 3);
-        if (in.pressed(GLFW_KEY_4)) showChecks_ = !showChecks_;
-        for (int k = 0; k < 3; ++k)
+        if (in.pressed(GLFW_KEY_0)) showChecks_ = !showChecks_;
+        for (int k = 0; k < 5; ++k)
             if (in.pressed(GLFW_KEY_1 + k)) setView(k);
+        if (in.pressed(GLFW_KEY_Y) && !a_.run.duties.empty()) a_.run.duty = (a_.run.duty + 1) % int(a_.run.duties.size());
+        if (in.pressed(GLFW_KEY_PAGE_UP)) slower(2.0f);
+        if (in.pressed(GLFW_KEY_PAGE_DOWN)) slower(0.5f);
         if (in.pressed(GLFW_KEY_UP)) a_.exposureEv += 0.25f;
         if (in.pressed(GLFW_KEY_DOWN)) a_.exposureEv -= 0.25f;
-        if (in.pressed(GLFW_KEY_SPACE)) running_ = !running_;
+        if (in.pressed(GLFW_KEY_SPACE)) toggleRun();
         if (in.pressed(GLFW_KEY_RIGHT)) want_ = std::min(end, std::floor(want_ + 1.001f));
         if (in.pressed(GLFW_KEY_LEFT)) want_ = std::max(0.0f, std::ceil(want_ - 1.001f));
 
@@ -216,18 +247,28 @@ public:
         u_ += (want_ - u_) * (1.0f - std::exp(-dt * 5.5f));
         if (std::fabs(want_ - u_) < 1e-4f) u_ = want_;
 
-        // the rotor: in slow motion, only while it sits in its bearings
-        const float can = 1.0f - std::clamp((u_ - 4.42f) / 0.06f, 0.0f, 1.0f);
-        const float goal = running_ ? 0.85f * can : 0.0f;             // radians a second
+        // the opening turns it by itself, a film of it running; after that the button does, wherever the pieces lie
+        const float goal = intro_ < kIntro && !a_.working() ? 0.85f : 0.0f;             // radians a second
         spin_ += (goal - spin_) * (1.0f - std::exp(-dt * 1.6f));
-        angle_ += spin_ * dt;
-        if (angle_ > 6.2831853f * 1000.0f) angle_ = 0.0f;
-        a_.wheelAngle = angle_ / 9.0f;                                // the gearbox's ratio
+        a_.run.slow = a_.R.params.view == 4 ? slowTremble_ : slowTurn_;
+        const double was = a_.run.angle();
+        a_.work(dt);
+        double by = a_.run.angle() - was;
+        if (by < 0.0) by = 0.0;                                       // (its count begins anew after nine thousand turns)
+        angle_ += spin_ * dt + by;
+        if (angle_ > 6.283185307179586 * 9000.0) angle_ -= 6.283185307179586 * 9000.0;
+        a_.wheelAngle = float(std::fmod(angle_, 6.283185307179586 * 9.0) / 9.0);        // the gearbox's ratio
         const float car = std::clamp(1.0f - u_ * 0.8f, 0.0f, 1.0f);
         a_.carShown += (car - a_.carShown) * (1.0f - std::exp(-dt * 4.0f));
 
         a_.pose(u_, angle_);
         move(host, in, dt, u_ != before);
+        // the numbers on the screen are read, not watched: renewed four times a second
+        sinceRead_ += dt;
+        if (sinceRead_ > 0.25f) {
+            sinceRead_ = 0.0f;
+            readOut();
+        }
         a_.render(dt);
         seen_ = a_.R.pickAt(a_.width / 2, a_.height / 2);
         value_ = a_.R.params.view ? a_.R.valueAt(a_.width / 2, a_.height / 2) : -1.0f;
@@ -277,17 +318,18 @@ public:
             float3 e, at;
             a_.seq.view(u_, e, at);
             // the led eye goes up to what is shown: the open end with the rotor in it, or the rotor's own face
-            const float shown = a_.cut == 1 && u_ < 0.3f ? 1.0f : a_.R.params.view == 2 ? 1.0f - std::clamp(std::fabs(u_ - 7.0f) / 0.2f, 0.0f, 1.0f) : 0.0f;
+            const float shown = a_.cut && u_ < 0.3f ? 1.0f : a_.R.params.view == 2 ? 1.0f - std::clamp(std::fabs(u_ - 7.0f) / 0.2f, 0.0f, 1.0f) : 0.0f;
             showing_ += (shown - showing_) * (1.0f - std::exp(-dt * 2.0f));
             if (showing_ > 0.001f) {
                 const bool field = u_ < 5.5f;
-                const float3 e2 = field ? make_float3(420.0f, 1205.0f, 150.0f) : make_float3(515.0f, 1262.0f, 690.0f), a2 = field ? make_float3(17.0f, 1150.0f, 0.0f) : make_float3(250.0f, 1175.0f, 325.0f);
+                float3 e2 = field ? make_float3(420.0f, 1205.0f, 150.0f) : make_float3(515.0f, 1262.0f, 690.0f), a2 = field ? make_float3(17.0f, 1150.0f, 0.0f) : make_float3(250.0f, 1175.0f, 325.0f);
+                if (field && a_.cut == 2) e2 = make_float3(-60.0f, 1240.0f, 640.0f), a2 = make_float3(5.0f, 1150.0f, 0.0f);   // along the axis: from the side
                 e += (e2 - e) * showing_;
                 at += (a2 - at) * showing_;
             }
             const bool asked = wheelMoves || !in.pressedKeys.empty() || in.leftClicked || !in.events.empty();
             if (intro_ < kIntro && asked) {
-                if (in.events.empty() && !in.pressed(GLFW_KEY_X) && !in.pressed(GLFW_KEY_2) && !in.pressed(GLFW_KEY_3)) a_.cut = 0, a_.R.params.view = 0;
+                if (in.events.empty() && !in.pressed(GLFW_KEY_X) && !in.pressed(GLFW_KEY_2) && !in.pressed(GLFW_KEY_3) && !in.pressed(GLFW_KEY_4) && !in.pressed(GLFW_KEY_5)) a_.cut = 0, a_.R.params.view = 0;
                 intro_ = kIntro;
             }
             float k = 1.0f - std::exp(-dt * 4.0f);
@@ -441,7 +483,8 @@ public:
         std::string head, name, note;
         if (k < 0) {
             name = L("Elektrikli arabayı yürüten motor", "The motor that drives an electric car");
-            note = intro_ < 6.0f ? L("Arka aksta, iki tekerleğin arasında durur.", "It sits on the rear axle, between the two wheels.") : L("Fare tekerleğini çevir: parçalarına ayrılır.", "Turn the mouse wheel: it comes apart.");
+            note = intro_ < 6.0f ? L("Arka aksta, iki tekerleğin arasında durur.", "It sits on the rear axle, between the two wheels.")
+                                 : L("Boşluk tuşu motoru çalıştırır. Fare tekerleği onu parçalarına ayırır; çalışırken de.", "Space runs the motor. The mouse wheel takes it apart, also while it runs.");
         } else {
             head = std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
             name = a_.seq.stages[size_t(k)].name[lang];
@@ -449,7 +492,15 @@ public:
         }
         // what is shown says itself: the field with the motor running, the stress at speed
         const int v = a_.R.params.view;
-        if (v == 1 && a_.loadNow >= 0 && a_.loadNow < int(a_.loads.size())) {
+        // the motor at work says what it does and what it costs; for a while after the wheel has moved, the step is named
+        const bool tells = a_.working() || (a_.runShown > 0.02f && sinceWheel_ > 5.0f && k < 0);
+        if (tells && (sinceWheel_ > 5.0f || k < 0)) {
+            head.clear();
+            name = runName_;
+            note = runNote_;
+        } else if (tells) {
+            // (the step's own name and sentence, above)
+        } else if (v == 1 && a_.loadNow >= 0 && a_.loadNow < int(a_.loads.size())) {
             const MotorApp::Load& l = a_.loads[size_t(a_.loadNow)];
             const double nm = l.torque, kw = a_.fieldInfo["rating"]["peak_power_kW"].number(), at = a_.fieldInfo["rating"]["peak_power_rpm"].number();
             head.clear();
@@ -473,7 +524,7 @@ public:
             note = L("Dış kenardaki ince köprü: manyetik alan onu istemez, merkezkaç kuvveti ister. Köprüde ", "The thin bridge at the rim: the field would rather have none, the centrifugal force needs it. In the bridge ") +
                    theme::num(bridgeAt(a_.rpm), 0) + L(" MPa; çeliğin akma sınırı ", " MPa; the steel yields at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) + ".";
         }
-        const float fade = v ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
+        const float fade = v || tells ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
         const ui::TextStyle ts = theme::serif(S, 34.0f, ui::withAlpha(theme::text(), fade)), ns = theme::body(S, ui::withAlpha(theme::text(), 0.74f * fade)),
                             hs = theme::mono(S, 16.0f, ui::withAlpha(ui::hex(info_.accent), fade));
         const float w = std::min(S(980.0f), o.view.w * 0.5f);
@@ -487,6 +538,105 @@ public:
         ui::textWrapped(cx - 0.5f * nw, y + S(8.0f), w, note, ns, 1.35f);
         card(o, S, lang);
         scale(o, S);
+        legend(o, S);
+    }
+
+    // a number as it is said: thousands apart, no more places than it needs
+    static std::string say(double v, int digits) {
+        if (!std::isfinite(v)) return "?";
+        if (std::fabs(v) < 0.5 * std::pow(10.0, -digits)) v = 0.0;   // (no minus before a nought)
+        if (digits == 0 && std::fabs(v) >= 1000.0) return (v < 0 ? "-" : "") + theme::thousands((unsigned long long)(std::llround(std::fabs(v))));
+        return theme::num(v, digits);
+    }
+    static double tidyUp(double v) {
+        const double p = std::pow(10.0, std::floor(std::log10(std::max(v, 1.0))) - 1.0);
+        return std::round(v / p) * p;
+    }
+    static double tidy(double v) {   // two leading figures
+        const double p = std::pow(10.0, std::floor(std::log10(v)) - 1.0);
+        return std::clamp(std::round(v / p) * p, 100.0, 20000.0);
+    }
+    // what the running motor says at the bottom of the picture: what it does, the two clocks, what suffers most
+    void readOut() {
+        const MotorRun& r = a_.run;
+        const int lang = app::lang() == app::Lang::TR ? 0 : 1;
+        if (r.duties.empty()) return;
+        const RunDuty& d = r.duties[size_t(r.duty)];
+        const bool bench = d.benchRpm > 0.0;
+        const std::string kmh = say(r.kmh(), 0) + L(" km/sa", " km/h");
+        const double target = bench ? d.benchRpm / MotorRun::kRpmPerKmh : d.kmh;
+        if (!a_.working()) runName_ = L("Durdu, soğuyor", "Standing, cooling down");
+        else if (!r.on()) runName_ = bench ? L("Duruyor", "Coming to rest") : L("Frende: motor şimdi üreteç, ", "Braking: the motor is a generator now, ") + kmh;
+        else if (!r.steady() && r.kmh() < target) runName_ = bench ? L("Tezgâhta hızlanıyor", "Gathering speed on the bench") : L("Kalkıyor, ", "Pulling away, ") + kmh;
+        else runName_ = d.name[lang] + ", " + (bench ? d.what[lang] : d.grade > 0.0 ? kmh + L(", %10 yokuş, 1.500 kg römork", ", 10% grade, a 1,500 kg trailer") : kmh);
+        std::string s;
+        if (a_.working()) {
+            const double kw = r.value("kW");
+            s = say(std::round(r.rpm() / 10.0) * 10.0, 0) + L(" d/dk, ", " rpm, ") + say(std::fabs(r.torque()), 0) + " Nm, " + say(std::fabs(kw), std::fabs(kw) < 10.0 ? 1 : 0) + " kW" + (r.braking() ? L(" geri kazanıyor", " recovered") : "");
+            const double loss = r.value("loss");
+            if (std::isfinite(loss)) s += L("; ısıya giden ", "; lost as heat ") + (loss < 950.0 ? say(std::round(loss / 10.0) * 10.0, 0) + " W" : say(loss * 1e-3, 1) + " kW");
+            s += ". ";
+        }
+        if (r.heldBack() < 0.97 && r.on()) s += L("Sınırına vardı: tork kısıldı. ", "It has reached a limit: the torque is cut back. ");
+        const bool turns = r.rpm() > 20.0;
+        const std::string n = say(tidy(r.slowNow()), 0), fast = say(std::max(1.0, std::round(r.rate())), 0);
+        if (turns && r.rate() > 1.5) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı ", " times slowed and the warming ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
+        else if (turns) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı gerçek hızında izliyorsun. ", " times slowed and the warming in true time. ");
+        else if (r.rate() > 1.5) s += L("Soğumayı ", "You see the cooling ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
+        const MotorRun::Strain w = r.worst();
+        if (w.share > 0.02 && a_.working())
+            s += L("Sınırına en yakın: ", "Nearest its limit: ") + w.name[lang] + ", " + say(w.value, 0) + " " + w.unit + L(" (sınırı ", " (limit ") + say(w.limit, 0) + "). ";
+        if (u_ > 4.6f && a_.working()) s += L("Her parça, takılıyken yaşayacağını yaşıyor.", "Every piece goes through what it would in the assembled motor.");
+        runNote_ = s;
+        // the card's live numbers
+        cardLive_.clear();
+        cardSay_.clear();
+        if (card_ >= 0 && card_ < int(a_.runningOf.size()) && a_.runningOf[size_t(card_)] >= 0) {
+            const std::vector<Json>& list = a_.running["parts"].items.empty() ? a_.running.items : a_.running["parts"].items;
+            const Json& e = list[size_t(a_.runningOf[size_t(card_)])];
+            const char* lk = lang ? "en" : "tr";
+            bool whole = true;
+            const std::string t = e[lk].text();
+            for (size_t i = 0; i < t.size();) {
+                if (t[i] != '{') {
+                    cardSay_ += t[i++];
+                    continue;
+                }
+                const size_t end = t.find('}', i), bar = t.find('|', i);
+                if (end == std::string::npos) break;
+                const bool digits = bar != std::string::npos && bar < end;
+                const double q = r.eval(t.substr(i + 1, (digits ? bar : end) - i - 1));
+                whole = whole && std::isfinite(q);
+                cardSay_ += say(q, digits ? std::atoi(t.c_str() + bar + 1) : 0);
+                i = end + 1;
+            }
+            if (!whole) cardSay_.clear();   // a number it leans on is not there: better nothing
+            for (const Json& q : e["live"].items) {
+                const double x = r.eval(q["q"].text());
+                if (!std::isfinite(x)) continue;
+                const std::string unit = q["unit"].type == Json::Type::Object ? q["unit"][lk].text() : q["unit"].text();
+                cardLive_.push_back({q[lk].text(), say(x, int(q["digits"].number(0))) + (unit.empty() ? "" : unit == "%" && lang == 0 ? "" : " " + unit), q["src"].text()});
+                if (unit == "%" && lang == 0) cardLive_.back().value = "%" + cardLive_.back().value;
+            }
+        }
+        cardRead_ = card_;
+    }
+    // what the light on the running metal means
+    void legend(const app::Overlay& o, const theme::Scale& S) {
+        if (a_.R.params.view != 0 || a_.runShown < 0.05f) return;
+        const float al = std::min(1.0f, a_.runShown), x = o.view.x + S(52.0f);
+        float y = o.view.y + S(190.0f);
+        const ui::TextStyle t = theme::small(S, ui::withAlpha(theme::text(), 0.80f * al)), f = theme::small(S, ui::withAlpha(theme::faint(), al));
+        const auto row = [&](ui::Color c, const std::string& a, const std::string& b) {
+            ui::rect({x, y + S(5.0f), S(26.0f), S(9.0f)}, ui::withAlpha(c, al), S(4.0f));
+            ui::text(x + S(38.0f), y - S(1.0f), a, t);
+            ui::text(x + S(38.0f) + ui::measure(a, t) + S(10.0f), y - S(1.0f), b, f);
+            y += S(27.0f);
+        };
+        if (a_.run.amps() > 1.0) row(ui::hex(0x4FA9FF), L("mavi ışık: akım", "blue light: current"), say(a_.run.amps(), 0) + " A");
+        const double hot = a_.run.value("T.winding_hot");
+        if (a_.enlarged > 1.0f && a_.run.turning()) row(ui::hex(0xD9DDE3), L("titreşim", "trembling"), say(tidyUp(a_.enlarged), 0) + L(" kat büyütülmüş", " times enlarged"));
+        if (std::isfinite(hot)) row(ui::hex(0xFF9A3C), L("kehribar: ısınan yer", "amber: where it warms"), L("en sıcağı ", "hottest ") + say(hot, 0) + " °C");
     }
 
     // how far the computation can be trusted: each check with our number, what it is held against, the difference as it
@@ -576,8 +726,12 @@ public:
     void scale(const app::Overlay& o, const theme::Scale& S) {
         const int v = a_.R.params.view;
         if (!v) return;
-        const float top = v == 1 ? a_.R.params.bTop : a_.R.params.sTop;
-        const std::string unit = v == 1 ? "T" : "MPa";
+        if (v == 4) {
+            sway(o, S);
+            return;
+        }
+        const float top = v == 1 ? a_.R.params.bTop : v == 3 ? a_.R.params.heatHi : a_.R.params.sTop, low = v == 3 ? a_.R.params.heatLo : 0.0f;
+        const std::string unit = v == 1 ? "T" : v == 3 ? "°C" : "MPa";
         const float w = S(20.0f), h = S(360.0f), x = o.view.x + S(52.0f), y = o.view.y + S(232.0f);   // clear of the panel below
         const int n = 84;
         for (int i = 0; i < n; ++i) {
@@ -586,28 +740,68 @@ public:
         }
         ui::stroke({x, y, w, h}, ui::hex(0xFFFFFF, 0.25f), 0.0f, 1.0f);
         const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text());
-        const int steps = v == 1 ? int(top / 0.5f) : int(top / 100.0f);
+        const float every = v == 1 ? 0.5f : v == 3 ? 20.0f : 100.0f;
+        const int steps = int((top - low) / every + 0.001f);
         for (int i = 0; i <= steps; ++i) {
-            const float q = v == 1 ? 0.5f * i : 100.0f * i, yy = y + h * (1.0f - q / top);
+            const float q = low + every * i, yy = y + h * (1.0f - (q - low) / (top - low));
             ui::rect({x + w, yy - 0.5f, S(7.0f), 1.0f}, ui::hex(0xFFFFFF, 0.5f));
             ui::text(x + w + S(13.0f), yy - S(10.0f), theme::num(q, v == 1 ? 1 : 0) + (i == steps ? " " + unit : ""), tick);
         }
-        ui::text(x + w + S(13.0f), y - S(8.0f), "> " + theme::num(top, v == 1 ? 1 : 0), tick);
+        if (v != 3) ui::text(x + w + S(13.0f), y - S(8.0f), "> " + theme::num(top, v == 1 ? 1 : 0), tick);
         if (v == 2) {
             // where this steel yields
             const float sy = float(a_.stressInfo["yield_MPa"]["minimum"].number()), yy = y + h * (1.0f - sy / top);
             ui::rect({x - S(6.0f), yy - 1.0f, w + S(12.0f), 2.0f}, ui::hex(0xFFFFFF, 0.95f));
             ui::text(x + w + S(60.0f), yy - S(10.0f), L("akma ", "yield ") + theme::num(sy, 0), theme::small(S, theme::text()));
         }
-        ui::text(x, y - S(58.0f), v == 1 ? L("Akı yoğunluğu |B|", "Flux density |B|") : L("Von Mises gerilmesi", "Von Mises stress"), title);
-        ui::text(x, y - S(33.0f), v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress"),
+        ui::text(x, y - S(58.0f), v == 1 ? L("Akı yoğunluğu |B|", "Flux density |B|") : v == 3 ? L("Sıcaklık", "Temperature") : L("Von Mises gerilmesi", "Von Mises stress"), title);
+        ui::text(x, y - S(33.0f), v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : v == 3 ? L("bizim hesabımız, ısı ağı", "our computation, a heat network") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress"),
                  theme::small(S, theme::faint()));
-        if (u_ > 4.3f || v == 2) {
+        if (v == 3) {
+            const double tl = a_.run.value("limit.winding");
+            if (std::isfinite(tl) && tl <= top + 0.5) {
+                const float yy = y + h * (1.0f - float(tl - low) / (top - low));
+                ui::rect({x - S(6.0f), yy - 1.0f, w + S(12.0f), 2.0f}, ui::hex(0xFFFFFF, 0.95f));
+                ui::text(x + w + S(76.0f), yy - S(10.0f), L("sargının sınırı", "the winding's limit"), theme::small(S, theme::text()));
+            }
+        } else if (v == 1 && a_.working() && a_.loadShown < int(a_.loads.size())) {
+            const MotorApp::Load& l = a_.loads[size_t(a_.loadShown)];
+            ui::text(x, y + h + S(16.0f), L("gösterilen çözüm: ", "the solution shown: ") + say(l.amps, 0) + " A, " + say(l.torque, 0) + " Nm", theme::small(S, theme::faint()));
+        } else if (u_ > 4.3f || v == 2) {
             const std::string t = v == 1 ? L("Alan, motor topluyken hesaplandı", "Computed for the motor together") : theme::thousands((unsigned long long)(a_.rpm)) + L(" d/dk'da", " rpm");
             ui::text(x, y + h + S(16.0f), t, theme::small(S, theme::faint()));
         }
         if (value_ >= 0.0f && look_) {
-            const std::string t = theme::num(value_, v == 1 ? 2 : 0) + " " + unit;
+            const std::string t = theme::num(value_, v == 1 ? 2 : v == 3 ? 1 : 0) + " " + unit;
+            const ui::TextStyle ms = theme::mono(S, 21.0f, theme::text());
+            const float mx = o.view.x + 0.5f * o.view.w + S(16.0f), my = o.view.y + 0.5f * o.view.h - S(34.0f), tw = ui::measure(t, ms);
+            ui::rect({mx - S(8.0f), my - S(4.0f), tw + S(16.0f), S(32.0f)}, ui::hex(0x101216, 0.72f), S(8.0f));
+            ui::text(mx, my, t, ms);
+        }
+    }
+    // the trembling's: two colours about nought, micrometres as they are, and how much the picture enlarges them
+    void sway(const app::Overlay& o, const theme::Scale& S) {
+        const float top = a_.R.params.bendTop, w = S(20.0f), h = S(300.0f), x = o.view.x + S(52.0f), y = o.view.y + S(262.0f);
+        const int n = 90;
+        for (int i = 0; i < n; ++i) {
+            const float k = 1.0f - 2.0f * (i + 0.5f) / n, a = std::pow(std::fabs(k), 0.45f);
+            const float to[3] = {k > 0 ? 1.0f : 0.29f, 0.62f, k > 0 ? 0.24f : 1.0f};
+            ui::rect({x, y + h * i / n, w, h / n + 1.0f}, {0.24f + (to[0] - 0.24f) * a, 0.25f + (to[1] - 0.25f) * a, 0.26f + (to[2] - 0.26f) * a, 1.0f});
+        }
+        ui::stroke({x, y, w, h}, ui::hex(0xFFFFFF, 0.25f), 0.0f, 1.0f);
+        const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text()), faint = theme::small(S, theme::faint());
+        for (int i = -2; i <= 2; ++i) {
+            const float yy = y + h * (0.5f - 0.25f * i);
+            ui::rect({x + w, yy - 0.5f, S(7.0f), 1.0f}, ui::hex(0xFFFFFF, 0.5f));
+            ui::text(x + w + S(13.0f), yy - S(10.0f), (i > 0 ? "+" : "") + theme::num(0.5 * i * top, 2) + (i == 2 ? " µm" : ""), tick);
+        }
+        ui::text(x + w + S(100.0f), y - S(10.0f), L("dışarı", "outwards"), faint);
+        ui::text(x + w + S(100.0f), y + h - S(10.0f), L("içeri", "inwards"), faint);
+        ui::text(x, y - S(88.0f), L("Titreşim: yerinden ne kadar oynuyor", "Trembling: how far it leaves its place"), title);
+        ui::text(x, y - S(63.0f), L("bizim hesabımız, 2B esneklik", "our computation, 2D elasticity"), faint);
+        ui::text(x, y - S(38.0f), a_.run.turning() ? L("resimde ", "enlarged ") + say(tidyUp(a_.enlarged), 0) + L(" kat büyütülmüş", " times in the picture") : L("motor duruyor", "the motor stands"), title);
+        if (value_ >= 0.0f && look_ && a_.run.turning()) {
+            const std::string t = theme::num(value_, value_ < 0.095f ? 3 : 2) + " µm";
             const ui::TextStyle ms = theme::mono(S, 21.0f, theme::text());
             const float mx = o.view.x + 0.5f * o.view.w + S(16.0f), my = o.view.y + 0.5f * o.view.h - S(34.0f), tw = ui::measure(t, ms);
             ui::rect({mx - S(8.0f), my - S(4.0f), tw + S(16.0f), S(32.0f)}, ui::hex(0x101216, 0.72f), S(8.0f));
@@ -639,9 +833,11 @@ public:
             std::string cap, text;
         };
         std::vector<Row> rows;
+        // while the motor runs the card answers what the piece goes through, live; how it is made waits until it stands
+        const bool live = a_.working() && cardRead_ == card_ && (!cardSay_.empty() || !cardLive_.empty());
         if (!p.material[lang].empty()) rows.push_back({L("Malzeme", "Material"), p.material[lang]});
-        if (!p.process[lang].empty()) rows.push_back({L("Yapılışı", "Made by"), p.process[lang]});
-        if (!p.fit[lang].empty()) rows.push_back({L("Oturuşu", "Fit"), p.fit[lang]});
+        if (!live && !p.process[lang].empty()) rows.push_back({L("Yapılışı", "Made by"), p.process[lang]});
+        if (!live && !p.fit[lang].empty()) rows.push_back({L("Oturuşu", "Fit"), p.fit[lang]});
         if (p.massG > 0.0f) {
             std::string m = p.massG >= 1000.0f ? theme::num(p.massG / 1000.0, 2) + " kg" : theme::num(p.massG, p.massG < 10.0f ? 1 : 0) + " g";
             if (p.places.size() > 1) m = std::to_string(p.places.size()) + " × " + m;
@@ -654,19 +850,26 @@ public:
         };
         std::vector<Number> nums;
         const char* lk = lang ? "en" : "tr";
-        for (const Json& d : p.meta["data"].items) {
-            if (nums.size() >= 6) break;
-            const std::string src = d["source"].text();
+        const auto number = [&](const std::string& what, const std::string& value, const std::string& src) {
             const std::string from = src == "standard" ? L("standart", "standard") : src == "computed" ? L("hesabımız", "computed") : src == "published" ? L("yayımlanmış", "published") : L("varsayım", "assumed");
             const ui::Color col = src == "standard" ? ui::hex(0x8FB6D8) : src == "computed" ? ui::hex(info_.accent) : src == "published" ? ui::hex(0x9CC79A) : ui::hex(0xB9AFA0);
-            nums.push_back({d["name"][lk].text(), d["value"][lk].text(), from, col});
-        }
+            nums.push_back({what, value, from, col});
+        };
+        if (live)
+            for (const Live& q : cardLive_) number(q.what, q.value, q.src);
+        else
+            for (const Json& d : p.meta["data"].items) {
+                if (nums.size() >= 6) break;
+                number(d["name"][lk].text(), d["value"][lk].text(), d["source"].text());
+            }
+        const std::string& tale = live ? cardSay_ : p.note[lang];
+        const ui::TextStyle says = live ? theme::body(S, ui::withAlpha(theme::text(), 0.95f * al)) : note;
         const ui::TextStyle small{ui::Font::Sans, S(14.5f), ui::withAlpha(theme::text(), 0.62f * al), 0.0f, false}, val = theme::mono(S, 14.5f, ui::withAlpha(theme::text(), 0.92f * al));
         float h = pad + ui::measureWrapped(inner, p.name[lang], title, 1.2f) + S(10.0f);
         for (const Number& q : nums) h += ui::measureWrapped(inner, q.name, small, 1.25f) + ui::measureWrapped(inner - S(92.0f), q.value, val, 1.25f) + S(9.0f);
         if (!nums.empty()) h += S(8.0f);
         for (const Row& r : rows) h += S(20.0f) + ui::measureWrapped(inner, r.text, txt, 1.32f) + S(12.0f);
-        if (!p.note[lang].empty()) h += S(8.0f) + ui::measureWrapped(inner, p.note[lang], note, 1.38f);
+        if (!tale.empty()) h += S(8.0f) + ui::measureWrapped(inner, tale, says, 1.38f) + (live ? S(38.0f) : 0.0f);
         h += pad;
         const float x = o.view.x + o.view.w - w - S(40.0f);
         const float y = std::max(o.view.y + S(150.0f), o.view.y + 0.5f * (o.view.h - h));
@@ -675,6 +878,11 @@ public:
         ui::panel(r, ui::withAlpha(theme::glass(), al), ui::withAlpha(theme::glassBorder(), al), S(18.0f));
         float yy = y + pad;
         yy += ui::textWrapped(x + pad, yy, inner, p.name[lang], title, 1.2f) + S(10.0f);
+        if (live && !tale.empty()) {
+            ui::text(x + pad, yy + S(2.0f), L("Çalışırken buna ne oluyor?", "What happens to it at work?"), theme::caption(S, ui::withAlpha(ui::hex(info_.accent), al)));
+            yy += S(26.0f);
+            yy += ui::textWrapped(x + pad, yy, inner, tale, says, 1.38f) + S(20.0f);
+        }
         for (const Row& q : rows) {
             ui::text(x + pad, yy, q.cap, cap);
             yy += S(20.0f);
@@ -690,7 +898,7 @@ public:
                 yy += ui::textWrapped(x + pad, yy, inner - S(92.0f), q.value, val, 1.25f) + S(9.0f);
             }
         }
-        if (!p.note[lang].empty()) ui::textWrapped(x + pad, yy + S(8.0f), inner, p.note[lang], note, 1.38f);
+        if (!live && !tale.empty()) ui::textWrapped(x + pad, yy + S(8.0f), inner, tale, says, 1.38f);
     }
 
     void status(app::Status& s) override {
@@ -706,6 +914,32 @@ public:
         const int k = stage();
         c.text = k < 0 ? L("toplu", "together") : std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
         s.controls.push_back(c);
+        // the motor at work: the button, the road, how slow the turning is seen
+        app::Control b;
+        b.kind = app::Control::Kind::Button;
+        b.id = "run";
+        b.text = a_.run.on() ? L("Durdur", "Stop") : L("Çalıştır", "Run");
+        b.keys = L("Boşluk", "Space");
+        b.strong = !a_.run.on();
+        s.controls.push_back(b);
+        app::Control y;
+        y.kind = app::Control::Kind::Choice;
+        y.id = "duty";
+        y.title = L("Yol", "Road");
+        const char* shortTr[] = {"Şehir", "Otoyol", "Yokuş", "Son hız", "Tam yük"};
+        const char* shortEn[] = {"Town", "Motorway", "Hill", "Top speed", "Full load"};
+        for (size_t i = 0; i < a_.run.duties.size() && i < 5; ++i) y.items.push_back(L(shortTr[i], shortEn[i]));
+        y.active = a_.run.duty;
+        s.controls.push_back(y);
+        app::Control z;
+        z.kind = app::Control::Kind::Slider;
+        z.id = "slow";
+        z.title = L("Ağır çekim", "Slow motion");
+        const double slow = a_.R.params.view == 4 ? slowTremble_ : slowTurn_;
+        z.value = float(std::log(slow / 100.0) / std::log(200.0));
+        z.mark = float(std::log(5.0) / std::log(200.0));
+        z.text = say(slow, 0) + L(" kat", " times");
+        s.controls.push_back(z);
         if (hasField() || hasStress()) {
             app::Control v;
             v.kind = app::Control::Kind::Choice;
@@ -713,19 +947,22 @@ public:
             v.title = L("Göster", "Show");
             v.items = {L("Metal", "Metal"), L("Manyetik alan", "Magnetic field")};
             if (hasStress()) v.items.push_back(L("Gerilme", "Stress"));
+            if (hasStress() && hasHeat()) v.items.push_back(L("Sıcaklık", "Temperature"));
+            if (hasStress() && hasHeat() && a_.run.trembles()) v.items.push_back(L("Titreşim", "Trembling"));
             v.active = a_.R.params.view;
             v.section = true;
             s.controls.push_back(v);
-            if (a_.R.params.view == 1 && a_.loads.size() > 1) {
+            if (a_.R.params.view == 1 && a_.loads.size() > 1 && !a_.working()) {   // (running, the drive gives the current)
                 app::Control q;
                 q.kind = app::Control::Kind::Choice;
                 q.id = "amps";
                 q.title = L("Akım, A", "Current, A");
-                for (const auto& l : a_.loads) q.items.push_back(l.rpm > 0 ? theme::thousands((unsigned long long)(l.rpm)) + L(" d/dk", " rpm") : num(l.amps, 0));
+                for (const auto& l : a_.loads)
+                    if (!l.own) q.items.push_back(l.rpm > 0 ? theme::thousands((unsigned long long)(l.rpm)) + L(" d/dk", " rpm") : num(l.amps, 0));
                 q.active = a_.loadNow;
                 s.controls.push_back(q);
             }
-            if (a_.R.params.view == 2 && a_.R.params.stressFitTex) {   // (another speed needs the fit and the spin apart)
+            if (a_.R.params.view == 2 && a_.R.params.stressFitTex && !a_.working()) {   // (another speed needs the fit and the spin apart)
                 app::Control q;
                 q.kind = app::Control::Kind::Slider;
                 q.id = "rpm";
@@ -741,7 +978,7 @@ public:
             d.kind = app::Control::Kind::Button;
             d.id = "checks";
             d.text = showChecks_ ? L("Doğrulamayı kapat", "Close the checks") : L("Hesap ne kadar doğru?", "How right is it?");
-            d.keys = "4";
+            d.keys = "0";
             s.controls.push_back(d);
         }
         app::Control k3;
@@ -760,14 +997,6 @@ public:
             q.text = num(a_.cutAt, 0) + " mm";
             s.controls.push_back(q);
         }
-        app::Control b;
-        b.kind = app::Control::Kind::Button;
-        b.id = "run";
-        b.text = running_ ? L("Motoru durdur", "Stop the motor") : L("Motoru çalıştır", "Run the motor");
-        b.keys = L("Boşluk", "Space");
-        b.strong = !running_;
-        b.enabled = u_ < 4.45f;
-        s.controls.push_back(b);
     }
 
     void screenshot(app::Host& host) override {
@@ -809,8 +1038,17 @@ private:
     bool texReady_ = false, started_ = false, look_ = true;
     float intro_ = 0.0f, showing_ = 0.0f;
     float want_ = 0.0f, u_ = 0.0f, sinceWheel_ = 0.0f;   // the wheel's place, the parts' place behind it
-    bool running_ = true;                                // it turns from the first moment
-    float spin_ = 0.0f, angle_ = 0.0f;
+    float spin_ = 0.0f;                                  // the opening's own turning
+    double angle_ = 0.0;                                 // the rotor's, as shown
+    double slowTurn_ = 500.0, slowTremble_ = 6000.0;     // how many times slowed: the turning, the trembling
+    bool ownCut_ = false;                                // the section a view made for itself
+    struct Live {
+        std::string what, value, src;
+    };
+    std::string runName_, runNote_, cardSay_;
+    std::vector<Live> cardLive_;
+    int cardRead_ = -1;
+    float sinceRead_ = 1.0f;
     bool led_ = true, gliding_ = false;
     float3 at_{0, 1150, 0}, glideDir_{0, 0, 1}, vel_{0, 0, 0};
     int glideTo_ = -1, anchor_ = -1;

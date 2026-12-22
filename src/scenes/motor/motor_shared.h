@@ -61,6 +61,10 @@ struct MPart {
 };
 
 #define MI_HIDDEN 1u
+#define MI_BENDS 2u           // it trembles with the stator (everything that does not turn)
+#define MT_CELLS 24           // the ring in cells of two teeth
+#define MT_MODES 16
+#define MT_BODIES 8
 struct MInst {
     int part;
     unsigned int flags;
@@ -68,12 +72,24 @@ struct MInst {
     float last[12];
     float key, keyLast;       // the twist, 0 .. keys - 1
     float field[12];          // the part's space to the frame its field was computed in (the stator's, the rotor's)
-    int role;                 // 0 none, 1 stator steel, 2 rotor steel, 3 magnet, 4 a conductor
+    int role;                 // 0 none, 1 stator steel, 2 rotor steel, 3 magnet, 4 a conductor, 5 three of them side by side
     float skew;               // a rotor pack's own angle (radians)
     int phase;                // a conductor's phase, 0 U, 1 V, 2 W ..
     float sense;              // .. and which way it carries it at the +z end
     int tag;                  // the copy's number in its part (a slot, a magnet)
+    int heat;                 // the temperatures it takes (MotorParams::heat), -1: none
     int group;                // the part's number in the parts list (what is under the cursor)
+};
+
+// one body of the heat network: where its layer of the temperature texture lies in the assembled motor (mm)
+struct MHeat {
+    float r0, rs, z0, zs;     // texel = (r - r0) * rs + 0.5, (z - z0) * zs + 0.5
+};
+
+// a trembling body as the eye may just miss it: where the motor's frame lies for it now, its length and its reach (mm)
+struct MBody {
+    float to[12];
+    float z0, z1, r0, r1;
 };
 
 // an area light: a rectangle, one sided (towards n = u x v), softer at its rim like a diffuser
@@ -129,11 +145,14 @@ struct MotorParams {
     unsigned long long texBlast, texCast, texGrain, texFloor;
     float texBlastMm, texCastMm, texGrainMm, texFloorMm;
 
-    // what is computed, shown on the metal: 0 the metal alone, 1 the magnetic field (and the currents), 2 the stress.
+    // what is computed, shown on the metal: 0 the metal alone, 1 the magnetic field (and the currents), 2 the stress, 3 the
+    // temperature.
     // The field is 30 rotor steps of half a degree (then it repeats, turned), each a raster of radius x angle over one
     // pole: tex[0] stator steel, [1] rotor steel, [2] magnets (Bx, By in tesla, A in mWb/m); the stress one raster
     int view;
-    unsigned long long fieldTex[3], stressTex;   // the stress at 18,000 rpm: von Mises, or with the next its three parts
+    unsigned long long fieldTex[3], fieldWas[3]; // (and the picture shown before, while the load changes)
+    float fieldMix;           // how much of the one before is still there, 1 .. 0
+    unsigned long long stressTex;   // the stress at 18,000 rpm: von Mises, or with the next its three parts
     unsigned long long stressFitTex;             // the press fit's alone, at rest (sxx, syy, sxy); 0: not there
     float rotorAngle;         // radians from the position the field's step 0 is computed at
     float packSkew[4];
@@ -142,6 +161,29 @@ struct MotorParams {
     float bTop, sTop;         // the colours' upper ends: tesla, MPa
     float lineStep;           // flux between two lines (mWb/m)
     float* value;             // one number a pixel: the quantity shown there (< 0: none)
+
+    // the motor at work: its currents and its warmth on the metal itself, and the temperatures as a view of their own (3)
+    float running;            // 0 standing .. 1: how much of it shows
+    float ampLevel;           // the copper's light, of the present current
+    float phaseSteady;        // 0 the light pulses with the current .. 1 its mean (too quick for the eye)
+    const MHeat* heat;
+    int nHeat;
+    unsigned long long heatTex;   // layered: radius x length along the axis, a layer a body; degrees C
+    float heatLo, heatHi;     // the colours' ends (C)
+    float warmLo, warmHi;     // the metal's own warmth: none .. full (C)
+
+    // the trembling: a few shapes over one cell (radius x angle, a layer a shape; radial and tangential, micrometres) and how
+    // much of each every cell takes at this instant. The parts themselves stay as they are: the eye's rays are moved
+    // against the displacement instead, so whatever they meet is seen bent, bolts and wires alike
+    unsigned long long bendTex;
+    int nBend;                // shapes, 0: nothing trembles
+    float bendR0, bendRs;     // a radius to its texel
+    float bendScale, bendScaleLast;   // millimetres seen for one micrometre
+    float bend[MT_CELLS * MT_MODES], bendLast[MT_CELLS * MT_MODES];
+    float bendZ0, bendZ1;     // full as far as here, faded out there (the end shields hold the ring)
+    float bendTop;            // the colours' ends in view 4 (micrometres, radial)
+    MBody bodies[MT_BODIES];
+    int nBodies;
 
     // a section: of the motor's parts only what lies behind the plane is there, their cut faces closed
     int cut;

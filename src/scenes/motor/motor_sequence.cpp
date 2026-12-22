@@ -66,6 +66,7 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
         }
     };
     rules("turning", turning_);
+    rules("rolling", rolling_);
     rules("shown", hide_);
     rules("keys", keys_);
     return !stages.empty();
@@ -74,7 +75,8 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
 void MotorSequence::link(const std::vector<MotorPartInfo>& parts) {
     of_.assign(parts.size(), {});
     hideOf_.assign(parts.size(), {});
-    turn_.assign(parts.size(), 0.0f);
+    turn_.assign(parts.size(), 0.0);
+    roll_.assign(parts.size(), 0.0);
     keyOf_.assign(parts.size(), -1);
     ids_.clear();
     for (size_t p = 0; p < parts.size(); ++p) {
@@ -82,7 +84,9 @@ void MotorSequence::link(const std::vector<MotorPartInfo>& parts) {
         for (size_t m = 0; m < moves_.size(); ++m)
             if (matches(moves_[m].part, parts[p])) of_[p].push_back(int(m));
         for (const Rule& r : turning_)
-            if (matches(r.part, parts[p])) turn_[p] = r.value[0];
+            if (matches(r.part, parts[p])) turn_[p] = std::round(double(r.value[0]) * 1000.0) / 1000.0;
+        for (const Rule& r : rolling_)
+            if (matches(r.part, parts[p])) roll_[p] = std::round(double(r.value[0]) * 1000.0) / 1000.0;
         for (size_t r = 0; r < keys_.size(); ++r)
             if (matches(keys_[r].part, parts[p])) keyOf_[p] = int(r);
         for (size_t h = 0; h < hide_.size(); ++h)
@@ -96,7 +100,7 @@ float MotorSequence::shape(int part, float u) const {
     return ease((u - r.value[0]) / std::max(1e-3f, r.value[1] - r.value[0]));
 }
 
-Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, float angle, bool& hidden) const {
+Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, double angle, bool& hidden) const {
     size_t k = 0;
     while (k < ids_.size() && ids_[k] != p.id) ++k;
     hidden = false;
@@ -129,7 +133,11 @@ Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, float angle, 
             place = mulMat(rotation34(ax, a.spin * 6.2831853f * e, mid), place);
         }
     }
-    if (turn_[k] != 0.0f && angle != 0.0f) place = mulMat(rotation34(make_float3(0, 0, 1), angle * turn_[k], make_float3(0, 0, 0)), place);
+    // a ball rolls about its own middle, then all that turns goes round the motor's axis (the angle taken whole turns off
+    // in double: after a long run a float would let the rim tremble)
+    const auto turned = [&](double share) { return float(std::remainder(angle * share, 6.283185307179586)); };
+    if (roll_[k] != 0.0 && angle != 0.0) place = mulMat(rotation34(make_float3(0, 0, 1), turned(roll_[k]), mid), place);
+    if (turn_[k] != 0.0 && angle != 0.0) place = mulMat(rotation34(make_float3(0, 0, 1), turned(turn_[k]), make_float3(0, 0, 0)), place);
     place[3] += off.x;
     place[7] += off.y;
     place[11] += off.z;

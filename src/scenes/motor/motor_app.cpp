@@ -137,11 +137,18 @@ bool MotorApp::loadParts(std::string& err) {
                 i.field = mulMat(rotation34(make_float3(0, 0, 1), -i.skew, make_float3(0, 0, 0)), at);
             }
             const Json& ph = p.meta["phase"];
-            if (p.group == "winding" && c < ph.items.size()) {
-                const std::string n = ph[c].text();
-                i.role = n.empty() ? 0 : 4;
+            const std::string n = ph.type == Json::Type::String ? ph.text() : c < ph.items.size() ? ph[c].text() : "";
+            if ((p.group == "winding" || p.group == "welds") && !n.empty()) {
+                i.role = 4;
                 i.phase = n.find('V') != std::string::npos ? 1 : n.find('W') != std::string::npos ? 2 : 0;
                 i.sense = p.meta.has("sense") ? float(p.meta["sense"][c].number(1.0)) : n.find('-') != std::string::npos ? -1.0f : 1.0f;
+            }
+            // from the leads outwards the three phases stand side by side: U, V, W along the motor's x
+            if (p.id == "phase_link") i.role = 5;
+            if (p.id == "hv_cable") {
+                i.role = 4;
+                i.phase = at[3] < -10.0f ? 0 : at[3] > 10.0f ? 2 : 1;
+                i.sense = 1.0f;
             }
             insts.push_back(i);
             instPart.push_back(int(good.size()));
@@ -202,6 +209,7 @@ void MotorApp::loadPhysics() {
             if (r["name"].text() == n) {
                 l.amps = float(r["current_rms_A"].number());
                 l.torque = float(r["torque_avg_Nm"].number());
+                l.gamma = float(r["current_angle_deg"].number(50.0));
             }
         if (n[0] == 'w') l.rpm = 100.0f * float(std::atof(n + 1));   // the speed it is solved for, the field weakened
         const std::string f = dir + "field_" + n + ".bin";
@@ -210,9 +218,25 @@ void MotorApp::loadPhysics() {
         if (!l.tex[0]) continue;
         loads.push_back(l);
     }
+    // the same at the points where the duties hold the motor (run_field.py)
+    Json duties;
+    if (Json::load(dir + "run_field.json", duties))
+        for (const Json& r : duties["files"].items) {
+            Load l;
+            l.name = r["name"].text();
+            l.amps = float(r["current_rms_A"].number());
+            l.torque = float(r["torque_Nm"].number());
+            l.rpm = float(r["rpm"].number());
+            l.gamma = float(r["current_angle_deg"].number());
+            l.own = true;
+            const std::string f = dir + r["file"].text();
+            if (!std::filesystem::exists(f)) continue;
+            for (int k = 0; k < 3; ++k) l.tex[k] = R.loadRaster(f, layer * size_t(k), 512, 512, 30);
+            if (l.tex[0]) loads.push_back(l);
+        }
     loadNow = 0;
     for (size_t k = 0; k < loads.size(); ++k)
-        if (loads[k].name == "a500") loadNow = int(k);
+        if (loads[k].name == "a500") loadNow = loadShown = loadWas = int(k);
     R.params.stressFitTex = R.loadRaster(dir + "stress_t_fit.bin", 0, 512, 512, 0);
     R.params.stressTex = R.params.stressFitTex ? R.loadRaster(dir + "stress_t_18000.bin", 0, 512, 512, 0) : 0;
     if (!R.params.stressTex) {
@@ -221,6 +245,109 @@ void MotorApp::loadPhysics() {
     }
     MotorParams& p = R.params;
     for (int k = 0; k < 4; ++k) p.packSkew[k] = (float(k) - 1.5f) * 1.875f * 0.0174533f;
+
+    // the motor at work: the car, the losses, the heat; each part takes its temperatures from its body in the network
+    const auto rd = cfg.values.find("run.dir");   // (another folder: trying a computation out)
+    if (!run.load(root, rd != cfg.values.end() ? rd->second + "/" : dir)) std::fprintf(stderr, "motor: at work without %s\n", run.missing.c_str());
+    std::vector<MHeat> bodies;
+    for (const RunHeat::Domain& d : run.heat.domains) {
+        const auto scale = [](const std::vector<double>& x, int n) { return x.size() > 1 && x.back() > x.front() ? float((n - 1) / (x.back() - x.front())) : 0.0f; };
+        bodies.push_back({float(d.r.front()), scale(d.r, MotorRenderer::kHeatW), float(d.z.front()), scale(d.z, MotorRenderer::kHeatH)});
+    }
+    R.setHeat(bodies);
+    if (run.trembles()) {
+        std::vector<float> v;
+        float r0 = 0, r1 = 1;
+        run.shapes(160, v, r0, r1);
+        std::vector<float2> pairs(v.size() / 2);
+        for (size_t i = 0; i < pairs.size(); ++i) pairs[i] = make_float2(v[2 * i], v[2 * i + 1]);
+        R.setBend(pairs, 160, run.modes(), r0, r1);
+    }
+    for (size_t i = 0; i < insts.size(); ++i) insts[i].bends = !parts[size_t(instPart[i])].world && !seq.turns(instPart[i]);
+    for (size_t i = 0; i < insts.size(); ++i) insts[i].heat = run.heat.domainOf(parts[size_t(instPart[i])].id);
+    warmTexels();
+    std::string err;
+    runningOf.assign(parts.size(), -1);
+    if (Json::load(root + "/scenes/motor_running.json", running, &err)) {
+        const std::vector<Json>& list = running["parts"].items.empty() ? running.items : running["parts"].items;
+        for (size_t k = 0; k < parts.size(); ++k)
+            for (size_t e = 0; e < list.size() && runningOf[k] < 0; ++e)
+                for (const Json& rule : list[e]["part"].items) {
+                    const std::string n = rule.text(), &id = parts[k].id;
+                    if (n == id || (!n.empty() && n.back() == '*' && id.compare(0, n.size() - 1, n, 0, n.size() - 1) == 0)) {
+                        runningOf[k] = int(e);
+                        break;
+                    }
+                }
+    }
+}
+
+// the network's temperatures, laid out evenly for the card: a layer a body
+void MotorApp::warmTexels() {
+    const int W = MotorRenderer::kHeatW, H = MotorRenderer::kHeatH;
+    const auto& ds = run.heat.domains;
+    if (ds.empty()) return;
+    heatTexels_.resize(ds.size() * size_t(W) * H);
+    const auto place = [](const std::vector<double>& x, int i, int n, size_t& k, double& f) {
+        const double at = x.front() + (x.back() - x.front()) * i / double(n - 1);
+        k = 0;
+        while (k + 2 < x.size() && x[k + 1] <= at) ++k;
+        f = x.size() > 1 ? std::clamp((at - x[k]) / std::max(1e-9, x[k + 1] - x[k]), 0.0, 1.0) : 0.0;
+    };
+    for (size_t d = 0; d < ds.size(); ++d) {
+        const size_t nr = ds[d].r.size(), nz = ds[d].z.size();
+        const double* T = run.heat.T.data() + ds[d].first;
+        for (int j = 0; j < H; ++j) {
+            size_t kz;
+            double fz;
+            place(ds[d].z, j, H, kz, fz);
+            const size_t kz1 = std::min(kz + 1, nz - 1);
+            for (int i = 0; i < W; ++i) {
+                size_t kr;
+                double fr;
+                place(ds[d].r, i, W, kr, fr);
+                const size_t kr1 = std::min(kr + 1, nr - 1);
+                heatTexels_[(d * H + size_t(j)) * W + size_t(i)] =
+                    float((T[kz * nr + kr] * (1 - fr) + T[kz * nr + kr1] * fr) * (1 - fz) + (T[kz1 * nr + kr] * (1 - fr) + T[kz1 * nr + kr1] * fr) * fz);
+            }
+        }
+    }
+    R.updateHeat(heatTexels_);
+}
+
+void MotorApp::work(float dt) {
+    if (dt <= 0.0f) return;
+    run.step(dt);
+    // what shows on the metal: the light of the currents with the motor, its warmth as long as it lasts
+    const double hot = run.heat.probe("winding_hot");
+    const bool alive = working() || (std::isfinite(hot) && hot > run.restT() + 3.0);
+    runShown += ((alive ? 1.0f : 0.0f) - runShown) * (1.0f - std::exp(-dt * 2.5f));
+    if (runShown < 0.002f && !alive) runShown = 0.0f;
+    heatAge_ += dt;
+    if (heatAge_ > 0.05f) {
+        heatAge_ = 0.0f;
+        warmTexels();
+    }
+    loadFade = std::max(0.0f, loadFade - dt / 0.6f);
+    const int before = loadShown;
+    if (working()) {
+        rpm = float(run.rpm());
+        // the solved picture nearest to what the drive gives now (kept until another is clearly nearer)
+        int best = loadShown;
+        float least = 1e9f;
+        for (size_t k = 0; k < loads.size(); ++k) {
+            const float d = std::fabs(loads[k].amps - float(run.amps())) / 500.0f + (loads[k].amps > 1.0f ? std::fabs(loads[k].gamma - float(run.gamma())) / 180.0f : 0.0f) - (int(k) == loadShown ? 0.03f : 0.0f);
+            if (d < least) {
+                least = d;
+                best = int(k);
+            }
+        }
+        if (best == loadShown || loadFade <= 0.0f) loadShown = best;   // (one change at a time)
+    } else loadShown = loadNow;
+    if (loadShown != before) {
+        loadWas = before;
+        loadFade = 1.0f;
+    }
 }
 
 // a hatchback of no make, 4.5 m long, its driven rear axle through the motor: the roof line and the belt line of both
@@ -311,7 +438,68 @@ void MotorApp::drawCar() {
 
 void MotorApp::bakeRoom() { R.bakeRoom(cfg.i("room.passes", 5)); }
 
-void MotorApp::pose(float u, float angle, bool jump) {
+float MotorApp::enlargement() const {
+    if (enlarge > 0.0f) return enlarge;
+    // millimetres seen for a swing of 0.05 um; in a section the eye is near and nothing may cross the 0.8 mm air gap
+    const float seen = cut ? cfg.f("tremble.cut", 0.20f) : apart_ ? cfg.f("tremble.apart", 0.55f) : cfg.f("tremble.closed", 0.60f);
+    const float a = std::max(swing, 1e-5f), most = cfg.f("tremble.most", 20000.0f);
+    return std::min(most, seen * std::pow(a / 0.05f, 0.4f) / (a * 1e-3f));
+}
+
+// how far every cell of the ring stands off its place at this instant, and the bodies the eye may just miss
+void MotorApp::tremble(bool jump) {
+    MotorParams& p = R.params;
+    const bool on = p.nBend > 0 && run.turning();
+    if (on) {
+        // what trembles where the eye can see it: the housing's wall when it is shut, else the teeth and the stator's twist too
+        const auto of = [&](const char* n) {
+            const double v = run.value(n);
+            return std::isfinite(v) ? float(std::fabs(v)) : 0.0f;
+        };
+        float a = of("vib.housing");
+        if (cut || apart_) a = std::max({a, of("vib.tooth_tangential"), of("vib.tooth_radial"), of("vib.sleeve"), of("vib.stator_twist_um")});
+        swing += (a - swing) * (jump ? 1.0f : 0.15f);
+    }
+    const float want = on ? enlargement() : 0.0f;
+    enlarged += (want - enlarged) * (jump ? 1.0f : 0.12f);
+    if (std::fabs(want - enlarged) < 0.002f * std::max(want, 1.0f)) enlarged = want;
+    std::memcpy(p.bendLast, p.bend, sizeof(p.bend));
+    p.bendScaleLast = p.bendScale;
+    p.bendScale = enlarged * 1e-3f;
+    if (on) run.sway(p.bend, MT_MODES);
+    if (jump) {
+        std::memcpy(p.bendLast, p.bend, sizeof(p.bend));
+        p.bendScaleLast = p.bendScale;
+    }
+    p.bendZ0 = 66.0f;
+    p.bendZ1 = 112.0f;
+    // the colours' ends in round steps, kept until the swing has clearly left them
+    static const float steps[] = {0.005f, 0.01f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f};
+    if (p.bendTop <= 0.0f || swing > p.bendTop || swing < 0.3f * p.bendTop)
+        for (float s : steps) {
+            p.bendTop = s;
+            if (s >= 1.15f * swing) break;
+        }
+    p.nBodies = 0;
+    struct Kind {
+        const char* id;
+        float z0, z1, r0, r1;
+    };
+    static const Kind kinds[] = {{"housing", -116, 116, 118, 178}, {"sleeve", -86, 86, 112, 124}, {"stator_core", -72, 72, 106, 114}, {"shield_de", 88, 128, 110, 142}, {"shield_nde", -126, -88, 110, 142}};
+    for (const Kind& k : kinds)
+        for (size_t i = 0; i < insts.size(); ++i)
+            if (parts[size_t(instPart[i])].id == k.id && !insts[i].hidden && p.nBodies < MT_BODIES) {
+                MBody& b = p.bodies[p.nBodies++];
+                std::memcpy(b.to, insts[i].now.data(), sizeof(b.to));
+                b.z0 = k.z0;
+                b.z1 = k.z1;
+                b.r0 = k.r0;
+                b.r1 = k.r1;
+                break;
+            }
+}
+
+void MotorApp::pose(float u, double angle, bool jump) {
     for (size_t i = 0; i < insts.size(); ++i) {
         MotorInstance& x = insts[i];
         const MotorPartInfo& p = parts[size_t(instPart[i])];
@@ -328,11 +516,28 @@ void MotorApp::pose(float u, float angle, bool jump) {
             x.keyLast = x.key;
         }
     }
+    apart_ = u > 7.6f;
     // the currents follow the rotor: four turns of theirs for one of its (four pole pairs), U, V, W a third apart; how far
     // ahead of the rotor's d axis they run is the operating point's own angle (field.json)
-    R.params.rotorAngle = angle;
-    const float lead = float(fieldInfo["phase_lead_deg"].number(90.0)) * 0.0174533f;
-    for (int k = 0; k < 3; ++k) R.params.phaseNow[k] = std::cos(4.0f * angle + lead - 2.0943951f * float(k)) * (loadNow >= 0 && loadNow < int(loads.size()) ? loads[size_t(loadNow)].amps / 500.0f : 1.0f);
+    MotorParams& p = R.params;
+    p.rotorAngle = float(std::remainder(angle, 6.283185307179586));
+    const bool live = working();
+    const Load* l = loadShown >= 0 && loadShown < int(loads.size()) ? &loads[size_t(loadShown)] : nullptr;
+    // U's axis lies at 11.25 degrees: at the angle gamma from the q axis the phase leads by 45 degrees and gamma
+    const double lead = (45.0 + (live ? run.gamma() : l ? double(l->gamma) : 45.0)) * 0.017453292519943295;
+    const float amps = live ? float(run.amps()) / 500.0f : l ? l->amps / 500.0f : 1.0f;
+    const float level = p.view == 0 ? 1.0f : live ? std::sqrt(std::clamp(amps, 0.0f, 1.0f)) : amps;   // (a cruise takes a tenth of the peak: still to be seen)
+    for (int k = 0; k < 3; ++k) p.phaseNow[k] = float(std::cos(4.0 * angle + lead - 2.0943951023931953 * k)) * level;
+    p.running = runShown;
+    tremble(jump);
+    p.ampLevel = live ? std::clamp(amps * 60.0f, 0.0f, 1.0f) * (0.30f + 0.70f * std::pow(std::clamp(amps, 0.0f, 1.0f), 0.8f)) : 0.0f;
+    // the square of the current beats eight times a turn; past five beats a second of watching only its mean is shown
+    const double beats = live ? 8.0 * run.rpm() / 60.0 / run.slowNow() : 0.0;
+    p.phaseSteady = float(std::clamp((beats - 4.0) / 3.0, 0.0, 1.0));
+    p.heatLo = cfg.f("heat.lo", 60.0f);
+    p.heatHi = cfg.f("heat.hi", 180.0f);
+    p.warmLo = cfg.f("warm.lo", 68.0f);
+    p.warmHi = cfg.f("warm.hi", 165.0f);
     R.place(insts);
 }
 
@@ -368,7 +573,9 @@ void MotorApp::render(float dt) {
     p.sTop = cfg.f("stress.top", 450.0f);
     p.lineStep = cfg.f("field.lines", 2.2f);
     p.stressScale = (rpm / 18000.0f) * (rpm / 18000.0f);
-    for (int k = 0; k < 3; ++k) p.fieldTex[k] = loadNow >= 0 && loadNow < int(loads.size()) ? loads[size_t(loadNow)].tex[k] : 0;
+    for (int k = 0; k < 3; ++k) p.fieldTex[k] = loadShown >= 0 && loadShown < int(loads.size()) ? loads[size_t(loadShown)].tex[k] : 0;
+    for (int k = 0; k < 3; ++k) p.fieldWas[k] = loadFade > 0.0f && loadWas >= 0 && loadWas < int(loads.size()) ? loads[size_t(loadWas)].tex[k] : 0;
+    p.fieldMix = loadFade * loadFade * (3.0f - 2.0f * loadFade);
     p.carGlow = cfg.f("car.glow", 0.5f) * carShown;
     const unsigned int ph = frame_ % MT_PHASES;
     auto halton = [](unsigned int i, unsigned int b) {
@@ -469,7 +676,7 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
     if (!a.setDlss(true)) return 1;
     a.R.params.spp = j["spp"].type == Json::Type::Number ? int(j["spp"].number()) : 16;
     int frame = 0;
-    float angle = 0.0f;
+    double angle = 0.0;
     for (const Json& s : j["shots"].items) {
         const int n = std::max(1, int(s["seconds"].number(4.0) * fps + 0.5));
         const auto& eyes = s["eye"].items;
@@ -495,7 +702,7 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
             a.cutAt = c0 + (c1 - c0) * e;
             const float u = u0 + (u1 - u0) * e;
             if (k > 0) angle += run / float(fps);
-            a.wheelAngle = angle / 9.0f;
+            a.wheelAngle = float(angle / 9.0);
             a.carShown = std::clamp(1.0f - u * 0.8f, 0.0f, 1.0f);
             a.pose(u, angle, k == -warm);
             char b[32];
@@ -514,6 +721,58 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
     return 0;
 }
 
+// the motor at work without a card: each duty from standing, what it asks and how warm it gets, on standard output
+static int testRun(const std::string& root) {
+    MotorRun r;
+    r.load(root, root + "/assets/motor/gen/");
+    if (!r.missing.empty()) std::printf("missing: %s\n", r.missing.c_str());
+    const char* probes[] = {"winding_hot", "winding_slot", "winding_end_nde", "tooth", "yoke", "sleeve", "housing", "magnet_hot", "shaft", "bearing_de_inner", "bearing_nde_inner", "seal_lip", "coolant_out"};
+    std::printf("at rest:");
+    for (const char* p : probes) std::printf(" %s %.1f", p, r.value(std::string("T.") + p));
+    std::printf("\n");
+    for (size_t k = 0; k < r.duties.size(); ++k) {
+        r.reset();
+        r.duty = int(k);
+        r.start();
+        double watched = 0.0, quiet = 0.0, reached = -1.0;
+        std::printf("\n%s (%s)\n", r.duties[k].id.c_str(), r.duties[k].what[1].c_str());
+        const auto line = [&](const char* when) {
+            std::printf("  %-10s seen %6.1f s, own %7.0f s x%4.1f  %6.0f rpm %6.1f Nm %6.1f kW %5.0f A g %5.1f  loss %6.0f W eff %5.2f %%  held %.2f %s | cooling %6.0f stored %6.0f sweeps %d\n             ", when, watched, r.time(), r.rate(), r.rpm(), r.torque(),
+                        r.value("kW"), r.amps(), r.gamma(), r.value("loss"), r.value("eff"), r.heldBack(), r.heldBy().c_str(), r.heat.cooling, r.heat.stored, r.heat.sweeps);
+            for (const char* p : probes) std::printf(" %s %.1f", p, r.value(std::string("T.") + p));
+            const MotorRun::Strain w = r.worst();
+            std::printf(" | %s %.0f of %.0f\n", w.id.c_str(), w.value, w.limit);
+        };
+        const double t0 = nowMs();
+        int steps = 0;
+        double nextLine = 2.0;
+        while (watched < 400.0) {
+            const double before = r.value("T.winding_hot"), rotor = r.value("T.magnet_hot"), at = r.time();
+            r.step(1.0 / 60.0);
+            ++steps;
+            watched += 1.0 / 60.0;
+            if (reached < 0.0 && r.steady() && r.time() > 1.0) {
+                reached = r.time();
+                line("arrived");
+            }
+            if (watched >= nextLine) {
+                if (nextLine < 100.0) line("");
+                nextLine *= 2.2;
+            }
+            const double h = std::max(1e-9, r.time() - at);
+            const double d = std::max(std::fabs(r.value("T.winding_hot") - before), std::fabs(r.value("T.magnet_hot") - rotor)) / h;
+            quiet = d < 1e-4 || !std::isfinite(d) ? quiet + 1.0 / 60.0 : 0.0;
+            if (quiet > 3.0) break;
+        }
+        line("settled");
+        std::printf("  %.3f ms a frame\n", (nowMs() - t0) / steps);
+        r.stop();
+        for (int i = 0; i < 60 * 40 && r.turning(); ++i) r.step(1.0 / 60.0);
+        line("stopped");
+    }
+    return 0;
+}
+
 int runMotorCli(int argc, char** argv) {
     MotorApp a;
     a.root = PROJECT_ROOT;
@@ -523,7 +782,11 @@ int runMotorCli(int argc, char** argv) {
     int passes = 0, dlss = 48;
     float3 move = make_float3(0, 0, 0);
     int frames = 0;
-    float angle = 0.0f, ds = 0.0f, da = 0.0f;
+    double angle = 0.0;
+    float ds = 0.0f, da = 0.0f;
+    std::string runWhat;
+    float runFor = 0.0f, runSlow = 500.0f;
+    bool runTest = false;
     bool guided = false;
     int view = 0;
     std::string filmFile;
@@ -549,6 +812,12 @@ int runMotorCli(int argc, char** argv) {
         else if (k == "--da") da = float(std::atof(arg())) * 0.0174533f;
         else if (k == "--view") view = std::atoi(arg());   // 1 the field, 2 the stress
         else if (k == "--film") filmFile = arg();
+        else if (k == "--run") {
+            // the motor at work: a duty, seconds of watching before the picture, how slow the turning is seen
+            char id[64] = "";
+            if (std::sscanf(arg(), "%63[^,],%f,%f", id, &runFor, &runSlow) < 1) return 2;
+            runWhat = id;
+        } else if (k == "--run-test") runTest = true;
         else if (k == "--cut") a.cut = std::atoi(arg());
         else if (k == "--cutat") a.cutAt = float(std::atof(arg()));
         else if (k == "--guided") guided = true;   // the sequence's own eye at this place in it
@@ -557,6 +826,7 @@ int runMotorCli(int argc, char** argv) {
             if (std::sscanf(arg(), "%dx%d", &a.width, &a.height) != 2) return 2;
         }
     }
+    if (runTest) return testRun(a.root);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(out).parent_path(), ec);
     a.loadConfig();
@@ -574,6 +844,14 @@ int runMotorCli(int argc, char** argv) {
     a.applyLook();
     a.loadPhysics();
     a.R.params.view = view;
+    if (!runWhat.empty()) {
+        for (size_t k = 0; k < a.run.duties.size(); ++k)
+            if (a.run.duties[k].id == runWhat) a.run.duty = int(k);
+        a.run.slow = runSlow;
+        a.run.start();
+        for (int k = 0; k < int(runFor * 60.0f); ++k) a.work(1.0f / 60.0f);
+        angle = a.run.angle();
+    }
     a.pose(s, angle, true);
     a.bakeRoom();
     const double t2 = nowMs();
@@ -607,6 +885,11 @@ int runMotorCli(int argc, char** argv) {
         unsigned int bad = 0;
         const int n = std::max(dlss, 1);
         for (int k = 0; k < n; ++k) {
+            if (!runWhat.empty()) {
+                a.work(1.0f / 60.0f);
+                angle = a.run.angle();
+                a.wheelAngle = float(angle / 9.0);
+            }
             a.pose(s, angle);
             a.render(1.0f / 60.0f);
             if (k >= n / 2) sum += a.R.renderMs, sumD += a.R.dlssMs;
@@ -619,6 +902,10 @@ int runMotorCli(int argc, char** argv) {
             a.cam.eye += move;
             s += ds;
             angle += da;
+            if (!runWhat.empty()) {
+                a.work(1.0f / 60.0f);
+                angle = a.run.angle();
+            }
             a.pose(s, angle);
             a.render(1.0f / 60.0f);
             char b[64];
