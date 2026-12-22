@@ -909,6 +909,11 @@ def sensitivity(log=print):
 
 
 # --------------------------------------------------------------------------------------------------------------- the checks
+def comma(x):
+    """A number as Turkish writes it."""
+    return x.replace(".", ",")
+
+
 def film(q_l_min, w, h, Dm):
     """Coolant's film in a channel w x h bent round a diameter Dm, W/m2K: Gnielinski, laminar below Re 2300."""
     q, A, dh = q_l_min / 60e3, w * h, 2 * w * h / (w + h)
@@ -1039,9 +1044,14 @@ NREL_FLOW, NREL_ENDS, NREL_BORE = [1.8, 4.0, 8.1, 10.0, 12.0], [0.0575, 0.0500, 
 ORNL_RUN = {50: (109.0, 96.4), 60: (117.0, 96.9), 70: (126.0, 97.05), 80: (136.0, 97.1)}
 
 
-def leaf_running(kw, p=None, flow=10.0, power_factor=0.95):
+# the same chart in time, read off its picture (+-2 K, +-0.4 min): minutes after the step from rest to 50 kW, hottest thermocouple
+ORNL_WARMING = ([1.0, 2.2, 3.4, 4.7, 10.6, 13.0, 19.0, 27.5, 39.4, 51.5], [77.4, 82.9, 87.9, 91.7, 102.6, 104.1, 105.1, 106.9, 108.3, 109.3])
+
+
+def leaf_running(kw, p=None, flow=10.0, power_factor=0.95, minutes=None):
     """The Leaf at 7000 rpm: the measured loss, split: copper from the current the 375 V allow, the rest four fifths iron of the
-    stator, 13 % rotor, 7 % bearings (which do not reach the stator)."""
+    stator, 13 % rotor, 7 % bearings (which do not reach the stator). minutes: the hottest place at these times after the
+    step from the coolant's temperature, instead of the settled one."""
     eff = ORNL_RUN[kw][1]
     total = kw * 1e3 * (100 / eff - 1)
     I = (kw * 1e3 + total) / (3 * 375 / sqrt(3) / sqrt(2) * power_factor)
@@ -1052,6 +1062,16 @@ def leaf_running(kw, p=None, flow=10.0, power_factor=0.95):
         rest = total - cu
         T = settle(N, dict(copper=cu, teeth=0.8 * 0.6 * rest, yoke=0.8 * 0.4 * rest, rotor=0.13 * rest))
         T_cu = float(T[N.ix["winding"]].mean())
+    if minutes is not None:
+        f, K, dt = N.free, N.matrix(0), 2.0
+        q = N.S @ np.array([dict(copper=cu, teeth=0.48 * rest, yoke=0.32 * rest, rotor=0.13 * rest).get(k, 0.0) for k in N.names])
+        lu, T, out, t = spl.splu((K[f][:, f] + sp.diags(N.c[f] / dt)).tocsc()), settle(N, {}), [], 0.0
+        for m in minutes:
+            while t < m * 60:
+                T[f] = lu.solve(N.c[f] / dt * T[f] + q[f] - K[f][:, N.fix] @ N.fixT)
+                t += dt
+            out.append(N.read(T)["hot"])
+        return out
     return N.read(T)["hot"], total, cu, I
 
 
@@ -1092,6 +1112,13 @@ def check_leaf():
                        f"7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen {x['measured_C']:.0f} °C, bizimki {x['ours_C']:.0f} °C; dört güçte {-max(d):.0f} ile {-min(d):.0f} derece düşük",
                        f"Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured {x['measured_C']:.0f} C, ours {x['ours_C']:.0f} C; over four powers {-max(d):.0f} to {-min(d):.0f} K low",
                        table=run, split=f"power factor 1.0 to 0.9 moves the 80 kW point from {lo:.0f} to {hi:.0f} C"))
+    t, meas = ORNL_WARMING
+    ours = leaf_running(50, minutes=t)
+    far = max(abs(a - b) for a, b in zip(ours, meas))
+    o.append(entry("leaf_warming", "Leaf motoru: 50 kW'a geçince 5 dakikada ısınması", "Leaf motor: its warming in the 5 minutes after the step to 50 kW", ours[3] - ref, meas[3] - ref, "K", 100 * ((ours[3] - ref) / (meas[3] - ref) - 1),
+                   "published measurement", src, f"Isı sığalarını sınar: bir saat boyunca ölçülen eğriden en çok {far:.0f} derece ayrılıyoruz. Güç kesilince ölçülen soğuma bizimkinden yavaş (yarı yola 3,7 dakika, bizde 2,1); motorun o sırada dönüp dönmediği raporda yazmıyor",
+                   f"Tests the heat capacities: over the hour we stay within {far:.0f} K of the measured curve. After the power is cut the measured cooling is slower than ours (half way in 3.7 minutes, ours 2.1); the report does not say whether the motor was still turning",
+                   curve=dict(minutes=t, measured_C=meas, ours_C=ours)))
     return o
 
 
@@ -1251,8 +1278,8 @@ def check_section():
     h = int(np.argmax(sheet[:-1]))
     e = [100 * (a / b - 1) for a, b in zip(net, sheet)]
     return [entry("section", "Olukta en sıcak bakır, kesitte", "The slot's hottest copper, in section", net[h], sheet[h], "K", e[h], "computed another way", "iki boyutlu sonlu elemanlar, bizim ağımız",
-                  f"Yokuşta, paketin ortasından bir dilim: bakırın sacın dış kenarından ne kadar sıcak olduğu, ağın halkalarıyla ve kesitin kendisinde çözülerek. Altı katmanda ve dişte fark %{min(map(abs, e)):.0f} ile %{max(map(abs, e)):.0f} arasında",
-                  f"Uphill, a slice from the middle of the core: how much hotter the copper is than the sheets' outer edge, by the network's rings and solved on the section itself. In the six layers and the tooth {min(map(abs, e)):.0f} to {max(map(abs, e)):.0f} % apart",
+                  f"Yokuşta, paketin ortasından bir dilim: bakırın sacın dış kenarından ne kadar sıcak olduğu, ağın halkalarıyla ve kesitin kendisinde çözülerek. Altı katmanda ve dişte fark en çok %{comma(f'{max(map(abs, e)):.1f}')}",
+                  f"Uphill, a slice from the middle of the core: how much hotter the copper is than the sheets' outer edge, by the network's rings and solved on the section itself. In the six layers and the tooth at most {max(map(abs, e)):.1f} % apart",
                   table=dict(what=[f"layer {l + 1}" for l in range(D.LAYERS)] + ["tooth"], ours_K=net, elements_K=sheet))]
 
 
@@ -1271,7 +1298,7 @@ def check_launch():
     x = sum(loss[k] for k in R.CU if k != "cu_leads") / sum(dc[k] for k in R.CU if k != "cu_leads")
     hand = R.rho_cu(65.0) * J * J * x / (CU[1] * CU[2])
     return [entry("launch", "Kalkışta bakırın ısınma hızı", "How fast the copper warms at launch", v, hand, "K/s", 100 * (v / hand - 1), "calculated by hand", "ρ J² / (c γ)",
-                  f"500 A, 3000 d/dk, ilk yarım saniye; elle: {J / 1e6:.1f} A/mm², alternatif akım kaybı {x:.2f} katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer".replace(".", ","),
+                  f"500 A, 3000 d/dk, ilk yarım saniye; elle: {comma(f'{J / 1e6:.1f}')} A/mm², alternatif akım kaybı {comma(f'{x:.2f}')} katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
                   f"500 A, 3000 rpm, the first half second; by hand: {J / 1e6:.1f} A/mm2 and alternating current's factor {x:.2f}, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron")]
 
 

@@ -745,7 +745,7 @@ def check_efficiency():
                   f"Ours at {n[j]:.0f} rpm and {t[i, 0]:.0f} Nm; the best region measured on the Leaf's motor is a little over 97 % between 5000 and 9000 rpm. Not the same machine: it only shows we stand in the right place; both hold the inverter's ripple")]
 
 
-ORDER = ["leaf_80kW", "leaf_50kW", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "section", "rotor_sheet", "launch", "balance", "cylinder", "cooling"]
+ORDER = ["leaf_80kW", "leaf_50kW", "leaf_warming", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "section", "rotor_sheet", "launch", "balance", "cylinder", "cooling"]
 
 
 def store(entries, log=print):

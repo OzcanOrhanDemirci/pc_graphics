@@ -142,6 +142,62 @@
    "split": "power factor 1.0 to 0.9 moves the 80 kW point from 128 to 133 C"
   },
   {
+   "id": "leaf_warming",
+   "name": {
+    "tr": "Leaf motoru: 50 kW'a geçince 5 dakikada ısınması",
+    "en": "Leaf motor: its warming in the 5 minutes after the step to 50 kW"
+   },
+   "value": 27.0015,
+   "value_kind": "computed",
+   "reference": 26.7,
+   "reference_kind": "published measurement",
+   "unit": "K",
+   "error_pct": 1.12923,
+   "source": "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
+   "text": {
+    "tr": "Isı sığalarını sınar: bir saat boyunca ölçülen eğriden en çok 4 derece ayrılıyoruz. Güç kesilince ölçülen soğuma bizimkinden yavaş (yarı yola 3,7 dakika, bizde 2,1); motorun o sırada dönüp dönmediği raporda yazmıyor",
+    "en": "Tests the heat capacities: over the hour we stay within 4 K of the measured curve. After the power is cut the measured cooling is slower than ours (half way in 3.7 minutes, ours 2.1); the report does not say whether the motor was still turning"
+   },
+   "curve": {
+    "minutes": [
+     1.0,
+     2.2,
+     3.4,
+     4.7,
+     10.6,
+     13.0,
+     19.0,
+     27.5,
+     39.4,
+     51.5
+    ],
+    "measured_C": [
+     77.4,
+     82.9,
+     87.9,
+     91.7,
+     102.6,
+     104.1,
+     105.1,
+     106.9,
+     108.3,
+     109.3
+    ],
+    "ours_C": [
+     74.6574,
+     82.6835,
+     88.2245,
+     92.0015,
+     98.4899,
+     99.613,
+     101.577,
+     103.379,
+     104.83,
+     105.596
+    ]
+   }
+  },
+  {
    "id": "leaf_ends",
    "name": {
     "tr": "Leaf motoru: sargı başının suya göre ısınması",
@@ -504,8 +560,8 @@
    "error_pct": 0.590066,
    "source": "iki boyutlu sonlu elemanlar, bizim ağımız",
    "text": {
-    "tr": "Yokuşta, paketin ortasından bir dilim: bakırın sacın dış kenarından ne kadar sıcak olduğu, ağın halkalarıyla ve kesitin kendisinde çözülerek. Altı katmanda ve dişte fark %0 ile %1 arasında",
-    "en": "Uphill, a slice from the middle of the core: how much hotter the copper is than the sheets' outer edge, by the network's rings and solved on the section itself. In the six layers and the tooth 0 to 1 % apart"
+    "tr": "Yokuşta, paketin ortasından bir dilim: bakırın sacın dış kenarından ne kadar sıcak olduğu, ağın halkalarıyla ve kesitin kendisinde çözülerek. Altı katmanda ve dişte fark en çok %1,4",
+    "en": "Uphill, a slice from the middle of the core: how much hotter the copper is than the sheets' outer edge, by the network's rings and solved on the section itself. In the six layers and the tooth at most 1.4 % apart"
    },
    "table": {
     "what": [
@@ -569,7 +625,7 @@
    "error_pct": -2.43736,
    "source": "ρ J² / (c γ)",
    "text": {
-    "tr": "500 A, 3000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor, Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
+    "tr": "500 A, 3000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
     "en": "500 A, 3000 rpm, the first half second; by hand: 27.6 A/mm2 and alternating current's factor 1.07, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron"
    }
   },
