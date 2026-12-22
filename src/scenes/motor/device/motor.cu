@@ -1449,7 +1449,8 @@ extern "C" __global__ void __raygen__render() {
     float t = fminf(h.t, tr);
     if (h.hit && h.capT > 0.0f && h.t <= tr) t = h.capT;   // the cut face is what stands there
     float3 le = make_float3(0, 0, 0);
-    const int seen = lightHit(params.eye, d, t, le);
+    // (a lamp turned down to nothing is not there for the eye: what stands behind it is seen, its light stays)
+    const int seen = params.lampSeen > 0.0f ? lightHit(params.eye, d, t, le) : -1;
     if (seen >= 0) le = le * params.lampSeen;
 
     float3 c = le, albedo = make_float3(0.5f, 0.5f, 0.5f), spec = make_float3(0, 0, 0), n = make_float3(0, 0, 0);
