@@ -876,9 +876,11 @@ DEV float bands(const MInst& I, float3 q, int phase, float w) {
 }
 // the motor at work: q0 the point where it lies in the part as assembled (a wire's twisted shape), w the footprint, facing how
 // squarely the eye meets it. The temperature as a view of its own, or on the metal itself: cool light is current, warm light is heat
-DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float facing, int view, float& value, bool face = false) {   // face: on the cut
+DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float facing, int view, float& value, bool rubber, bool face = false) {
+    // face: on the cut. rubber: a seal's lip is at its heat at once, by its own friction, and a red ring on a cold shield would take the eye
+    // from the copper a film speaks of
     if (view == 3) {
-        const float T = warmth(I, xfPoint(I.field, q0));
+        const float T = rubber && params.fieldOwn ? -1e4f : warmth(I, xfPoint(I.field, q0));   // (a film leaves its seals black: see `rubber`)
         if (T < -1000.0f) {
             s.f0 = s.f0 * 0.35f;
             s.albedo = s.albedo * 0.35f;
@@ -1098,7 +1100,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         fromMaterial(s, params.materials[f.material]);
         machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
         analysis(s, I, qo, nc, w, 2, viewAt(I, pw), value);
-        atWork(s, I, qo, f.material == M_COPPER, w, 1.0f, viewAt(I, pw), value, true);
+        atWork(s, I, qo, f.material == M_COPPER, w, 1.0f, viewAt(I, pw), value, f.material == M_RUBBER_BLACK || f.material == M_RUBBER_GREEN, true);
         scanBorder(s, I, pw, w);
         s.p = pw;
         s.ng = params.cutN[h.face];
@@ -1130,7 +1132,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
     const int view = viewAt(I, s.p);
     analysis(s, I, qo, n, w, params.cutD[0] - dot(s.p, params.cutN[0]) < 1.0f ? 1 : 0, view, value);
     atWork(s, I, P.keys > 1 ? P.pos[v.x] * b0 + P.pos[v.y] * b1 + P.pos[v.z] * b2 : qo, f.material == M_COPPER || f.material == M_COPPER_WIRE || f.material == M_TIN, w,
-           fabsf(dot(n, dq)) / fmaxf(length(dq), 1e-6f), view, value);
+           fabsf(dot(n, dq)) / fmaxf(length(dq), 1e-6f), view, value, f.material == M_RUBBER_BLACK || f.material == M_RUBBER_GREEN);
     scanBorder(s, I, s.p, w);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);
