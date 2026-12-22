@@ -14,7 +14,7 @@
   "live": [
    {"tr": "Sıcaklığı", "en": "Its temperature", "q": "T.rotor_iron", "unit": "°C", "digits": 0, "src": "computed"},
    {"tr": "Dönüşün rotoru büyütmesi, yarıçapta", "en": "Growth of its radius by the spin", "q": "24.2*(rpm/18000)^2", "unit": "µm", "digits": 1, "src": "computed", "ref": {"tr": "sacın düzlem gerilme sonlu eleman çözümü", "en": "the sheet's plane-stress finite element solution"}},
-   {"tr": "Mile geçmesinin kaymadan taşıyacağı tork", "en": "Torque its fit carries without slipping", "q": "58.7*fit.pressure", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "dört paket, ortalama girişim 66 µm, sürtünme 0,12 (varsayım)", "en": "four packs, mean interference 66 µm, friction 0.12 (assumed)"}}
+   {"tr": "Ortalama sıkılıkta kaymadan taşıyacağı tork", "en": "Torque held without slipping at the mean fit", "q": "58.7*fit.pressure", "unit": "Nm", "digits": 0, "src": "assumed", "ref": {"tr": "girişim 66 µm, sürtünme 0,12 (varsayım); en gevşek çiftte, 18.000 d/dk'da 380 Nm", "en": "interference 66 µm, friction 0.12 (assumed); in the loosest pair, at 18,000 rpm, 380 Nm"}}
   ]},
  {"part": ["rotor_sheet*"],
   "tr": "0,27 milimetrelik bu sacın her kutbunu dönüş {21.5*(rpm/18000)^2|1} kilogramlık bir ağırlık gibi dışarı çekiyor. Çekişin beşte dördünü kutbun ortasındaki direk, kalanını kenardaki ince köprüler taşır.",
@@ -83,12 +83,12 @@
   "tr": "Bilyeleri aralıklı tutar ve onlarla birlikte döner: mil bir tur attığında o 0,4 tur atar, şimdi dakikada {0.396*rpm|0} tur.",
   "en": "It keeps the balls apart and goes round with them: for one turn of the shaft it makes 0.4 of a turn, now {0.396*rpm|0} a minute.",
   "live": [
-   {"tr": "Sıcaklığı (yaklaşık 120 °C'ye dayanır)", "en": "Its temperature (stands about 120 °C)", "q": "T.bearing_de_ball", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "bilyelerinki; PA66-GF25 (SKF)", "en": "that of the balls; PA66-GF25 (SKF)"}},
+   {"tr": "Sıcaklığı (160 °C'ye dayanır)", "en": "Its temperature (stands 160 °C)", "q": "T.bearing_de_ball", "unit": "°C", "digits": 0, "src": "computed", "ref": {"tr": "bilyelerinki; PEEK-GF30 (SKF)", "en": "that of the balls; PEEK-GF30 (SKF)"}},
    {"tr": "Bilyelerle birlikte hızı", "en": "Its speed with the balls", "q": "0.0106*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "bilye merkezlerinde, Ø53,5 mm", "en": "at the balls' centres, 53.5 mm across"}}
   ]},
  {"part": ["bearing_nde_cage"],
-  "tr": "Plastik olduğu için onu hızdan çok sıcaklık yorar: çevresi {T.bearing_nde_ball|0} °C, malzemesinin uzun süre dayandığı sınır yaklaşık 120 °C.",
-  "en": "Being plastic, it suffers from warmth more than from speed: around it are {T.bearing_nde_ball|0} °C, and about 120 °C is what its material stands for long.",
+  "tr": "Plastik olduğu için onu hızdan çok sıcaklık yorar: çevresi {T.bearing_nde_ball|0} °C, malzemesi PEEK ise 160 °C'ye uzun süre dayanır.",
+  "en": "Being plastic, it suffers from warmth more than from speed: around it are {T.bearing_nde_ball|0} °C, and PEEK, its material, stands 160 °C for long.",
   "live": [
    {"tr": "Dakikadaki turu", "en": "Its turns a minute", "q": "0.396*rpm", "unit": "", "digits": 0, "src": "computed", "ref": {"tr": "mil bir tur attığında 0,396 tur: bilyeler yuvarlanarak ilerler", "en": "0.396 of a turn for one of the shaft's: the balls roll along"}},
    {"tr": "Bilyelerle birlikte hızı", "en": "Its speed with the balls", "q": "0.00912*w", "unit": "m/s", "digits": 1, "src": "computed", "ref": {"tr": "bilye merkezlerinde, Ø46 mm", "en": "at the balls' centres, 46 mm across"}}
@@ -203,12 +203,12 @@
    {"tr": "Geçen torkun, yüzlerin taşıyacağına oranı", "en": "Torque passing, against what the faces hold", "q": "100*abs(torque)/1620", "unit": "%", "digits": 0, "src": "assumed", "ref": {"tr": "altı M8, yarıçap 111 mm, sürtünme 0,15 (varsayım)", "en": "six M8, radius 111 mm, friction 0.15 (assumed)"}}
   ]},
  {"part": ["lock_screw*"],
-  "tr": "Rotoru çeviren tork statoru ters yöne çevirmeye çalışır. Buna bu vida ile karşısındaki eşi dayanır: şimdi her birinin ucuna {force.dog_N/9.81|0} kilogram biniyor.",
-  "en": "The torque that turns the rotor tries to turn the stator the other way. This screw and its twin opposite stand against it: the tip of each now takes {force.dog_N/9.81|0} kilograms.",
+  "tr": "Tork statoru ters yöne çevirmeye çalışır; onu yalnız bu vida ile karşısındaki eşi tutar, şimdi her birinin ucuna {force.dog_N/9.81|0} kilogram biniyor. Tasarımın zayıf yeri burası: seri bir motorda flanş, kama ya da sıkı geçme olurdu.",
+  "en": "The torque tries to turn the stator the other way; only this screw and its twin opposite hold it, and the tip of each now takes {force.dog_N/9.81|0} kilograms. The design's weak place: a series motor would have a flange, keys or a press fit here.",
   "live": [
    {"tr": "Gömlekteki deliğin dayanacağının ne kadarında", "en": "Share of what the sleeve's hole bears", "q": "100*force.dog_N/28.8/260", "unit": "%", "digits": 0, "src": "computed", "ref": {"tr": "6,86 × 4,2 mm; 6082-T6 260 MPa'da ezilmeye başlar", "en": "6.86 × 4.2 mm; 6082-T6 begins to yield at 260 MPa"}},
    {"tr": "Bir vidanın ucundaki kuvvet", "en": "Force on one screw's tip", "q": "force.dog_N", "unit": "N", "digits": 0, "src": "computed", "ref": {"tr": "tork / 120 mm / 2 vida", "en": "torque / 120 mm / 2 screws"}},
-   {"tr": "Statorun iki vidada salınması", "en": "The stator's swing on the two screws", "q": "1000*vib.stator_twist_um", "unit": "nm", "digits": 0, "src": "computed"}
+   {"tr": "Statorun iki vidada sallanması", "en": "The stator's swing on the two screws", "q": "1000*vib.stator_twist_um", "unit": "nm", "digits": 0, "src": "computed", "ref": {"tr": "21 km/sa'ten geçerken kendi salınımına (612 Hz) rastlar: tam torkta 4 µm", "en": "passing 21 km/h it meets its own frequency (612 Hz): 4 µm at full torque"}}
   ]},
  {"part": ["resolver_screw*"],
   "tr": "Kıpırdamaz: açı sensörünü yuvasında {356+0.66*(T.shield_nde-20)|0} kilogramlık bir kuvvetle tutuyor. Gevşeyip sensör dönseydi evirici mıknatısların yerini yanlış bilirdi.",

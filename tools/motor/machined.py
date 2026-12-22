@@ -836,7 +836,7 @@ def tapped(part, d, P, top, depth, m, f_thread, f_cone, drill_extra=2.5):
     return core + rod
 
 
-def coolant(flow=8.0):
+def coolant(flow=10.0):
     """What 50/50 water and glycol does in the channel at 65 C (rho 1047 kg/m3, 1.3 mPa s, 3500 J/kg K, 0.41 W/m K)."""
     rho, mu, cp, lam = 1047.0, 1.3e-3, 3500.0, 0.41
     c = coolant_path()

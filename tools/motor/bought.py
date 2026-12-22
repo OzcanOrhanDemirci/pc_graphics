@@ -360,11 +360,11 @@ def bearing(side):
     out["ball"] = (p, body)
     p, body = cage(side)
     emit(p, body)
-    p.save(group=kg, density=1.32, mass_g=round(p.volume() * 1.32e-3, 2), material=dict(tr="PA66-GF25", en="PA66-GF25"),
+    p.save(group=kg, density=1.51, mass_g=round(p.volume() * 1.51e-3, 2), material=dict(tr="PEEK-GF30", en="PEEK-GF30"),
            process=dict(tr="Enjeksiyonla kalıplanır, bilyelerin üstüne yandan bastırılıp oturtulur", en="Injection moulded, pressed over the balls from one side"),
            fit=dict(tr="Bilyeler üzerinde yüzer; cepte çapta 0,28 mm oyun (varsayım)", en="Rides on the balls; 0.28 mm of play on the diameter in a pocket (assumption)"),
-           note=dict(tr="Bilyeleri eşit aralıkta tutar. Perçinli sac kafes bu hızda sürtünüp fazla ısınır; yerine hafif, az sürtünen plastik bir kafes kullanılır.",
-                     en="Keeps the balls evenly apart. A riveted sheet-steel cage would rub and run too hot at this speed; a light plastic one with little friction takes its place."),
+           note=dict(tr="Bilyeleri eşit aralıkta tutar. Perçinli sac kafes bu hızda sürtünüp fazla ısınır; yerine hafif, az sürtünen plastik bir kafes kullanılır. Yaygın poliamid 120 °C'nin üstünde yumuşar, uzun yokuşta bilyeler oraya varır; PEEK 160 °C'ye dayanır.",
+                     en="Keeps the balls evenly apart. A riveted sheet-steel cage would rub and run too hot at this speed; a light plastic one with little friction takes its place. The usual polyamide softens above 120 °C, which the balls reach on a long hill; PEEK stands 160 °C."),
            data=[kind, speed, num("Cep oyunu", "Play in a pocket", "0.28 mm", OURS)])
     out["cage"] = (p, body)
     p, body = shield(side)
@@ -968,7 +968,7 @@ def orings():
     # on the sleeve: squeezed between the groove's floor and the housing's bore
     from machined import SLEEVE
     for relaxed in (False, True):
-        p = Part("_oring_sleeve_free" if relaxed else "oring_sleeve", tr="Gömlek o-ringi" + (" (serbest)" if relaxed else ""), en="Sleeve o-ring" + (" (relaxed)" if relaxed else ""))
+        p = Part("oring_sleeve_free" if relaxed else "oring_sleeve", tr="Gömlek o-ringi" + (" (serbest)" if relaxed else ""), en="Sleeve o-ring" + (" (relaxed)" if relaxed else ""))
         f = p.face(RUBBER_GREEN, MOULDED, params=(0.08, 1.5))
         r0, r1 = SLEEVE["groove_d"] / 2, D.HOUSING_ID / 2
         h = r1 - r0
@@ -1186,7 +1186,7 @@ def coolant_port():
            note=dict(tr="Soğutma suyunun girdiği ve çıktığı borulardan biri; ikisi aynıdır. Hortum uçtaki boncuğun üstünden geçirilip ikinci boncuğa dayanır, kelepçe ikisinin arasında sıkılır.",
                      en="One of the two pipes the coolant enters and leaves by; they are alike. The hose goes over the bead at the end up to the second one, and its clamp sits between them."),
            data=[num("Debi", "Flow", f"{k['flow']:.0f} l/min", OURS), num("Borudaki su hızı", "Speed in the pipe", f"{k['flow'] / 60000 / (pi * (ri / 1000) ** 2):.1f} m/s", CALC, "debi / boru kesiti", "flow / bore section"),
-                 num("Suyun taşıdığı her kW için ısınması", "Coolant warming per kW it carries", f"{k['dT_per_kW']:.1f} K", CALC, "8 l/dk, 50/50 su-glikol", "8 l/min, 50/50 water-glycol"),
+                 num("Suyun taşıdığı her kW için ısınması", "Coolant warming per kW it carries", f"{k['dT_per_kW']:.1f} K", CALC, f"{k['flow']:.0f} l/dk, 50/50 su-glikol", f"{k['flow']:.0f} l/min, 50/50 water-glycol"),
                  num("Boru", "Tube", f"Ø{2 * ro:.1f} × {ro - ri:.1f} mm", OURS), num("Hortum", "Hose", "19 mm", OURS)])
     return p, body
 
