@@ -1,4 +1,8 @@
 {
+ "title": {
+  "tr": "Çalışan motorun titreşimi ne kadar doğru?",
+  "en": "How right is the running motor's trembling?"
+ },
  "what": {
   "tr": "Titreşim hesabının sınandığı sorular; her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark",
   "en": "The questions the trembling's calculation was put to; in each row our number, the number it is held against, and the difference"
@@ -8,6 +12,28 @@
   "reference": "see reference_kind"
  },
  "geometry": "28a583dbba",
+ "assumptions": {
+  "tr": [
+   "Hesap eksene dik düzlemde: kapaklar, ayaklar, kutu, sargı başları ve eksen boyunca değişen biçimler yok; gövde düz bir halka sayıldı, sayısı tahmindir",
+   "Sönüm soluma için kritik sönümün %1,3'ü; ölçülmüş bir çekiş statorunda %1,1. Yarısı olsa rezonansta titreşim iki katına çıkar",
+   "Oluktaki yalıtımla reçine 0,1 GPa: ölçülmüş benzer bir statora bakılarak seçildi. Dişlerin ne kadar sallandığını en çok bu belirler",
+   "Gömlek gövdenin içinde kayar; gövdeyi titreten, aradaki suyun basıncıdır. O-ringlerin yaylığı bunun yanında çok küçüktür",
+   "Statoru gövdede dönmeye karşı iki vidanın ucu tutar, her biri 100 N/µm (elle hesap, ölçüm değil)",
+   "Bu yüzden stator bütün olarak da titrer: kalkışta 1.530 d/dk'dan geçerken, tam torkta 4 µm. Seri motorda onu sıkı geçme ya da cıvatalı bir flanş tutardı",
+   "Kuvvetler dört rotor paketinin ortalamasıdır: 48. mertebe ortalamada büyük ölçüde söner, paket boyunca kalan payı hesapta yok",
+   "Akım saf sinüs; eviricinin dalgası, eksen kaçıklığı ve sacın mıknatıslanınca uzaması yok. Rotorun balansı G2,5, rulmanlar 100 N/µm (varsayım)"
+  ],
+  "en": [
+   "The calculation is in the plane across the axis: no end shields, feet, box, end windings, no shape that changes along the axis; the housing is a plain ring, its number an estimate",
+   "Damping for the breathing 1.3 % of critical; 1.1 % measured on a traction stator. At half of it the trembling at resonance is twice as large",
+   "Insulation and resin in the slot 0.1 GPa: chosen with a measured stator of the kind in sight. It decides most how far the teeth sway",
+   "The sleeve slides in the housing; what shakes the housing is the pressure of the water between them. The o-rings' springiness is very small beside it",
+   "The tips of two screws keep the stator from turning in the housing, 100 N/µm each (worked out by hand, not measured)",
+   "So the stator also trembles as a whole: 4 µm at full torque as the motor passes 1,530 rpm on pulling away. In a production motor a press fit or a bolted flange would hold it",
+   "The forces are the average of the rotor's four packs: order 48 largely cancels in it, and what is left of it along the stack is not in the calculation",
+   "The current is a pure sine; no inverter ripple, no eccentricity, no magnetostriction. Rotor balanced to G2.5, bearings 100 N/µm (assumed)"
+  ]
+ },
  "checks": [
   {
    "id": "ring_breathing",
@@ -51,12 +77,12 @@
     "tr": "Ağ sıklığı",
     "en": "Mesh density"
    },
-   "value": 6066.11,
+   "value": 5881.17,
    "value_kind": "computed",
-   "reference": 6064.87,
+   "reference": 5880.52,
    "reference_kind": "computed another way",
    "unit": "Hz",
-   "error_pct": 0.0204057,
+   "error_pct": 0.01108,
    "source": "üç ağ / three meshes",
    "text": {
     "tr": "Bütün motorun soluma frekansı üç ağda aynı kalmalı",
@@ -66,23 +92,23 @@
     {
      "size": 1.6,
      "nodes": 2382,
-     "breathing_hz": 6066.22,
-     "oval_hz": 142.318,
-     "tooth_um_per_100N": 0.113642
+     "breathing_hz": 5881.36,
+     "oval_hz": 142.033,
+     "tooth_um_per_100N": 0.262197
     },
     {
      "size": 1.0,
      "nodes": 3504,
-     "breathing_hz": 6066.11,
-     "oval_hz": 142.317,
-     "tooth_um_per_100N": 0.114662
+     "breathing_hz": 5881.17,
+     "oval_hz": 142.032,
+     "tooth_um_per_100N": 0.263385
     },
     {
      "size": 0.6,
      "nodes": 7566,
-     "breathing_hz": 6064.87,
-     "oval_hz": 142.315,
-     "tooth_um_per_100N": 0.112058
+     "breathing_hz": 5880.52,
+     "oval_hz": 142.031,
+     "tooth_um_per_100N": 0.260902
     }
    ]
   },
@@ -110,21 +136,53 @@
     "tr": "Çıplak dişin yana esnemesi, elle",
     "en": "A bare tooth's give sideways, by hand"
    },
-   "value": 0.494716,
+   "value": 0.49484,
    "value_kind": "computed",
    "reference": 0.458833,
    "reference_kind": "calculated by hand",
-   "unit": "um",
-   "error_pct": 7.82065,
+   "unit": "µm",
+   "error_pct": 7.84759,
    "source": "Euler-Bernoulli kirişi, kayma, kökün esnemesi (Weber, Banaschek 1953)",
    "text": {
-    "tr": "Sargısız dişin ucuna 100 N: dişi değişken kesitli bir kiriş sayan el hesabı. Reçineli sargı aynı dişin esnemesini dörtte birine indirir",
-    "en": "100 N on the tip of a tooth without winding: the tooth taken as a beam of its own width. The impregnated winding lets the same tooth give about a quarter of it"
+    "tr": "Sargısız dişin ucuna 100 N: dişi değişken kesitli bir kiriş sayan el hesabı. Oluktaki sargı aynı dişin esnemesini yarıya indirir",
+    "en": "100 N on the tip of a tooth without winding: the tooth taken as a beam of its own width. The winding in the slots halves the same tooth's give"
    },
    "parts_um": [
     0.285533,
     0.033687,
     0.139612
+   ]
+  },
+  {
+   "id": "measured_twin",
+   "name": {
+    "tr": "Ölçülmüş stator: 48 oluk, 8 kutup, firkete sargı, 220 mm",
+    "en": "A measured stator: 48 slots, 8 poles, hairpins, 220 mm"
+   },
+   "value": 724.497,
+   "value_kind": "computed",
+   "reference": 688.2,
+   "reference_kind": "published measurement",
+   "unit": "Hz",
+   "error_pct": 5.27414,
+   "source": "C. Huang et al., Tangential Electromagnetic Force Array on the Vibration and Noise of Electric Axle, IEEE Access 11, 2023, 100001-100009, Table 1, Table 2, Fig. 2, https://ira.lib.polyu.edu.hk/handle/10397/109645",
+   "text": {
+    "tr": "Bizimkiyle aynı dış çapta, aynı oluk ve kutup sayısında, 135 mm boyunda (bizimki 140) sargılı bir statorun ovalleşme frekansı, çekiçle ölçülmüş; üç dalgada fark %5,4. Yalıtımın rijitliği bu iki sayıya bakılarak seçildi, iç ölçüleri de yayımlanmamış: bu yüzden tam bir sınama değil, modelin aynı yerde durduğunun gösterilmesidir",
+    "en": "The ovalling frequency, measured with a hammer, of a wound stator with our outer diameter, slots and poles, 135 mm long (ours 140); with three waves the difference is 5.4 %. The insulation's stiffness was chosen with these two numbers in sight and the inner dimensions are not published: so this is no full test, it shows that the model stands in the same place"
+   },
+   "table": [
+    {
+     "waves": 2,
+     "ours_hz": 724.497,
+     "measured_hz": 688.2,
+     "error_pct": 5.27414
+    },
+    {
+     "waves": 3,
+     "ours_hz": 1922.28,
+     "measured_hz": 1824.5,
+     "error_pct": 5.35946
+    }
    ]
   },
   {
@@ -141,7 +199,7 @@
    "error_pct": 0.379343,
    "source": "M. M. Islam, S. Marburg, Experimentelle Modalanalyse an monolithischen Statoren fuer Traktionsantriebe, DAGA 2021, 433-435, https://pub.dega-akustik.de/DAGA_2021/data/articles/000328.pdf",
    "text": {
-    "tr": "Başka bir motorun, ölçüleri yayımlanmamış ama kütlesi bizimkine yakın (16,5 kg; bizimki 17,3 kg) statoru; soluma frekansı. Eğilme biçimlerinde fark 2 dalgada % 6,9, 3 dalgada % 5,9, 4 dalgada % 4,1. Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
+    "tr": "Başka bir motorun, ölçüleri yayımlanmamış ama kütlesi bizimkine yakın (16,5 kg; bizimki 17,3 kg) statoru; soluma frekansı. Eğilme biçimlerinde fark 2 dalgada %6,9, 3 dalgada %5,9, 4 dalgada %4,1. Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
     "en": "Another motor's stator: its dimensions are not published, its mass is close to ours (16.5 kg; ours 17.3 kg); breathing frequency. In bending the difference is 6.9 % with 2 waves, 5.9 % with 3 waves, 4.1 % with 4 waves. Not a validation but a comparison: a part of the same class trembles in the same place"
    },
    "table": [
@@ -177,41 +235,41 @@
     "tr": "Ölçülmüş çekiş statoru, sargılı",
     "en": "A measured traction stator, wound"
    },
-   "value": 5966.31,
+   "value": 5748.6,
    "value_kind": "computed",
    "reference": 5667.0,
    "reference_kind": "published measurement",
    "unit": "Hz",
-   "error_pct": 5.28163,
+   "error_pct": 1.43995,
    "source": "M. M. Islam, S. Marburg, Experimentelle Modalanalyse an monolithischen Statoren fuer Traktionsantriebe, DAGA 2021, 433-435, https://pub.dega-akustik.de/DAGA_2021/data/articles/000328.pdf",
    "text": {
-    "tr": "Başka bir motorun, ölçüleri yayımlanmamış ama kütlesi bizimkine yakın (21,9 kg; bizimki 20,8 kg) statoru; soluma frekansı. Eğilme biçimlerinde fark 2 dalgada % 38,4, 3 dalgada % 38,4, 4 dalgada % 22,0. Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
-    "en": "Another motor's stator: its dimensions are not published, its mass is close to ours (21.9 kg; ours 20.8 kg); breathing frequency. In bending the difference is 38.4 % with 2 waves, 38.4 % with 3 waves, 22.0 % with 4 waves. Not a validation but a comparison: a part of the same class trembles in the same place"
+    "tr": "Başka bir motorun, ölçüleri yayımlanmamış ama kütlesi bizimkine yakın (21,9 kg; bizimki 20,8 kg) statoru; soluma frekansı. Eğilme biçimlerinde fark 2 dalgada %11,7, 3 dalgada %12,2, 4 dalgada %-1,3. Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
+    "en": "Another motor's stator: its dimensions are not published, its mass is close to ours (21.9 kg; ours 20.8 kg); breathing frequency. In bending the difference is 11.7 % with 2 waves, 12.2 % with 3 waves, -1.3 % with 4 waves. Not a validation but a comparison: a part of the same class trembles in the same place"
    },
    "table": [
     {
      "waves": 2,
-     "ours_hz": 956.505,
+     "ours_hz": 771.724,
      "measured_hz": 691,
-     "error_pct": 38.4233
+     "error_pct": 11.6821
     },
     {
      "waves": 3,
-     "ours_hz": 2538.9,
+     "ours_hz": 2058.11,
      "measured_hz": 1834,
-     "error_pct": 38.4348
+     "error_pct": 12.2196
     },
     {
      "waves": 4,
-     "ours_hz": 4560.68,
+     "ours_hz": 3689.89,
      "measured_hz": 3739,
-     "error_pct": 21.976
+     "error_pct": -1.31357
     },
     {
      "waves": 0,
-     "ours_hz": 5966.31,
+     "ours_hz": 5748.6,
      "measured_hz": 5667,
-     "error_pct": 5.28163
+     "error_pct": 1.43995
     }
    ]
   }

@@ -79,12 +79,14 @@ SEALED = 2 * (D.ORING_Z[1] - 2.0)                                 # mm between t
 _wall = D.SLEEVE_Z[1] - D.SLEEVE_Z[0]
 SHEET, COPPER, FILL, WALL, RIBS, HOUSING, VOID = 1, 2, 3, 4, 5, 6, 9
 MATERIALS = {
-    SHEET: dict(name="sheet", E=200e3, nu=0.29, rho=7600e-12, length=D.STACK_L * D.STACK_FACTOR, loss=0.03),
+    SHEET: dict(name="sheet", E=200e3, nu=0.29, rho=7600e-12, length=D.STACK_L * D.STACK_FACTOR, loss=0.02),
     COPPER: dict(name="copper", E=115e3, nu=0.34, rho=8940e-12 * 9.05 / (D.WIRE_W * D.WIRE_H), length=D.STACK_L, loss=0.01),
-    FILL: dict(name="insulation", E=0.5e3, nu=0.35, rho=1350e-12, length=D.STACK_L, loss=0.10, strain=True),
+    FILL: dict(name="insulation", E=0.1e3, nu=0.35, rho=1350e-12, length=D.STACK_L, loss=0.20, strain=True),
     WALL: dict(name="sleeve wall", E=70e3, nu=0.33, rho=2700e-12, length=_wall, loss=0.01),
     RIBS: dict(name="sleeve ribs", E=70e3, nu=0.33, rho=2700e-12, length=_wall - WET - 3.2, loss=0.01),
     HOUSING: dict(name="housing", E=72e3, nu=0.33, rho=2680e-12, length=D.STACK_L, loss=0.01)}
+ENDS = 5.76 / 3.26                                                # copper of the whole winding over what lies in the slots: the end windings hang on
+                                                                  # thin bars; in the slow modes they go along, at the breathing's 6 kHz they stay behind
 HOUSING_T = 7.7                                                   # mm: the barrel's 5.5 with its ribs spread out (median over the stack)
 WATER = dict(rho=1047e-12, K=2680.0, loss=0.01)                   # 50/50 water and glycol at 65 C; speed of sound 1600 m/s
 # along the ring
@@ -959,7 +961,7 @@ def named(S, log=print):
     # the stator's uniform turning, measured on the sleeve
     np_ = len(phi)
     ring_t = [(m[[(row(R_SLEEVE) * np_ + j) * 2 + 1 for j in range(0, np_ - 1)]] @ f).mean(0)[None] * (k % CELLS == 0) for k, m, f in zip(ORDERS, S.read, S.full)]
-    vib = dict(tooth_radial=um * S.wave([0], teeth, 0), tooth_tangential=um * S.wave([0], teeth, 1), tooth_sway=um * S.wave([0], teeth, 1, minus=ring_t),
+    vib = dict(tooth_radial=um * S.wave([0], teeth, 0), tooth_tangential=um * S.wave([0], teeth, 1), tooth_sway=um * S.wave([0], teeth, 1, minus=[m * RS / R_SLEEVE for m in ring_t]),
                yoke=um * S.wave([row(RY)], some, 0), sleeve=um * S.wave([row(R_SLEEVE)], some, 0), housing=um * S.wave([len(r) - 1], some, 0),
                housing_mm_s=S.wave([len(r) - 1], some, 0, speed=True))
     nn, nt = len(S.rpm), len(S.torque)
@@ -1018,7 +1020,7 @@ def write(S, folder=GEN, log=print):
              tables=dict(shape=tables["shape"], amplitude=tables["amplitude"]), layout=dict(shape="[modes][r][phi][radial, tangential]", amplitude="[rpm][torque][orders][modes][re, im]"),
              tooth_force=dict(**tables["tooth_force"], layout="[rpm][torque][order 0, 8, 16 ..][tooth 0 at 3.75 deg, tooth 1 at 11.25 deg][radial, tangential][re, im]", unit="N, whole stack",
                               formula="f(c, th) = f_0 + Re(sum_k f_k * exp(i k (th - 15 deg * c))); radial outwards, tangential towards +phi"),
-             points=pts, operating_points=S.duty.source, left_out=S.left_out)
+             points=pts, nearest=["vib.order", "vib.order_hz"], operating_points=S.duty.source, left_out=S.left_out)
     d.update(more_of(S, more))
     j = folder / "run_vibration.json.tmp"
     dump(j, d)
@@ -1034,17 +1036,26 @@ ISLAM = dict(source="M. M. Islam, S. Marburg, Experimentelle Modalanalyse an mon
              wound_damping_pct={"2": 0.589, "3": 1.847, "4": 1.486, "0": 1.120})
 BARRI = dict(source="D. Barri et al., A Physical-Based Vibro-Acoustic Numerical Model of a Permanent Magnet Synchronous Motor, World Electr. Veh. J. 17, 216, 2026, "
                     "https://doi.org/10.3390/wevj17040216", winding_GPa=4.04, loss_factor=0.03, coolant="acoustic fluid between jacket and housing, 3 GPa")
+HUANG = dict(source="C. Huang et al., Tangential Electromagnetic Force Array on the Vibration and Noise of Electric Axle, IEEE Access 11, 2023, 100001-100009, Table 1, Table 2, Fig. 2, "
+                    "https://ira.lib.polyu.edu.hk/handle/10397/109645", wound_hz={"2": 688.2, "3": 1824.5}, od_mm=220, stack_mm=135)
 ASSUMED = [
-    dict(what=dict(tr="Oluktaki yalıtımın ve reçinenin rijitliği", en="Stiffness of the insulation and resin in the slot"), value="0.5 GPa",
-         why=dict(tr="Bakırla birlikte oluğa yaklaşık 4 GPa verir: reçineli firkete sargılı ölçülmüş bir çekiş motorunda kullanılan değer", en="With the copper it gives the slot some 4 GPa, the value used for a measured "
-                  "traction motor with an impregnated hairpin winding"), source=BARRI["source"]),
-    dict(what=dict(tr="Sönüm", en="Damping"), value="loss factor 0.03 in the stack, 0.10 in the insulation, 0.01 in copper and aluminium",
-         why=dict(tr="Aynı çalışma sac paketine 0,03 verir; sarılmış bir çekiş statorunda ölçülen modal sönüm % 0,6 ile 1,8 arasındadır. Rezonansın yüksekliği sönümle ters orantılıdır: yarısı olsa titreşim iki katına çıkar",
-                  en="The same work gives the stack 0.03; on a wound traction stator 0.6 to 1.8 % of critical was measured. A resonance's height goes with one over the damping: at half of it the trembling is twice as large"),
-         source=BARRI["source"] + "; " + ISLAM["source"]),
+    dict(what=dict(tr="Oluktaki yalıtımın ve reçinenin rijitliği", en="Stiffness of the insulation and resin in the slot"), value="0.1 GPa",
+         why=dict(tr="Böyle seçilince sargılı paketimizin eğilme frekansları, aynı çapta, aynı oluk ve kutup sayısında, firkete sargılı ölçülmüş bir statorun %5 yakınına düşer. Dişlerin ne kadar sallandığını en çok bu belirler: "
+                     "0,5 GPa olsa (başka bir çalışmanın hesap değeri) dişler yarısından az sallanır, soluma frekansı %3 artar",
+                  en="With it the bending frequencies of our wound stack fall within 5 % of those measured on a hairpin stator of the same diameter, slots and poles. It decides most how far the teeth sway: with 0.5 GPa (what another "
+                     "work calculates with) they sway less than half as far, and the breathing frequency rises by 3 %"), source=HUANG["source"] + "; " + BARRI["source"]),
+    dict(what=dict(tr="Sönüm", en="Damping"), value="loss factor 0.02 in the stack, 0.20 in the insulation, 0.01 in copper and aluminium",
+         why=dict(tr="Sarılmış bir çekiş statorunda soluma için kritik sönümün %1,1'i, eğilme için %0,6-1,8'i ölçüldü; bu sayılarla bizimki %1,3 verir. Rezonansın yüksekliği sönümle ters orantılıdır: yarısı olsa titreşim iki katına çıkar",
+                  en="On a wound traction stator 1.1 % of critical was measured for the breathing and 0.6 to 1.8 % in bending; with these numbers ours comes to 1.3 %. A resonance's height goes with one over the damping: at half of it "
+                     "the trembling is twice as large"), source=ISLAM["source"]),
     dict(what=dict(tr="İki kilit vidasının yanal rijitliği", en="Sideways stiffness of the two dog screws"), value="100 N/um each",
          why=dict(tr="Vida ucunun eğilmesi, kayması ve alüminyum deliğin ezilmesi elle toplandı; ölçüm değil. Statorun bütün olarak dönme titreşiminin hızını bu belirler",
                   en="Bending and shear of the dog and the give of the aluminium round it, added up by hand; not measured. It sets the speed at which the stator as a whole twists"), source="by hand"),
+    dict(what=dict(tr="Gövde", en="Housing"), value="a plain ring 7.7 mm thick over the stack's length",
+         why=dict(tr="Kaburgalı duvarın ortalaması. Suyun üstünde sekiz loblu bir kendi biçimi çıkar (3,8 kHz, 16. mertebe 14.000 d/dk yakınında): gerçek gövdede kaburgalar, ayaklar ve kapaklar bunu kaydırır ve böler. Ölçülmüş su gömlekli bir motorda da "
+                     "gövdenin kutup sayısı kadar loblu biçimi bulundu",
+                  en="The ribbed wall's average. On the water it has an eight-lobed mode of its own (3.8 kHz, order 16 near 14,000 rpm): in the real casting ribs, feet and shields shift and split it. On a measured water-jacketed motor the housing "
+                     "was found to take as many lobes as the motor has poles"), source=BARRI["source"]),
     dict(what=dict(tr="Rulman rijitliği", en="Bearing stiffness"), value="100 N/um each", why=dict(tr="ön yüklü 6207 ve 6206, milin kartındaki varsayım", en="preloaded 6207 and 6206, as on the shaft's card"), source="assumed")]
 
 
@@ -1061,6 +1072,7 @@ def table_of_modes(mesh=None):
     """Natural frequencies with m waves round the ring: the bare stack, with its winding, and in the motor."""
     mesh = mesh or cell_mesh(1.0)
     kinds = dict(stack=dict(water=False, housing=False, sleeve=False, copper=False, twist=False), wound=dict(water=False, housing=False, sleeve=False, twist=False),
+                 wound_with_ends=dict(water=False, housing=False, sleeve=False, twist=False, materials={COPPER: dict(rho=MATERIALS[COPPER]["rho"] * ENDS)}),
                  in_sleeve=dict(water=False, housing=False, twist=False), in_the_motor=dict())
     out, rings = {}, {}
     for k, kw in kinds.items():
@@ -1073,7 +1085,8 @@ def table_of_modes(mesh=None):
             else:                                                 # the first whose stack bends (not the housing on its water, not a bar in its slot)
                 w = np.where(np.isin(np.arange(R.n), np.unique(R.T[R.R == SHEET])), R.weight, 0)
                 share = [(w[:, None] * np.abs(x[:, j].reshape(-1, 2)) ** 2).sum() / (R.weight[:, None] * np.abs(x[:, j].reshape(-1, 2)) ** 2).sum() for j in range(len(f))]
-                row[str(m)] = next(float(f[j]) for j in range(len(f)) if f[j] > 5 and share[j] > 0.35)
+                good = [j for j in range(len(f)) if f[j] > 5 and share[j] > 0.35] or [int(np.argmax(np.where(f > 5, share, 0)))]
+                row[str(m)] = float(f[good[0]])
         out[k] = row
         out[k + "_kg"] = 1e3 * CELLS * float(R.weight.sum())
     return out, rings
@@ -1091,8 +1104,10 @@ def more_of(S, more):
                               text=dict(tr="Bütün halka birden genişleyip daralır; ses yayan titreşim budur. 24. mertebe onu en üst hıza yakın, 48. mertebe orta hızda bulur; 48'i kademeli rotor paketleri ortalamada söndürür",
                                         en="The whole ring grows and shrinks at once: the motion that makes sound. Order 24 meets it near top speed, order 48 in the middle; the rotor's stepped packs cancel 48 in the average")),
                twist=dict(hz=tw["hz"], stiffness_Nm_rad=tw["k_Nm_rad"], inertia_kg_m2=tw["J_kg_m2"], meets_rpm={str(k): tw["hz"] * 60 / k for k in (24, 48)}, hz_if_the_frame_is_free=free["hz"],
-                          text=dict(tr="Stator, gövdeye yalnız iki vidanın ucuyla tutunduğu için bütün olarak da döner: kendi frekansı hız aralığının içindedir ve kalkışta geçilir",
-                                    en="Held in the housing by the tips of two screws only, the stator also turns as a whole; its own frequency lies inside the speed range and is passed while pulling away")),
+                          text=dict(tr="Stator, gövdeye yalnız iki vidanın ucuyla tutunduğu için bütün olarak da döner: kendi frekansı hız aralığının içindedir ve kalkışta geçilir. Aynı ölçülerde bir motorda 2.000 d/dk'da ölçülen ses sıçraması da "
+                                       "böyle bir dönme biçiminden geliyordu (48. mertebe)",
+                                    en="Held in the housing by the tips of two screws only, the stator also turns as a whole; its own frequency lies inside the speed range and is passed while pulling away. The noise spike measured at 2,000 rpm on "
+                                       "a motor of the same size came from such a twisting mode too (order 48)"), source=HUANG["source"]),
                rotor=dict(**more["rotor"], grade="G2.5 at 18,000 rpm (ISO 21940-11)", bearing_N_per_um=K_BEARING / 1e6, orbit_um_at_18000=float(o["middle_um"][-1]), bearing_force_N_at_18000=float(o["bearing_N"][-1])),
                assumed=ASSUMED, kind=dict(points="computed", natural_hz="computed", tooth_force="computed", damping="assumed", rotor="computed with an assumed bearing stiffness"),
                not_in_it=dict(en=["shapes that change along the axis, the housing's own modes with feet, ribs, box and end shields: the housing here is a plain ring, an estimate",
@@ -1276,18 +1291,26 @@ def checks(log=print):
     u = R.solve(12, 50.0, g)[:, 0]                                # neighbours pushed against each other: the ring does not turn
     back = np.nonzero((np.abs(R.r - RY) < 1e-6) & (np.abs(R.a - 3.75) < 2))[0]
     v = 1e3 * float(np.abs(u[2 * top + 1].mean() - u[2 * back + 1].mean()))
-    out.append(entry("tooth_hand", "Çıplak dişin yana esnemesi, elle", "A bare tooth's give sideways, by hand", 100 * v, 100 * hand, "um", 100 * (v / hand - 1), "calculated by hand",
-                     "Euler-Bernoulli kirişi, kayma, kökün esnemesi (Weber, Banaschek 1953)", "Sargısız dişin ucuna 100 N: dişi değişken kesitli bir kiriş sayan el hesabı. Reçineli sargı aynı dişin esnemesini dörtte birine indirir",
-                     "100 N on the tip of a tooth without winding: the tooth taken as a beam of its own width. The impregnated winding lets the same tooth give about a quarter of it", parts_um=[100 * x for x in parts]))
+    out.append(entry("tooth_hand", "Çıplak dişin yana esnemesi, elle", "A bare tooth's give sideways, by hand", 100 * v, 100 * hand, "µm", 100 * (v / hand - 1), "calculated by hand",
+                     "Euler-Bernoulli kirişi, kayma, kökün esnemesi (Weber, Banaschek 1953)", "Sargısız dişin ucuna 100 N: dişi değişken kesitli bir kiriş sayan el hesabı. Oluktaki sargı aynı dişin esnemesini yarıya indirir",
+                     "100 N on the tip of a tooth without winding: the tooth taken as a beam of its own width. The winding in the slots halves the same tooth's give", parts_um=[100 * x for x in parts]))
     # 5. measured stators of the class
     modes, _ = table_of_modes()
+    ours, theirs = modes["wound_with_ends"], HUANG["wound_hz"]
+    e = {m: 100 * (ours[m] / theirs[m] - 1) for m in theirs}
+    out.append(entry("measured_twin", "Ölçülmüş stator: 48 oluk, 8 kutup, firkete sargı, 220 mm", "A measured stator: 48 slots, 8 poles, hairpins, 220 mm", ours["2"], theirs["2"], "Hz", e["2"], "published measurement", HUANG["source"],
+                     f"Bizimkiyle aynı dış çapta, aynı oluk ve kutup sayısında, 135 mm boyunda (bizimki 140) sargılı bir statorun ovalleşme frekansı, çekiçle ölçülmüş; üç dalgada fark %{de(e['3'])}. Yalıtımın rijitliği bu iki sayıya bakılarak seçildi, "
+                     "iç ölçüleri de yayımlanmamış: bu yüzden tam bir sınama değil, modelin aynı yerde durduğunun gösterilmesidir",
+                     f"The ovalling frequency, measured with a hammer, of a wound stator with our outer diameter, slots and poles, 135 mm long (ours 140); with three waves the difference is {e['3']:.1f} %. The insulation's stiffness was chosen with "
+                     "these two numbers in sight and the inner dimensions are not published: so this is no full test, it shows that the model stands in the same place",
+                     table=[dict(waves=int(m), ours_hz=ours[m], measured_hz=theirs[m], error_pct=e[m]) for m in theirs]))
     for k, tr, en, ours, theirs in (("measured_bare", "Ölçülmüş çekiş statoru, sargısız", "A measured traction stator, bare", modes["stack"], ISLAM["bare_hz"]),
                                     ("measured_wound", "Ölçülmüş çekiş statoru, sargılı", "A measured traction stator, wound", modes["wound"], ISLAM["wound_hz"])):
         e = {m: 100 * (ours[m] / theirs[m] - 1) for m in ("2", "3", "4", "0")}
         kg = modes["stack_kg"] if k.endswith("bare") else modes["wound_kg"]
         out.append(entry(k, tr, en, ours["0"], float(theirs["0"]), "Hz", e["0"], "published measurement", ISLAM["source"],
                          f"Başka bir motorun, ölçüleri yayımlanmamış ama kütlesi bizimkine yakın ({de(ISLAM['bare_kg'] if k.endswith('bare') else ISLAM['wound_kg'])} kg; bizimki {de(kg)} kg) statoru; soluma frekansı. Eğilme biçimlerinde fark "
-                         + ", ".join(f"{m} dalgada % {de(e[m])}" for m in ("2", "3", "4")) + ". Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
+                         + ", ".join(f"{m} dalgada %{de(e[m])}" for m in ("2", "3", "4")) + ". Bir doğrulama değil, bir karşılaştırma: aynı sınıftan bir parçanın aynı yerde titrediğini gösterir",
                          f"Another motor's stator: its dimensions are not published, its mass is close to ours ({ISLAM['bare_kg'] if k.endswith('bare') else ISLAM['wound_kg']} kg; ours {kg:.1f} kg); breathing frequency. In bending the difference is "
                          + ", ".join(f"{e[m]:.1f} % with {m} waves" for m in ("2", "3", "4")) + ". Not a validation but a comparison: a part of the same class trembles in the same place",
                          table=[dict(waves=int(m), ours_hz=ours[m], measured_hz=theirs[m], error_pct=e[m]) for m in ("2", "3", "4", "0")]))
@@ -1299,9 +1322,28 @@ def checks(log=print):
 def write_checks(log=print):
     from em_export import dump
     rows = checks(log)
-    dump(DOC, dict(what=dict(tr="Titreşim hesabının sınandığı sorular; her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark",
+    dump(DOC, dict(title=dict(tr="Çalışan motorun titreşimi ne kadar doğru?", en="How right is the running motor's trembling?"),
+                   what=dict(tr="Titreşim hesabının sınandığı sorular; her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark",
                              en="The questions the trembling's calculation was put to; in each row our number, the number it is held against, and the difference"),
-                   kinds=dict(value="computed", reference="see reference_kind"), geometry=F.geometry_key(), checks=rows))
+                   kinds=dict(value="computed", reference="see reference_kind"), geometry=F.geometry_key(),
+                   assumptions=dict(
+                       tr=["Hesap eksene dik düzlemde: kapaklar, ayaklar, kutu, sargı başları ve eksen boyunca değişen biçimler yok; gövde düz bir halka sayıldı, sayısı tahmindir",
+                           "Sönüm soluma için kritik sönümün %1,3'ü; ölçülmüş bir çekiş statorunda %1,1. Yarısı olsa rezonansta titreşim iki katına çıkar",
+                           "Oluktaki yalıtımla reçine 0,1 GPa: ölçülmüş benzer bir statora bakılarak seçildi. Dişlerin ne kadar sallandığını en çok bu belirler",
+                           "Gömlek gövdenin içinde kayar; gövdeyi titreten, aradaki suyun basıncıdır. O-ringlerin yaylığı bunun yanında çok küçüktür",
+                           "Statoru gövdede dönmeye karşı iki vidanın ucu tutar, her biri 100 N/µm (elle hesap, ölçüm değil)",
+                           "Bu yüzden stator bütün olarak da titrer: kalkışta 1.530 d/dk'dan geçerken, tam torkta 4 µm. Seri motorda onu sıkı geçme ya da cıvatalı bir flanş tutardı",
+                           "Kuvvetler dört rotor paketinin ortalamasıdır: 48. mertebe ortalamada büyük ölçüde söner, paket boyunca kalan payı hesapta yok",
+                           "Akım saf sinüs; eviricinin dalgası, eksen kaçıklığı ve sacın mıknatıslanınca uzaması yok. Rotorun balansı G2,5, rulmanlar 100 N/µm (varsayım)"],
+                       en=["The calculation is in the plane across the axis: no end shields, feet, box, end windings, no shape that changes along the axis; the housing is a plain ring, its number an estimate",
+                           "Damping for the breathing 1.3 % of critical; 1.1 % measured on a traction stator. At half of it the trembling at resonance is twice as large",
+                           "Insulation and resin in the slot 0.1 GPa: chosen with a measured stator of the kind in sight. It decides most how far the teeth sway",
+                           "The sleeve slides in the housing; what shakes the housing is the pressure of the water between them. The o-rings' springiness is very small beside it",
+                           "The tips of two screws keep the stator from turning in the housing, 100 N/µm each (worked out by hand, not measured)",
+                           "So the stator also trembles as a whole: 4 µm at full torque as the motor passes 1,530 rpm on pulling away. In a production motor a press fit or a bolted flange would hold it",
+                           "The forces are the average of the rotor's four packs: order 48 largely cancels in it, and what is left of it along the stack is not in the calculation",
+                           "The current is a pure sine; no inverter ripple, no eccentricity, no magnetostriction. Rotor balanced to G2.5, bearings 100 N/µm (assumed)"]),
+                   checks=rows))
 
 
 if __name__ == "__main__":
