@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
         }
         else if (a == "--autotest") opt.autotest = true;
         else if (a == "--autotest-only") { opt.autotest = true; opt.autotestOnly = next(); }
+        else if (a == "--hidden") opt.hidden = true;
         else if (a == "--set") opt.overrides.push_back(next());
         else if (a == "--root") opt.root = next();
         else if (a == "--lang") opt.lang = next();

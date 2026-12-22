@@ -23,6 +23,7 @@ struct Options {
     bool windowed = false;
     int windowW = 1280, windowH = 720;
     bool autotest = false;
+    bool hidden = false;                 // no window on the screen, a few frames a second: a test while someone works
     std::string autotestOnly;             // --autotest-only id: the gallery steps, then only that scene
     std::string startScene;               // --scene id: straight into it
     std::string lang;                     // --lang tr|en (empty: the one remembered in user.cfg)

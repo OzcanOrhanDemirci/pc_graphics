@@ -468,6 +468,10 @@ int App::run(const Options& opt) {
     if (!glfwInit()) { std::printf("glfwInit failed\n"); return 1; }
     GLFWmonitor* mon = glfwGetPrimaryMonitor();
     const GLFWvidmode* vm = glfwGetVideoMode(mon);
+    if (opt.hidden) {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+    }
     if (opt.windowed) {
         // larger than the screen: without a frame, which Windows would cut to the screen's size
         if (opt.windowW > vm->width || opt.windowH > vm->height) glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
@@ -561,9 +565,26 @@ int App::run(const Options& opt) {
                 // the field in the running motor, the lengthwise section, the checks; every step of the take-apart to the
                 // whole laid out; the stress; back together by the wheel
                 wait(8.0); log("motor kapali"); shot("motor_kapali");
+                // the motor at work, in every state the wheel can leave it in: pulled away closed, its heat along the axis,
+                // half open, laid out, at full load, braked to a stop (--autotest-only motor/calis: this alone)
+                key(GLFW_KEY_SPACE); wait(2.5); shot("motor_calis_kalkis"); wait(9.0); log("motor calisiyor, kapali"); shot("motor_calis_kapali");
+                key(GLFW_KEY_4); wait(4.0); log("motor sicaklik"); shot("motor_calis_sicaklik");
+                key(GLFW_KEY_2); wait(3.0); log("motor alan, calisirken"); shot("motor_calis_alan");
+                key(GLFW_KEY_3); wait(3.0); shot("motor_calis_gerilme"); key(GLFW_KEY_1); wait(0.5);
+                for (int k = 1; k <= 14; ++k) {
+                    key(GLFW_KEY_RIGHT); wait(1.0);
+                    if (k == 4 || k == 7 || k == 9 || k == 14) { wait(2.4); shot(std::string("motor_calis_adim_") + (k < 10 ? "0" : "") + std::to_string(k)); }
+                }
+                wait(4.5); log("motor calisiyor, ortada"); shot("motor_calis_ortada");
+                key(GLFW_KEY_4); wait(2.0); shot("motor_calis_ortada_sicaklik"); key(GLFW_KEY_1);
+                for (int k = 0; k < 3; ++k) { key(GLFW_KEY_Y); wait(0.1); }
+                wait(12.0); log("motor tam yuk"); shot("motor_calis_tam_yuk");
+                key(GLFW_KEY_SPACE); wait(1.5); shot("motor_calis_duruyor"); wait(5.0); shot("motor_calis_soguyor");
+                key(GLFW_KEY_R); wait(4.0);
+                if (part == "calis") { key(GLFW_KEY_ESCAPE); gallery(); continue; }
                 key(GLFW_KEY_2); wait(3.0); log("motor alan"); shot("motor_alan");
                 key(GLFW_KEY_X); wait(1.5); shot("motor_kesit_boyuna"); key(GLFW_KEY_X); key(GLFW_KEY_1); wait(0.5);
-                key(GLFW_KEY_4); wait(1.0); shot("motor_denetim"); key(GLFW_KEY_4); wait(0.5);
+                key(GLFW_KEY_0); wait(1.0); shot("motor_denetim"); key(GLFW_KEY_0); wait(0.5);
                 for (int k = 1; k <= 14; ++k) {
                     key(GLFW_KEY_RIGHT); wait(2.6);
                     if (k == 7) { key(GLFW_KEY_3); wait(1.0); log("motor gerilme"); shot("motor_gerilme"); key(GLFW_KEY_1); wait(0.5); }
@@ -933,6 +954,8 @@ int App::run(const Options& opt) {
                 if (due - t > 0.002) std::this_thread::sleep_for(std::chrono::microseconds(int((due - t - 0.0015) * 1e6)));
             }
         }
+        if (opt_.hidden && mode_ == Mode::Running)   // (the card is left to whoever is at the desk)
+            while (nowSec() < lastPresent_ + 0.062) std::this_thread::sleep_for(std::chrono::milliseconds(3));
         glfwSwapBuffers(win_);
         lastPresent_ = nowSec();
     }
