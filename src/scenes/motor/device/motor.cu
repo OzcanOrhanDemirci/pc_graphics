@@ -82,6 +82,7 @@ DEV float3 safeNormalize(float3 v, float3 other) {
 struct Hit {
     bool hit;
     float capT;               // > 0: the ray entered through the section there; what it then meets from inside is cut open
+    int face;                 // the section's plane it entered by
     float t;
     unsigned int inst, prim;
     float2 b;
@@ -90,6 +91,7 @@ DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask, uns
     optixTraverse(params.handle, o, d, tmin, tmax, 0.0f, OptixVisibilityMask(mask), OPTIX_RAY_FLAG_DISABLE_ANYHIT | cull, 0, 1, 0);
     Hit h;
     h.capT = 0.0f;
+    h.face = 0;
     h.hit = optixHitObjectIsHit();
     h.t = tmax;
     if (!h.hit) return h;
@@ -99,32 +101,40 @@ DEV Hit trace(float3 o, float3 d, float tmin, float tmax, unsigned int mask, uns
     h.b = optixHitObjectGetTriangleBarycentrics();
     return h;
 }
-// how much of a ray lies on the section's kept side: [a, b]; entered: it comes in through the plane at a
-DEV bool keptSpan(float3 o, float3 d, float& a, float& b, bool& entered) {
-    const float dn = dot(d, params.cutN), s = params.cutD - dot(o, params.cutN);
-    entered = false;
-    if (fabsf(dn) < 1e-9f) return s >= 0.0f;
-    const float t = s / dn;
-    if (dn > 0.0f) b = fminf(b, t);
-    else if (t > a) {
-        a = t;
-        entered = true;
+// the stretch [a, b] of a ray where the section has taken the parts away; face: the plane it leaves that room by
+DEV bool goneSpan(float3 o, float3 d, float& a, float& b, int& face) {
+    a = -1e30f;
+    b = 1e30f;
+    face = 0;
+    for (int k = 0; k < params.nCut; ++k) {
+        const float dn = dot(d, params.cutN[k]), s = params.cutD[k] - dot(o, params.cutN[k]);
+        if (fabsf(dn) < 1e-9f) {
+            if (s >= 0.0f) return false;
+            continue;
+        }
+        const float t = s / dn;
+        if (dn > 0.0f) a = fmaxf(a, t);
+        else if (t < b) {
+            b = t;
+            face = k;
+        }
     }
     return a < b;
 }
-// what a ray meets: the motor's parts (behind the section, when there is one) and the hall's own things
+// what a ray meets: the motor's parts (where the section, when there is one, has left them) and the hall's own things
 DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
-    if (!params.cut) return trace(o, d, tmin, tmax, 0xFFu);
-    float a = tmin, b = tmax;
-    bool entered;
-    if (!keptSpan(o, d, a, b, entered)) return trace(o, d, tmin, tmax, 2u);
-    if (!entered) {
-        // from the kept side: motor and hall together as far as the plane, past it the hall alone
-        const Hit k = trace(o, d, a, b, 3u);
-        return k.hit || b >= tmax ? k : trace(o, d, b, tmax, 2u);
+    float a, b;
+    int face;
+    if (!params.cut || !goneSpan(o, d, a, b, face) || b <= tmin || a >= tmax) return trace(o, d, tmin, tmax, 0xFFu);
+    if (a > tmin) {
+        // from the kept side: motor and hall together as far as the section
+        const Hit k = trace(o, d, tmin, a, 3u);
+        if (k.hit) return k;
     }
-    const Hit h = trace(o, d, tmin, tmax, 2u);
-    if (h.hit) b = fminf(b, h.t);
+    // in the room it has made only what is not cut, and past it the parts again
+    const Hit h = trace(o, d, fmaxf(a, tmin), tmax, 2u);
+    a = b;
+    b = h.hit ? fminf(tmax, h.t) : tmax;
     if (a >= b) return h;
     // inside a part where the ray comes in? Then the next face seen from behind comes before the next seen from the
     // front. Parts pressed together share a face, met in either order: a fit's breadth is given
@@ -148,6 +158,7 @@ DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
     }
     if (in) {
         back.capT = a;
+        back.face = face;
         return back;
     }
     return front.hit ? front : h;
@@ -200,10 +211,9 @@ DEV bool nearMiss(int& k, float3 eye, float3 d, float tmin, float3& shift) {
         const MBody& B = params.bodies[k];
         const float3 e = xfVectorT(B.to, make_float3(eye.x - B.to[3], eye.y - B.to[7], eye.z - B.to[11])), v = xfVectorT(B.to, d);
         float t = -1.0f;
-        if (params.cut) {
-            const float dn = dot(d, params.cutN);
-            if (dn < -1e-9f) t = (params.cutD - dot(eye, params.cutN)) / dn;
-        }
+        float ga, gb;
+        int face;
+        if (params.cut && goneSpan(eye, d, ga, gb, face) && gb < 1e5f) t = gb;
         float3 p = e + v * t;
         float r = sqrtf(p.x * p.x + p.y * p.y);
         if (t < tmin || r < 73.6f || r > B.r1 || p.z < B.z0 || p.z > B.z1) {
@@ -266,6 +276,7 @@ DEV Hit traceSorted(float3 o, float3 d) {
     if (params.sorting) optixReorder(optixHitObjectIsHit() ? 1u : 0u, 1);
     Hit h;
     h.capT = 0.0f;
+    h.face = 0;
     h.hit = optixHitObjectIsHit();
     h.t = 1e5f;
     if (!h.hit) return h;
@@ -281,11 +292,12 @@ DEV bool blockedIn(float3 o, float3 d, float tmin, float tmax, unsigned int mask
 }
 DEV bool blocked(float3 o, float3 d, float tmax, unsigned int mask) {
     if (!params.cut || mask != 0xFFu) return blockedIn(o, d, 0.0f, tmax, mask);
-    float a = 0.0f, b = tmax;
-    bool entered;
-    if (!keptSpan(o, d, a, b, entered)) return blockedIn(o, d, 0.0f, tmax, 2u);
-    if (blockedIn(o, d, a, b, 3u)) return true;
-    return (a > 0.0f && blockedIn(o, d, 0.0f, a, 2u)) || (b < tmax && blockedIn(o, d, b, tmax, 2u));
+    float a, b;
+    int face;
+    const bool gone = goneSpan(o, d, a, b, face) && b > 0.0f && a < tmax;
+    if (blockedIn(o, d, 0.0f, tmax, gone ? 2u : mask)) return true;
+    if (!gone) return false;
+    return (a > 0.0f && blockedIn(o, d, 0.0f, a, 1u)) || (b < tmax && blockedIn(o, d, b, tmax, 1u));
 }
 DEV float3 lift(float3 p, float3 ng) {
     const float a = fmaxf(fabsf(p.x), fmaxf(fabsf(p.y), fabsf(p.z)));
@@ -635,10 +647,11 @@ DEV void machine(Surf& s, const MFace& f, float3 q, float3 nq, float3 dq, float2
                 drift += keep * v * (k == 0 ? 0.045f : 0.06f);
                 m.vs += amp[k] * amp[k] * 0.3f * (1.0f - keep * keep);
             }
-            const float lt[3] = {0.35f, 1.3f, 5.0f}, at[3] = {0.010f, 0.008f, 0.005f};
+            // (a rotor's rim shows them most: nothing else on its skin tells the eye that it turns)
+            const float lt[3] = {0.35f, 1.3f, 5.0f}, at[3] = {0.010f, 0.008f, 0.005f}, rim[3] = {1.0f, 3.5f, 5.0f};
             for (int k = 0; k < 3; ++k) {
                 const float keep = expf(-1.5f * (wt / lt[k]) * (wt / lt[k]));
-                const float v = streak(T / lt[k], z / 90.0f, sd + 50u + unsigned(k));
+                const float v = streak(T / lt[k], z / 90.0f, sd + 50u + unsigned(k)) * (f.p[3] > 0.5f ? rim[k] : 1.0f);
                 m.mt += at[k] * keep * v;
                 streaks += keep * v * 0.010f;
                 m.vt += at[k] * at[k] * 0.22f * (1.0f - keep * keep);
@@ -812,8 +825,9 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
     float3 warm = make_float3(0, 0, 0), tint = make_float3(1, 1, 1);
     if (T > -1000.0f) {
         const float k = saturate((T - params.warmLo) / (params.warmHi - params.warmLo)) * params.running;
-        warm = make_float3(1.0f, 0.36f, 0.060f) * (0.34f * powf(k, 1.35f));
-        tint = lerp3(tint, make_float3(1.02f, 0.70f, 0.42f), 0.66f * k);
+        // from a dull red to amber, the way hot metal is known: read as warming, where one amber made bronze of the steel
+        warm = lerp3(make_float3(0.60f, 0.040f, 0.008f), make_float3(1.0f, 0.40f, 0.065f), smoothstepf(0.15f, 0.80f, k)) * (0.44f * powf(k, 1.55f));
+        tint = lerp3(tint, make_float3(0.80f, 0.60f, 0.52f), 0.6f * k);
     }
     float3 cool = make_float3(0, 0, 0);
     float lit = 0.0f;
@@ -925,7 +939,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         const float3 pw = o + d * h.capT, back = make_float3(pw.x - I.now[3], pw.y - I.now[7], pw.z - I.now[11]);
         qo = xfVectorT(I.now, back);
         qoLast = qo;
-        const float3 nc = xfVectorT(I.now, params.cutN);
+        const float3 nc = xfVectorT(I.now, params.cutN[h.face]);
         MFace f = P.faces[P.face[h.prim]];
         // under its coating: the cut goes through the metal, whichever face the ray left by
         if (f.material == M_COPPER_WIRE || f.material == M_TIN) f.material = M_COPPER;
@@ -943,7 +957,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         analysis(s, I, qo, nc, w, 2, value);
         atWork(s, I, qo, f.material == M_COPPER, value);
         s.p = pw;
-        s.ng = params.cutN;
+        s.ng = params.cutN[h.face];
         s.n = xfVector(I.now, s.n);
         s.t = xfVector(I.now, s.t);
         s.b = xfVector(I.now, s.b);
@@ -955,11 +969,12 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
     }
     if (dot(n, ng) < 0.0f) n = -n;
     const float2 uv = P.uv ? P.uv[v.x] * b0 + P.uv[v.y] * b1 + P.uv[v.z] * b2 : make_float2(0, 0);
-    const MFace& f = P.faces[P.face[h.prim]];
+    MFace f = P.faces[P.face[h.prim]];
+    if (f.process == P_SHEET_STACK) f.p[3] = I.role == 2 ? 1.0f : 0.0f;
     fromMaterial(s, params.materials[f.material]);
     machine(s, f, qo, n, dq, uv, w, detail);
     s.p = xfPoint(I.now, qo);
-    analysis(s, I, qo, n, w, params.cutD - dot(s.p, params.cutN) < 1.0f ? 1 : 0, value);
+    analysis(s, I, qo, n, w, params.cutD[0] - dot(s.p, params.cutN[0]) < 1.0f ? 1 : 0, value);
     atWork(s, I, P.keys > 1 ? P.pos[v.x] * b0 + P.pos[v.y] * b1 + P.pos[v.z] * b2 : qo, f.material == M_COPPER || f.material == M_COPPER_WIRE || f.material == M_TIN, value);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);
@@ -1256,7 +1271,14 @@ extern "C" __global__ void __raygen__render() {
         if (h.hit && h.t <= tr) {
             surface(h, from, d, w, true, s, qo, ql, value);
             now = s.p + sway;
-            was = xfPoint(params.insts[h.inst].last, ql) + swayLast;
+            const MInst& I = params.insts[h.inst];
+            if (params.view == 1 && I.role == 1 && value >= 0.0f && params.rotorTurned != 0.0f) {
+                // the field's lines are what is seen here, and they go round with the rotor over a sheet that stands still
+                const float3 p = xfPoint(I.field, ql);
+                const float ct = cosf(params.rotorTurned), st = sinf(params.rotorTurned);
+                ql = xfVectorT(I.field, make_float3(ct * p.x + st * p.y - I.field[3], ct * p.y - st * p.x - I.field[7], p.z - I.field[11]));
+            }
+            was = xfPoint(I.last, ql) + swayLast;
             pick = h.inst;
         } else {
             roomSurface(face, now, d, w, s);

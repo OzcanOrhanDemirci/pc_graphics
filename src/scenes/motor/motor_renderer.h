@@ -26,6 +26,7 @@ struct MotorInstance {        // one copy on its way to the picture
     int heat = -1;            // its body in the heat network
     bool bends = false, outer = false;   // it trembles with the stator; on the housing's side
     bool stage = false;       // the bench: it shades the studio's own light too
+    bool whole = false;       // the section leaves it as it is
 };
 
 class MotorRenderer {

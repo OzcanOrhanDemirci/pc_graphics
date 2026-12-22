@@ -562,6 +562,7 @@ void MotorApp::pose(float u, double angle, bool jump) {
             bool hidden = false;
             x.now = mulMat(toWorld_, seq.place(p, instCopy[i], u, angle, hidden));
             x.hidden = hidden;
+            x.whole = cut == 3 && seq.turns(instPart[i]);
             if (R.keysOf(x.part) > 1) x.key = seq.shape(instPart[i], u) * float(R.keysOf(x.part) - 1);
         }
         if (jump) {
@@ -573,6 +574,8 @@ void MotorApp::pose(float u, double angle, bool jump) {
     // the currents follow the rotor: four turns of theirs for one of its (four pole pairs), U, V, W a third apart; how far
     // ahead of the rotor's d axis they run is the operating point's own angle (field.json)
     MotorParams& p = R.params;
+    p.rotorTurned = jump ? 0.0f : float(std::remainder(angle - angleWas_, 6.283185307179586));
+    angleWas_ = angle;
     p.rotorAngle = float(std::remainder(angle, 6.283185307179586));
     const bool live = working();
     const Load* l = loadShown >= 0 && loadShown < int(loads.size()) ? &loads[size_t(loadShown)] : nullptr;
@@ -627,8 +630,16 @@ void MotorApp::render(float dt) {
     p.exposure = std::exp2(cfg.f("exposure", 0.0f) + exposureEv);
     p.wheelAngle = wheelAngle;
     p.cut = cut;
-    p.cutN = cut == 1 ? make_float3(1, 0, 0) : make_float3(0, 0, 1);
-    p.cutD = cutAt;
+    p.nCut = cut == 3 ? 2 : 1;
+    p.cutN[0] = cut == 1 ? make_float3(1, 0, 0) : make_float3(0, 0, 1);
+    p.cutD[0] = cutAt;
+    if (cut == 3) {
+        // between two half planes from the axis, measured from the front upwards: it opens downwards from the top one
+        const float a1 = cfg.f("quarter.top", 90.0f) * 0.0174533f, a0 = a1 - (a1 - cfg.f("quarter.low", -15.0f) * 0.0174533f) * std::clamp(quarter, 0.001f, 1.0f), y = cfg.f("axis.height", 1150.0f);
+        p.cutN[0] = make_float3(0.0f, std::cos(a0), -std::sin(a0));
+        p.cutN[1] = make_float3(0.0f, -std::cos(a1), std::sin(a1));
+        for (int k = 0; k < 2; ++k) p.cutD[k] = p.cutN[k].y * y;
+    }
     p.bTop = cfg.f("field.top", 2.1f);
     p.sTop = cfg.f("stress.top", 450.0f);
     p.lineStep = cfg.f("field.lines", 2.2f);

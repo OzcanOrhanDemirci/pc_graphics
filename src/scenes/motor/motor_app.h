@@ -48,8 +48,10 @@ public:
     std::vector<int> runningOf;            // part -> its entry there, or -1
     void work(float dt);                   // dt seconds of watching: the motor goes on, its heat and currents to the card
     bool working() const { return run.on() || run.turning(); }
-    // the section: 0 none, 1 across the axis at cutAt, 2 along the axis (the near half taken away), cutAt its depth (mm)
+    // the section: 0 none, 1 across the axis at cutAt, 2 along the axis (the near half taken away), cutAt its depth (mm);
+    // 3 a quarter taken out of all that stands still, the turning parts whole in it: `quarter` is how far it stands open
     int cut = 0;
+    float quarter = 1.0f;
     float cutAt = 17.5f;
     float rpm = 18000.0f;                  // the stress is shown at this speed
     Json fieldInfo, stressInfo;
@@ -90,6 +92,7 @@ private:
     void warmTexels();
     void tremble(bool jump);
     float heatTop_ = 100.0f;
+    double angleWas_ = 0.0;
     bool apart_ = false;                   // the stator stands free of its housing
     unsigned int frame_ = 0;
     bool havePrev_ = false;

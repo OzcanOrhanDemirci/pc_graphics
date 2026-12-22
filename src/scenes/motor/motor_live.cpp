@@ -85,7 +85,7 @@ public:
                     {"PgUp|PgDn", L("Ağır çekim: daha yavaş, daha hızlı", "Slow motion: slower, faster")},
                     {"1|2|3|4|5", L("Metal, manyetik alan, gerilme, sıcaklık, titreşim", "Metal, magnetic field, stress, temperature, trembling")},
                     {"0", L("Hesabın doğrulaması ve varsayımları", "The computation's checks and assumptions")},
-                    {"X", L("Kesit: eksene dik, eksen boyunca, yok", "Section: across, along, none")},
+                    {"X", L("Kesit: eksene dik, eksen boyunca, çeyrek, yok", "Section: across, along, a quarter, none")},
                     {"R", L("Başa dön", "Back to the start")}}},
                   {L("Bakış", "Looking"),
                    {{L("Fare", "Mouse"), L("Etrafa bak", "Look around")},
@@ -149,14 +149,37 @@ public:
     void setCut(int k) {
         a_.cut = k;
         a_.cutAt = k == 1 ? 17.5f : 0.0f;
+        a_.quarter = 0.0f;
         ownCut_ = false;
+        noWindow_ = k == 0;
+    }
+    // Shut, a running motor shows nothing of itself: a quarter of all that stands still is taken away, as on a showroom's
+    // cutaway, and the rotor is seen turning whole in it. It closes when the wheel opens the motor, or when he wants none
+    void window(float dt) {
+        const bool live = a_.working() || a_.runShown > 0.05f;
+        const bool wants = live && !noWindow_ && a_.R.params.view == 0 && intro_ >= kIntro && std::max(u_, want_) < 0.3f && (a_.cut == 0 || (a_.cut == 3 && ownCut_));
+        if (wants && a_.cut == 0) {
+            a_.cut = 3;
+            a_.quarter = 0.0f;
+            ownCut_ = true;
+        }
+        if (a_.cut != 3) return;
+        const float goal = ownCut_ && !wants ? 0.0f : 1.0f;
+        a_.quarter += (goal - a_.quarter) * (1.0f - std::exp(-dt * (goal > 0.5f ? 2.2f : 5.0f)));
+        if (goal < 0.5f && a_.quarter < 0.02f) {
+            a_.cut = 0;
+            ownCut_ = false;
+        }
     }
     // the motor at work: started, the road he chose; its own time goes on whatever the wheel does meanwhile
     void toggleRun() {
         MotorRun& r = a_.run;
         if (intro_ < kIntro) endIntro();
         if (r.on()) r.stop();
-        else r.start();
+        else {
+            r.start();
+            noWindow_ = false;
+        }
         sinceWheel_ = 1e3f;
     }
     void endIntro() {
@@ -229,7 +252,7 @@ public:
             host.captureMouse(look_);
         }
         if (in.pressed(GLFW_KEY_R)) home();
-        if (in.pressed(GLFW_KEY_X)) setCut((a_.cut + 1) % 3);
+        if (in.pressed(GLFW_KEY_X)) setCut((a_.cut + 1) % 4);
         if (in.pressed(GLFW_KEY_0)) showChecks_ = showChecks_ < int(a_.checks.size()) ? showChecks_ + 1 : 0;
         for (int k = 0; k < 5; ++k)
             if (in.pressed(GLFW_KEY_1 + k)) setView(k);
@@ -266,6 +289,7 @@ public:
         const float car = std::clamp(1.0f - u_ * 0.8f, 0.0f, 1.0f);
         a_.carShown += (car - a_.carShown) * (1.0f - std::exp(-dt * 4.0f));
 
+        window(dt);
         a_.pose(u_, angle_);
         move(host, in, dt, u_ != before);
         // the numbers on the screen are read, not watched: renewed four times a second
@@ -283,7 +307,10 @@ public:
             aimedFor_ = 0.0f;
         }
         aimedFor_ += dt;
-        if (aimed_ >= 0 && !a_.parts[size_t(aimed_)].world && aimedFor_ > 0.18f) card_ = aimed_;
+        if (aimed_ >= 0 && !a_.parts[size_t(aimed_)].world && aimedFor_ > 0.18f && card_ != aimed_) {
+            card_ = aimed_;
+            readOut();   // (a new card opens with its live numbers, not with the ones for a motor at rest)
+        }
         const bool show = aimed_ >= 0 && !a_.parts[size_t(aimed_)].world;
         cardAlpha_ += ((show ? 1.0f : 0.0f) - cardAlpha_) * (1.0f - std::exp(-dt * (show ? 9.0f : 3.0f)));
         present();
@@ -323,18 +350,18 @@ public:
             float3 e, at;
             a_.seq.view(u_, e, at);
             // the led eye goes up to what is shown: the open end with the rotor in it, or the rotor's own face
-            const float shown = a_.cut && u_ < 0.3f ? 1.0f : a_.R.params.view == 2 ? 1.0f - std::clamp(std::fabs(u_ - 7.0f) / 0.2f, 0.0f, 1.0f) : 0.0f;
+            const float shown = a_.cut && a_.cut != 3 && u_ < 0.3f ? 1.0f : a_.R.params.view == 2 ? 1.0f - std::clamp(std::fabs(u_ - 7.0f) / 0.2f, 0.0f, 1.0f) : 0.0f;
             showing_ += (shown - showing_) * (1.0f - std::exp(-dt * 2.0f));
-            const float turning = a_.working() && !a_.cut && intro_ >= kIntro ? 1.0f - std::clamp((std::max(u_, want_) - 0.02f) / 0.35f, 0.0f, 1.0f) : 0.0f;
+            const float turning = ((a_.working() && !a_.cut) || (a_.cut == 3 && ownCut_)) && intro_ >= kIntro ? 1.0f - std::clamp((std::max(u_, want_) - 0.02f) / 0.35f, 0.0f, 1.0f) : 0.0f;
             toShaft_ += (turning - toShaft_) * (1.0f - std::exp(-dt * 1.3f));
             if (toShaft_ > 0.001f) {
                 // round the front at the motor's height, not through it
                 const float w = toShaft_ * toShaft_ * (3.0f - 2.0f * toShaft_);
-                const float3 mid = make_float3(20.0f, 1150.0f, 0.0f), c0 = e - mid, c1 = make_float3(560.0f, 1350.0f, 790.0f) - mid;
+                const float3 mid = make_float3(20.0f, 1150.0f, 0.0f), c0 = e - mid, c1 = make_float3(452.0f, 1372.0f, 684.0f) - mid;
                 const float a0 = std::atan2(c0.z, c0.x), a1 = std::atan2(c1.z, c1.x), r0 = std::hypot(c0.x, c0.z), r1 = std::hypot(c1.x, c1.z);
                 const float ang = a0 + (a1 - a0) * w, rr = r0 + (r1 - r0) * w;
                 e = mid + make_float3(rr * std::cos(ang), c0.y + (c1.y - c0.y) * w, rr * std::sin(ang));
-                at += (make_float3(38.0f, 1140.0f, 0.0f) - at) * w;
+                at += (make_float3(-8.0f, 1150.0f, 24.0f) - at) * w;
             }
             if (showing_ > 0.001f) {
                 const bool field = u_ < 5.5f;
@@ -600,7 +627,7 @@ public:
                 s = r.braking() ? L("Frenden ", "It takes ") + power + L(" geri alıyor, ", " back from the brake and loses ") + lost + L(" ısıya gidiyor. ", " as heat. ")
                                 : L("Mile ", "It gives the shaft ") + power + L(" veriyor, ", " and loses ") + lost + L(" ısıya gidiyor. ", " as heat. ");
         }
-        if (r.heldBack() < 0.97 && r.on()) s += L("Sınırına vardı: tork kısıldı. ", "It has reached a limit: the torque is cut back. ");
+        if (r.cutBack()) s += L("Sınırına vardı: tork kısıldı. ", "It has reached a limit: the torque is cut back. ");
         // a view of its own says what it shows; the metal says what is nearest its limit
         const int v = a_.R.params.view;
         const double hot = r.value("T.winding_hot"), bridge = r.value("stress.bridge"), pull = r.value("force.tooth_pull_N") + r.value("force.tooth_pull_swing_N");
@@ -613,7 +640,7 @@ public:
             s += L("Isı en çok bakırda doğuyor, dıştaki su kanalına akıyor. Sargının en sıcak yeri ", "Most of the heat is born in the copper and flows to the water channel outside. The winding's hottest place ") + say(hot, 0) + L(" °C (sınırı 180).", " °C (limit 180).");
         else if (v == 4 && std::isfinite(sway) && sway > 1e-4) {
             if (a_.cut == 1 && std::isfinite(pull)) s += L("Oklar, mıknatısların dişleri çektiği kuvvet; en uzunu ", "The arrows are the pull of the magnets on the teeth; the longest ") + say(std::round(pull / 10.0) * 10.0, 0) + " N. ";
-            s += L("Bu çekiş demiri ", "It bends the iron by ") + say(sway, sway < 0.095 ? 3 : 2) + L(" µm esnetiyor; bir saç teli bunun ", " µm; a hair is ") + say(tidyUp(70.0 / sway), 0) + L(" katı kalınlıkta.", " times as thick.");
+            s += (a_.cut == 1 && std::isfinite(pull) ? L("Bu çekiş demiri ", "It bends the iron by ") : L("Mıknatısların çekişi demiri ", "The magnets' pull bends the iron by ")) + say(sway, sway < 0.095 ? 3 : 2) + L(" µm esnetiyor; bir saç teli bunun ", " µm; a hair is ") + say(tidyUp(70.0 / sway), 0) + L(" katı kalınlıkta.", " times as thick.");
         } else if (w.share > 0.02 && a_.working())
             s += L("Sınırına en yakın: ", "Nearest its limit: ") + w.name[lang] + ", " + say(w.value, 0) + " " + w.unit + L(" (sınırı ", " (limit ") + say(w.limit, 0) + ").";
         runNote_ = s;
@@ -623,6 +650,7 @@ public:
         if (turns && r.rate() > 1.5) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı ", " times slowed and the warming ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
         else if (turns) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı gerçek hızında izliyorsun. ", " times slowed and the warming in true time. ");
         else if (r.rate() > 1.5) s += L("Soğumayı ", "You see the cooling ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
+        if (a_.cut == 3 && ownCut_) s += L("İçi görünsün diye duran parçalardan bir çeyrek kesildi. ", "A quarter of what stands still is cut away to show the inside. ");
         if (u_ > 4.6f && a_.working()) s += L("Her parça, takılıyken yaşayacağını yaşıyor.", "Every piece goes through what it would in the assembled motor.");
         runClock_ = s;
         // the card's live numbers
@@ -673,7 +701,7 @@ public:
         if (a_.run.amps() > 1.0) row(ui::hex(0x4FA9FF), L("mavi ışık: akım", "blue light: current"), say(a_.run.amps(), 0) + " A");
         const double hot = a_.run.value("T.winding_hot");
         if (a_.enlarged > 1.0f && a_.run.turning()) row(ui::hex(0xD9DDE3), L("titreşim", "trembling"), say(a_.swing, a_.swing < 0.0095f ? 3 : 2) + L(" µm, ", " µm, enlarged ") + say(tidyUp(a_.enlarged), 0) + L(" kat büyütülmüş", " times"));
-        if (std::isfinite(hot)) row(ui::hex(0xFF9A3C), L("kehribar: ısınan yer", "amber: where it warms"), L("en sıcağı ", "hottest ") + say(hot, 0) + " °C");
+        if (std::isfinite(hot)) row(ui::hex(0xF0672A), L("kızıl ışık: ısınan yer", "red light: where it warms"), L("en sıcağı ", "hottest ") + say(hot, 0) + " °C");
     }
 
     // how far the computation can be trusted: each check with our number, what it is held against, the difference as it
@@ -811,7 +839,7 @@ public:
             ui::rect({x + w, yy - 0.5f, S(7.0f), 1.0f}, ui::hex(0xFFFFFF, 0.5f));
             ui::text(x + w + S(13.0f), yy - S(10.0f), theme::num(q, v == 1 ? 1 : 0) + (i == steps ? " " + unit : ""), tick);
         }
-        ui::text(x + w + S(13.0f), y - S(8.0f), "> " + theme::num(v == 3 ? std::round(top) : top, v == 1 ? 1 : 0), tick);
+        if (steps * every < top - low - 0.02f * (top - low)) ui::text(x + w + S(13.0f), y - S(8.0f), "> " + theme::num(v == 3 ? std::round(top) : top, v == 1 ? 1 : 0), tick);
         if (v == 2) {
             // where this steel yields
             const float sy = float(a_.stressInfo["yield_MPa"]["minimum"].number()), yy = y + h * (1.0f - sy / top);
@@ -1049,10 +1077,10 @@ public:
         k3.kind = app::Control::Kind::Choice;
         k3.id = "cut";
         k3.title = L("Kesit", "Section");
-        k3.items = {L("Yok", "None"), L("Eksene dik", "Across"), L("Eksen boyunca", "Along")};
+        k3.items = {L("Yok", "None"), L("Eksene dik", "Across"), L("Eksen boyunca", "Along"), L("Çeyrek", "Quarter")};
         k3.active = a_.cut;
         s.controls.push_back(k3);
-        if (a_.cut) {
+        if (a_.cut == 1 || a_.cut == 2) {
             app::Control q;
             q.kind = app::Control::Kind::Slider;
             q.id = "cutat";
@@ -1104,8 +1132,9 @@ private:
     float want_ = 0.0f, u_ = 0.0f, sinceWheel_ = 0.0f;   // the wheel's place, the parts' place behind it
     float spin_ = 0.0f;                                  // the opening's own turning
     double angle_ = 0.0;                                 // the rotor's, as shown
-    double slowTurn_ = 500.0, slowTremble_ = 6000.0;     // how many times slowed: the turning, the trembling
-    bool ownCut_ = false;                                // the section a view made for itself
+    double slowTurn_ = 500.0, slowTremble_ = 2000.0;     // how many times slowed: the turning, the trembling
+    bool ownCut_ = false;                                // the section a view or the running made for itself
+    bool noWindow_ = false;                              // he has closed the quarter the running opens
     struct Live {
         std::string what, value, src;
     };

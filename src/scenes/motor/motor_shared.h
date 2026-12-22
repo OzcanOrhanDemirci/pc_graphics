@@ -157,6 +157,7 @@ struct MotorParams {
     unsigned long long stressTex;   // the stress at 18,000 rpm: von Mises, or with the next its three parts
     unsigned long long stressFitTex;             // the press fit's alone, at rest (sxx, syy, sxy); 0: not there
     float rotorAngle;         // radians from the position the field's step 0 is computed at
+    float rotorTurned;        // how far it has turned since the last frame: the field's picture on the stator goes with it
     float packSkew[4];
     float phaseNow[3];        // the phase currents over their peak, -1 .. 1
     float stressScale;        // (speed / 18000 rpm) squared
@@ -189,10 +190,11 @@ struct MotorParams {
     MBody bodies[MT_BODIES];
     int nBodies;
 
-    // a section: of the motor's parts only what lies behind the plane is there, their cut faces closed
-    int cut;
-    float3 cutN;              // out of the kept side, in the world
-    float cutD;
+    // a section: the motor's parts are gone where they lie beyond every one of these planes (one: a half, two: a wedge),
+    // their cut faces closed. What is seen whole through it (the turning parts in a wedge) goes with the hall's things
+    int cut, nCut;
+    float3 cutN[2];           // out of the kept side, in the world
+    float cutD[2];
 
     // the outline of the car it drives, drawn on the floor (its rear axle under the motor), and what is near the eye
     const MSeg* segs;
