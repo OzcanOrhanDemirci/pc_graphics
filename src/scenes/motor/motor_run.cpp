@@ -502,6 +502,10 @@ bool MotorRun::load(const std::string& root, const std::string& dir) {
         }
         yield_ = s["yield_MPa"]["minimum"].number(420.0);
     }
+    for (double r = 500.0; r <= 18000.0; r += 50.0) {
+        greatest_[0] = std::max(greatest_[0], maxTorque(r) * r / 9.5492966);
+        greatest_[1] = std::max(greatest_[1], -minTorque(r) * r / 9.5492966);
+    }
     reset();
     return !mapRpm_.empty();
 }
@@ -526,6 +530,13 @@ double MotorRun::maxTorque(double r) const {
     const double t = along(mapRpm_, maxTorque_, r);
     if (std::isfinite(t)) return t;
     return r < 6300.0 ? 348.0 : 348.0 * 6300.0 / std::max(r, 1.0);   // (the map not there yet)
+}
+
+// It is the power that is cut and not the torque: a hill asks nearly the same torque at every speed, so a car whose torque
+// falls below it would only slow until it nearly stood, while one whose power is cut slows to the speed that power climbs at
+double MotorRun::allowed(double r, double share, bool back) const {
+    const double most = share * greatest_[back ? 1 : 0] / std::max(r / 9.5492966, 1e-3);
+    return back ? std::max(minTorque(r), -most) : std::min(maxTorque(r), most);
 }
 
 double MotorRun::peakPower(double& atRpm) const {
@@ -601,8 +612,8 @@ std::vector<MotorRun::Lasting> MotorRun::lasting(double every) const {
         if (!heat.settled(l.rpm, names, part)) return;
         const double r = l.rpm, w = std::max(r / 9.5492966, 60.0);
         std::vector<double> T(part[0].size()), watts(names.size());
-        // the share of the torque the drive leaves at this torque, settled; `by`: the limit that takes the most
-        const auto leaves = [&](double t, double top, std::string& by) {
+        // how much more torque than this the drive would allow, were it given without end; `by`: the limit that takes the most
+        const auto room = [&](double t, bool back, std::string& by) {
             const double amps = I.at(r, t);
             T = part[0];
             for (int turn = 0; turn < 40; ++turn) {            // the copper's loss and its temperature, until they agree
@@ -628,16 +639,16 @@ std::vector<MotorRun::Lasting> MotorRun::lasting(double every) const {
                 const double k = std::clamp((q.now(amps) - at) / 10.0, 0.0, 1.0);
                 if (k < left) left = k, by = q.name;
             }
-            return left - std::fabs(t / top);
+            return std::fabs(allowed(r, left, back)) - std::fabs(t);
         };
         for (int side = 0; side < 2; ++side) {
             const double top = side ? minTorque(r) : maxTorque(r);
             std::string by, none;
             double lo = 0.0, hi = 1.0;
-            if (leaves(top * 0.9995, top, by) < -0.001) {
+            if (room(top * 0.999, side == 1, by) < 0.0) {
                 for (int k = 0; k < 16; ++k) {
                     const double mid = 0.5 * (lo + hi);
-                    (leaves(top * mid, top, by) >= 0.0 ? lo : hi) = mid;
+                    (room(top * mid, side == 1, by) >= 0.0 ? lo : hi) = mid;
                 }
                 l.by[side] = by;
             } else lo = 1.0;
@@ -704,7 +715,7 @@ void MotorRun::losses() {
 void MotorRun::work(double h) {
     const RunDuty& d = duties[size_t(duty)];
     const double r = rpm(), v = r / kRpmPerKmh / 3.6, m = (kMass + d.trailerKg) * kRotating;
-    const double most = std::max(0.0, maxTorque(r) * heldBack_ - drag_), least = std::min(0.0, minTorque(r) * heldBack_ + drag_);
+    const double most = std::max(0.0, allowed(r, heldBack_, false) - drag_), least = std::min(0.0, allowed(r, heldBack_, true) + drag_);
     double want = 0.0, a = 0.0;
     if (d.benchRpm > 0.0) {
         // the bench holds the speed, the motor pulls against it with all it has
@@ -779,11 +790,11 @@ void MotorRun::step(double dt) {
             if (l.amps.empty() || I.empty()) return std::clamp((l.now(amps_) - T) / 10.0, 0.0, 1.0);
             // this limit falls as the current rises: the share is the one that leaves room for the current it draws itself.
             // (Asked at the current of the step before, the two would chase each other)
-            const double r = std::max(rpm(), 1.0), top = maxTorque(r);
+            const double r = std::max(rpm(), 1.0);
             double lo = 0.0, hi = 1.0;
             for (int i = 0; i < 22; ++i) {
                 const double mid = i ? 0.5 * (lo + hi) : 1.0;
-                if (std::clamp((l.now(I.at(r, top * mid)) - T) / 10.0, 0.0, 1.0) >= mid) lo = mid;
+                if (std::clamp((l.now(I.at(r, allowed(r, mid, false))) - T) / 10.0, 0.0, 1.0) >= mid) lo = mid;
                 else hi = mid;
             }
             return lo;

@@ -122,10 +122,10 @@ public:
     double time() const { return time_; }            // the motor's own seconds since it was started
     bool steady() const { return steady_; }
     bool braking() const { return torque_ < -0.5; }
-    double heldBack() const { return heldBack_; }    // 1: the full torque; less: cut back for a temperature
+    double heldBack() const { return heldBack_; }    // the share of its greatest power it may give: less than 1 near a temperature's limit
     const std::string& heldBy() const { return heldBy_; }
     bool cutBack() const { return on_ && heldBack_ < 0.97 && short_ > 0.5; }   // and it is less than the road asks for
-    // how long this road was borne before the torque was first cut back below what it asks (the motor's own seconds; 0: it has
+    // how long this road was borne before the power was first cut back below what it asks (the motor's own seconds; 0: it has
     // not been), and how far up it had led by then (m)
     double lasted() const { return lasted_; }
     double climbed() const { return climbed_; }
@@ -175,7 +175,7 @@ public:
         double value = 0.0, limit = 0.0, share = 0.0;   // (limit 0: none known)
     };
     Strain worst() const;
-    Strain holding() const;             // the limit the torque is cut back for (share 0: none)
+    Strain holding() const;             // the limit the power is cut back for (share 0: none)
     // the warmest of all that is painted by its temperature: its name in a sentence and how warm
     Strain hottest() const;
 
@@ -191,6 +191,7 @@ private:
     double since_ = 0.0, height_ = 0.0, lasted_ = 0.0, climbed_ = 0.0;
     std::string heldBy_;
     std::vector<double> mapRpm_, mapTorque_, maxTorque_, minTorque_, vibRpm_, vibTorque_;
+    double greatest_[2] = {0.0, 0.0};                         // W at the air gap: the most it gives, the most it takes back
     std::map<std::string, RunTable> tables_;                  // I_rms, gamma_deg, loss.<name>, vib.<name>, force.<name>
     std::map<std::string, std::vector<double>> byRpm_;        // the losses that follow the speed alone
     std::map<std::string, double> watts_;                     // every loss now
@@ -210,6 +211,7 @@ private:
     void setOut() { since_ = height_ = lasted_ = climbed_ = 0.0; }
     Strain strain(const RunHeat::Limit& l) const;
     double maxTorque(double rpm) const, minTorque(double rpm) const;   // at the air gap
+    double allowed(double rpm, double share, bool back) const;         // the same, when the drive leaves a share of the greatest power
     double gapTorque() const { return torque_ + drag_; }      // the field's own: the shaft gets it less the rotor's losses
     double resistance(double v, const RunDuty& d) const;      // the road's, N
     void work(double h);                                      // h seconds of the motor's time
