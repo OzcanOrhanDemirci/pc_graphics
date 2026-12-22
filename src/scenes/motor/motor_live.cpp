@@ -152,9 +152,9 @@ public:
                         return s;
                     };
                     map_.note[0] = "Hafif yükte iyimser: aynı yöntem, ölçülmüş bir Prius motorunun verimini ağır yükte " + trNum(heavy) + ", hafif yükte " + trNum(light) + " puan fazla buldu. Eksik kalan, " + trNum(rest) +
-                                   " Nm'lik bir sürtünme gibi her hızda aynı; nedenini bilmiyoruz. Motorun elektroniği akımı saniyede 10.000 kez açıp kapıyor sayıldı (0 tuşu).";
+                                   " Nm'lik bir sürtünme gibi 3.900 d/dk'ya kadar her hızda aynı; nedenini bilmiyoruz. Motorun elektroniği saniyede 10.000 kez açıp kapıyor sayıldı (0 tuşu).";
                     map_.note[1] = "It flatters at light load: the same method put a measured Prius motor's efficiency " + enNum(heavy) + " points too high at heavy load and " + enNum(light) + " at light load. What is missing acts like a drag of " +
-                                   enNum(rest) + " Nm, the same at every speed; we do not know its cause. The drive is taken to switch 10,000 times a second (key 0).";
+                                   enNum(rest) + " Nm at every speed up to 3,900 rpm; we do not know its cause. The drive is taken to switch 10,000 times a second (key 0).";
                 }
             a_.pose(0.0f, 0.0f, true);
             a_.bakeRoom();
