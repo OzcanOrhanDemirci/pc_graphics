@@ -47,6 +47,8 @@
   tek tek, durulmuş kareler). İzin `words` alanı salona yazı, eğri ve çizim koyar; nesneleri `tools/motor/words.py` yazar, örneği başındadır.
   Göz onları doğrudan gördüğünde bitmiş resmin üstüne kesin kapsamayla konurlar (DLSS harfi bulandırır), önlerinde ne varsa onları örter;
   metal ve taş onları sahnenin parçası olarak yansıtır. Lambaların ışığını ve gölgesini alırlar, çevrelerine ışık vermezler.
+  `ground` kanalı 1 iken göz salonun köşeleri ve zemini yerine motorun arkasında yumuşak bir ışık havuzu görür (`ground.*` ayarları); metal salonu
+  yansıtmayı sürdürür. Kaidesiz, havada duran motorun dikey filmi böyle çekilir.
 - Işık yolları her karede izlenir (3 örnek, 4 sekme), DLSS Ray Reconstruction birleştirir. Bükümü açılan teller iki
   anahtar biçim arasında yeniden oturtulur.
 

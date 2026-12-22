@@ -395,6 +395,13 @@ DEV float3 roomIrradiance(int face, float2 uv) {
 }
 DEV float3 roomRadiance(int face, float3 p) { return params.roomAlbedo[face] * roomIrradiance(face, roomUv(face, p)) * (INV_PIf * params.roomGain); }
 
+// the film's ground along a ray that meets no part, x, y its place on the picture
+DEV float3 groundLight(float3 d, float x, float y) {
+    const float a = atan2f(d.x, d.z) - params.groundAt, side = 0.72f + 0.17f * cosf(a) + 0.11f * cosf(2.0f * a);
+    const float px = (x - params.groundMid.x) / params.groundReach.x, dy = y - params.groundMid.y, py = dy / (dy > 0.0f ? params.groundReach.y : params.groundReach.z);
+    return (params.groundLo + (params.groundHi - params.groundLo) * (side * expf(-px * px - py * py))) * params.groundGain;
+}
+
 DEV float rim(float x, float soft) { return soft > 0.0f ? smoothstepf(0.0f, soft, 1.0f - fabsf(x)) : 1.0f; }
 DEV float3 lightLe(const MLight& l, float a, float b) { return l.le * (rim(a, l.soft) * rim(b, l.soft)); }
 // the light a ray meets first before tmax (-1: none)
@@ -1474,6 +1481,11 @@ extern "C" __global__ void __raygen__render() {
             }
             was = xfPoint(I.last, ql) + swayLast;
             pick = h.inst;
+        } else if (params.ground >= 1.0f) {   // (one even surface for DLSS: the hall's edges must not come through it)
+            now = was = params.eye + d * 6000.0f;
+            depth = 6000.0f * dot(d, params.W);
+            roomSurface(0, now, d, w, s);
+            s.n = s.ng = d * -1.0f;
         } else {
             roomSurface(face, now, d, w, s);
         }
@@ -1481,8 +1493,8 @@ extern "C" __global__ void __raygen__render() {
         float3 sum = make_float3(0, 0, 0);
         float tSum = 0.0f, tN = 0.0f;
         // the walls' light is computed already and no part throws a shadow that far: no paths there, no noise
-        const bool still = pick == 0xFFFFFFFFu && face != 2;
-        if (still) sum = roomRadiance(face, now) * float(params.spp);
+        const bool still = pick == 0xFFFFFFFFu && (face != 2 || params.ground >= 1.0f);
+        if (still && params.ground < 1.0f) sum = roomRadiance(face, now) * float(params.spp);
         for (int k = 0; k < params.spp && !still; ++k) {
             rng.idx = params.frame * unsigned(params.spp) + unsigned(k);
             rng.dim = 0u;
@@ -1502,6 +1514,7 @@ extern "C" __global__ void __raygen__render() {
             }
         }
         c = sum * (1.0f / float(params.spp));
+        if (pick == 0xFFFFFFFFu && params.ground > 0.0f) c = c * (1.0f - params.ground) + groundLight(d, x, y) * params.ground;
         n = s.n;
         // light of a surface's own is told to DLSS as its colour, so that its fine lines are kept
         albedo = s.albedo + s.glow;

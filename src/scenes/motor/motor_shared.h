@@ -227,6 +227,16 @@ struct MotorParams {
     float exposure, bloomStrength, vignette, saturation, contrast;
     float lampSeen;           // how bright a lamp stands in the picture itself against the light it gives: less beside a section
 
+    // a film's own ground: what the eye itself sees where no part stands. 0: the hall; 1: instead of its corners and its floor a soft pool
+    // of light behind the motor, groundHi at its middle, groundLo where it has died away (radiances): a studio's lamp on the wall behind,
+    // which goes along with the eye, a little brighter to some sides than to others, so that the turning is seen. The metal reflects the
+    // hall as ever
+    float ground, groundGain;
+    float3 groundHi, groundLo;
+    float groundAt;                 // the side it is brightest to (radians from +z towards +x)
+    float2 groundMid;               // the pool's middle on the picture (-1 .. 1, y up) ..
+    float3 groundReach;             // .. and how far it reaches: aside, upwards, downwards (the picture's half sides)
+
     // a scan: beyond the plane (scanN . p > scanD, in the world) the motor's parts show view2, before it view; on the border
     // a thin line of light, scanLine strong
     int scanOn, view2;

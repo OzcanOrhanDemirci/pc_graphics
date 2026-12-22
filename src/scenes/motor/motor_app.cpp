@@ -771,6 +771,14 @@ void MotorApp::render(float dt) {
     const float lamp = (p.view > 0 || (scan && scanView > 0)) && (cut == 1 || cut == 2) ? cfg.f("lamp.section", 0.012f) : 1.0f;
     p.lampSeen = havePrev_ ? p.lampSeen + (lamp - p.lampSeen) * (1.0f - std::exp(-dt * 5.0f)) : lamp;
     if (lampLook >= 0.0f) p.lampSeen = lampLook;
+    p.ground = ground;
+    p.groundGain = groundGain;
+    p.groundHi = cfg.v3("ground.hi", make_float3(0.030f, 0.033f, 0.039f));
+    p.groundLo = cfg.v3("ground.lo", make_float3(0.0022f, 0.0024f, 0.0028f));
+    p.groundAt = cfg.f("ground.at", 200.0f) * 0.0174533f;
+    const float3 mid = cfg.v3("ground.mid", make_float3(0.0f, 0.32f, 0.0f));
+    p.groundMid = make_float2(mid.x, mid.y);
+    p.groundReach = cfg.v3("ground.reach", make_float3(1.5f, 1.0f, 0.55f));
     p.cutN[0] = cut == 1 ? make_float3(1, 0, 0) : make_float3(0, 0, 1);
     p.cutD[0] = cutAt;
     if (cut == 3) {
@@ -1127,6 +1135,8 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
         a.scanLine = float(num("scan_line", f, 1.0));
         a.exposureEv = float(num("exposure", f, 0.0));
         a.lampLook = float(num("lamp_seen", f, -1.0));
+        a.ground = std::clamp(float(num("ground", f, 0.0)), 0.0f, 1.0f);
+        a.groundGain = std::max(0.0f, float(num("ground_gain", f, 1.0)));
         if (a.R.params.view == 5 && row("hold", f, 2, v)) a.hold.at(int(v[0]), v[1]);
         const bool cutIn = !begun || still || num("jump", f, 0.0) > 0.5;   // jump: a cut in the film, no history across it
         a.pose(u, angle, cutIn);
