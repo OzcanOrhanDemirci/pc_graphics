@@ -112,6 +112,7 @@ public:
     bool braking() const { return torque_ < -0.5; }
     double heldBack() const { return heldBack_; }    // 1: the full torque; less: cut back for a temperature
     const std::string& heldBy() const { return heldBy_; }
+    bool cutBack() const { return on_ && heldBack_ < 0.97 && short_ > 0.5; }   // and it is less than the road asks for
     // the current of phase k (0 U, 1 V, 2 W) at the angle shown, over the 500 A rating's peak
     double phase(int k) const;
 
@@ -150,7 +151,7 @@ private:
     bool on_ = false, steady_ = true;
     double omega_ = 0.0, torque_ = 0.0, drag_ = 0.0, amps_ = 0.0, gamma_ = 0.0, angle_ = 0.0;
     double rate_ = 1.0, slowNow_ = 500.0, time_ = 0.0, accel_ = 0.0, heldBack_ = 1.0, warming_ = 0.0;
-    double restT_ = 65.0;
+    double restT_ = 65.0, short_ = 0.0;
     std::string heldBy_;
     std::vector<double> mapRpm_, mapTorque_, maxTorque_, minTorque_, vibRpm_, vibTorque_;
     std::map<std::string, RunTable> tables_;                  // I_rms, gamma_deg, loss.<name>, vib.<name>, force.<name>

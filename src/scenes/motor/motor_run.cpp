@@ -449,6 +449,7 @@ void MotorRun::reset() {
     steady_ = true;
     omega_ = torque_ = drag_ = amps_ = gamma_ = accel_ = time_ = warming_ = 0.0;
     rate_ = heldBack_ = 1.0;
+    short_ = 0.0;
     heldBy_.clear();
     watts_.clear();
     if (heat.ok()) {
@@ -513,6 +514,7 @@ void MotorRun::work(double h) {
         // the bench holds the speed, the motor pulls against it with all it has
         const double goal = on_ ? d.benchRpm : 0.0, da = std::clamp((goal - r) * 2.0, -2600.0, 2600.0);
         want = on_ && r > 0.9 * goal ? most : on_ ? std::min(30.0, most) : 0.0;
+        short_ = on_ && r > 0.9 * goal ? 1.0 : 0.0;
         omega_ += da * h / 9.5492966;
         if (!on_ && r < 12.0) omega_ = 0.0;
         a = da / kRpmPerKmh / 3.6;
@@ -525,6 +527,7 @@ void MotorRun::work(double h) {
         want = F >= 0.0 ? F * kWheel / (kGear * kGearEff) : F * kWheel * kGearEff / kGear;
         // near standing the wheels' own brakes take over
         if (want < 0.0) want *= std::clamp((v * 3.6 - 3.0) / 9.0, 0.0, 1.0);
+        short_ += ((want > most + 0.5 || want < least - 0.5 ? 1.0 : 0.0) - short_) * (1.0 - std::exp(-h));
         want = std::clamp(want, least, most);
         torque_ += std::clamp(want - torque_, -kSlew * h, kSlew * h);
         const double pull = torque_ >= 0.0 ? torque_ * kGear * kGearEff / kWheel : torque_ * kGear / (kGearEff * kWheel);
@@ -580,7 +583,19 @@ void MotorRun::step(double dt) {
         for (const RunHeat::Limit& l : heat.limits) {
             const double T = heat.probe(l.probe);
             if (!l.cuts || !std::isfinite(T)) continue;
-            const double k = std::clamp((l.now(amps_) - T) / 10.0, 0.0, 1.0);
+            double k = std::clamp((l.now(amps_) - T) / 10.0, 0.0, 1.0);
+            if (!l.amps.empty() && !I.empty()) {
+                // this one falls as the current rises: the share is the one that leaves room for the current it draws itself.
+                // (Asked at the current of the step before, the two would chase each other)
+                const double r = std::max(rpm(), 1.0), top = maxTorque(r);
+                double lo = 0.0, hi = 1.0;
+                for (int i = 0; i < 22; ++i) {
+                    const double mid = i ? 0.5 * (lo + hi) : 1.0;
+                    if (std::clamp((l.now(I.at(r, top * mid)) - T) / 10.0, 0.0, 1.0) >= mid) lo = mid;
+                    else hi = mid;
+                }
+                k = lo;
+            }
             if (k < hold) {
                 hold = k;
                 by = l.name;
