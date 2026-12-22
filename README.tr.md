@@ -633,7 +633,7 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
 
 ![Sahne ekranda: solda motorun verim haritası, yatayda hız, yukarı çekiş, aşağı fren; çalışan motorun noktası tam yükten frene iniyor; sağda bir çeyreği kesilmiş motorun kendisi](docs/images/motor-verim-tr.jpg)
 
-- **Ölçülerinden kuruldu.** 81 çeşitten 613 parça, hepsi tek bir ölçü tablosundan betikle yapıldı; dişleri, kama dişi, sıkı geçmeleri
+- **Ölçülerinden kuruldu.** 80 çeşitten 611 parça, hepsi tek bir ölçü tablosundan betikle yapıldı; dişleri, kama dişi, sıkı geçmeleri
   ve boşlukları gerçek. Model dosyası yok, indirilen bir şey yok. Her parça neden, nasıl yapıldığını ve nasıl oturduğunu söyler;
   kartındaki her sayı standart, yayımlanmış, varsayım ya da bizim hesabımız diye işaretlidir.
 - **Doku yerine işlem.** Her üçgen yüzeyinin nasıl yapıldığını bilir (tornalama, frezeleme, taşlama, basınçlı döküm ve kumlama, kalıpta

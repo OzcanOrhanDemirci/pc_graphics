@@ -31,11 +31,15 @@ R_RIB = D.HOUSING_RIB_OD / 2                   # 129.5
 R_PCD = D.SHIELD_BOLT_PCD / 2                  # 130
 R_FLANGE = D.FLANGE_OD / 2                     # 139
 R_LOBE = R_FLANGE - R_PCD                      # 9: the boss round an M8
-Z_END = D.HOUSING_Z[1]                         # 114
+Z_END = D.SHIELD_FACE_Z[1]                     # 114: what a shield lies on
+Z_DE = D.HOUSING_Z[1]                          # 100: the housing's own face at the drive end; the stator's flange lies on it
+SHORT = Z_END - Z_DE                           # 14: so much nearer the middle this end of the housing is than the other
+Z_FACE = {1: Z_DE, -1: -Z_END}                 # its two faces, drive end (1) and non-drive end (-1)
 BOLT_ANGLES = [D.SHIELD_BOLT_ANGLE0 + k * 360.0 / D.SHIELD_BOLTS for k in range(D.SHIELD_BOLTS)]
 Z_DE_SEAT = Z_END + D.SHIELD_T                 # 124: under the shield bolts' heads
 Z_NDE_SEAT = -Z_DE_SEAT
 
+SHIELD_BOLT_L = {1: 40, -1: 25}                # the shields' M8: through the stator's flange at the drive end, straight into the housing at the other
 M8 = dict(thread="M8", pitch=1.25, minor=6.647, core=6.8, drill=24.0, depth=19.0, csk=9.0)
 M5 = dict(thread="M5", pitch=0.8, minor=4.134, core=4.2, drill=15.0, depth=12.0, csk=5.6)
 M4 = dict(thread="M4", pitch=0.7, minor=3.242, core=3.3, drill=10.5, depth=8.0, csk=4.5)
@@ -72,11 +76,10 @@ PORT_PRESS_D, PORT_PRESS_L = 19.0, 13.0        # H7: the tube is pressed in with
 Y_FEET = -150.0
 FEET_X, FEET_Z = 75.0, 62.0
 EYE = dict(x=0.0, z=8.0, y=145.0)              # DIN 580, over the centre of gravity
-VENT = dict(x=0.0, z=93.0, y=134.5)            # M12x1.5, pressure-equalising membrane
+VENT = dict(x=0.0, z=85.0, y=134.5)            # M12x1.5, pressure-equalising membrane; a hole in the sleeve leads on inside
 DRAIN = dict(x=0.0, z=-93.0, y=-134.5)         # M10x1 plug
 EARTH = dict(y=38.8, z=-70.0, x=136.0)         # M8, on +x
 LVPORT = dict(y=38.8, z=-93.0, x=-133.0, d=14.0, screw_dy=14.0)   # the winding's temperature sensors, on -x
-R_LOCK_FACE = 132.0
 X_CLAMP = R_RIB + 0.5                          # the two pads the first clamping bears on stand proud of the ribs
 
 # the DE shield's front
@@ -126,13 +129,13 @@ def interfaces():
                     "depth: thread size, core hole, drilled depth, usable thread, all from the face. Written by "
                     "castings.py from the numbers the castings are cut with.",
         "housing": {
-            "end_faces_z": [-Z_END, Z_END],
-            "shield_bolts": {sgn[s]: holes([polar(R_PCD, a, s * Z_END) for a in BOLT_ANGLES], (0, 0, s), M8,
-                             screw="M8x25-10.9 hexagon flange or socket head with washer, 24 Nm",
-                             grip=D.SHIELD_T, head_seat_z=s * Z_DE_SEAT, seat_d=SEAT_D, clearance_hole=SHIELD_HOLE)
-                             for s in (1, -1)},
+            "end_faces_z": [-Z_END, Z_DE],
+            "shield_bolts": {sgn[s]: holes([polar(R_PCD, a, Z_FACE[s]) for a in BOLT_ANGLES], (0, 0, s), M8,
+                             screw=f"M8x{length}-10.9 hexagon flange, 24 Nm", length=length,
+                             grip=Z_DE_SEAT - abs(Z_FACE[s]), head_seat_z=s * Z_DE_SEAT, seat_d=SEAT_D, clearance_hole=SHIELD_HOLE)
+                             for s, length in SHIELD_BOLT_L.items()},
             "flange_lobe_r": R_LOBE,
-            "bore": dict(d=D.HOUSING_ID, z=[-Z_END, Z_END], lead_in="0.8 x 20 deg", fit="H8"),
+            "bore": dict(d=D.HOUSING_ID, z=[-Z_END, Z_DE], lead_in="0.8 x 20 deg", fit="H8"),
             "terminal_box": dict(
                 lid_face_y=Y_LID, outside_x=[-BX, BX], outside_z=[BZ0, BZ1], corner_r=BOX_R,
                 inside_x=[-IN_X, IN_X], inside_z=[IN_Z0, IN_Z1], inside_corner_r=IN_R, lid_screw_column_r=R_COL,
@@ -170,7 +173,7 @@ def interfaces():
             "lifting_eye": holes([(EYE["x"], EYE["y"], EYE["z"])], (0, 1, 0), dict(M10, drill=20.0, depth=17.0),
                                  note="DIN 580 M10; closed with a plug or left open"),
             "vent": dict(point=[VENT["x"], VENT["y"], VENT["z"]], outward=[0, 1, 0], thread="M12x1.5", core=10.5,
-                         depth=10.0, through=True, spot_face_d=20.0),
+                         depth=12.0, through=True, spot_face_d=20.0, note="a hole in the stator's sleeve leads on inside"),
             "drain": dict(point=[DRAIN["x"], DRAIN["y"], DRAIN["z"]], outward=[0, -1, 0], thread="M10x1", core=9.0,
                           depth=10.0, through=True, spot_face_d=17.0),
             "earth": holes([(EARTH["x"], EARTH["y"], EARTH["z"])], (1, 0, 0), dict(M8, drill=15.0, depth=12.0),
@@ -180,13 +183,9 @@ def interfaces():
                             screws=holes([(LVPORT["x"], LVPORT["y"] + s * LVPORT["screw_dy"], LVPORT["z"]) for s in (-1, 1)],
                                          (-1, 0, 0), dict(M5, drill=10.0, depth=8.0)),
                             note="connector of the winding's temperature sensors"),
-            "stator_lock": dict(points=[polar(R_LOCK_FACE, a, D.STATOR_LOCK["z"]) for a in D.STATOR_LOCK["angles"]],
-                                outward=[polar(1.0, a, 0.0) for a in D.STATOR_LOCK["angles"]], thread="M10 through",
-                                core=8.5, face_r=R_LOCK_FACE,
-                                note="ISO 4028 M10x16: its end lies 1.2 below the face when the 5 mm dog bottoms at r 114.8"),
         },
         "shield_de": {
-            "spigot": dict(d=D.SPIGOT_D, z=[Z_END - D.SPIGOT_L, Z_END], fit="h7"),
+            "spigot": dict(d=D.SPIGOT_D, z=[Z_END - D.SPIGOT_L, Z_END], fit="h7", sits_in="the recess of the stator's flange, H8"),
             "bearing_seat": dict(d=D.BEARING_DE["D"], z=[D.BEARING_DE["z0"] - 1.0, D.BEARING_DE["z1"]], fit="H7",
                                  shoulder_z=D.BEARING_DE["z1"], shoulder_d=[46.0, 64.0]),
             "seal_seat": dict(d=D.SEAL["D"], z=[D.SEAL["z0"], 121.0], fit="H8", stop_z=D.SEAL["z0"], stop_d=44.0,
@@ -251,7 +250,7 @@ ALLOW = 1.25                                   # what the cast leaves for the cu
 TD = math.tan(math.radians(1.5))               # draft of what the slides form
 TDI = math.tan(math.radians(1.0))              # draft of the terminal box's core
 R_EDGE = 127.8                                 # the flanges between their bosses
-Z_FL = 102.5                                   # the back of the housing's flanges
+Z_FL = 102.5                                   # the back of the housing's flanges (at the drive end SHORT nearer, as all that hangs on its face)
 Z_RING = 33.0                                  # the two ring ribs
 Z_LOW = 62.0                                   # the low rings beside them
 
@@ -284,6 +283,7 @@ def _rib_plan():
     it); there, beside 45 degrees, the bosses are joined by straight axial ribs, and only the rings cross. The low ones
     divide the panels, so that the jacket does not sing, and tie the bosses that take loads into the truss."""
     pitch = 360.0 / D.SHIELD_BOLTS
+    start = {1: 95.0 - SHORT, -1: 95.0}        # where the ribs leave the bosses
     deep, low = [[], [], [], []], [[], [], [], []]
 
     def u_of(a, s):
@@ -303,22 +303,19 @@ def _rib_plan():
         for e in (-1, 1):
             for h in (-0.5, 0.5):
                 if slide_of(a) == slide_of(a + h * pitch):
-                    line(deep, a, e * 95.0, a + h * pitch, e * Z_RING, 1.55)
+                    line(deep, a, e * start[e], a + h * pitch, e * Z_RING, 1.55)
                 else:
-                    line(deep, a, 0.0, a, e * 95.0, 1.55)
+                    line(deep, a, 0.0, a, e * start[e], 1.55)
         line(deep, a + pitch / 2, -Z_RING, a + pitch / 2, Z_RING, 1.55)
         if slide_of(a) == slide_of(a + pitch / 2) and slide_of(a) == slide_of(a - pitch / 2):
             line(low, a, -Z_RING, a, Z_RING, 1.2)
-    # the low ring either side of the middle one, from rib to rib; it steps aside to tie in the bosses of the locking
-    # screws and of the earth
+    # the low ring either side of the middle one, from rib to rib; it steps aside to tie in the earth's boss
     for a in BOLT_ANGLES:
         for e in (-1, 1):
             z = e * Z_LOW
-            if e > 0 and any(a < q % 360 < a + pitch for q in D.STATOR_LOCK["angles"]):
-                z = D.STATOR_LOCK["z"]
             if e < 0 and a < 18.0 < a + pitch:
                 z = EARTH["z"]
-            lean = pitch / 2 * (95.0 - abs(z)) / (95.0 - Z_RING)
+            lean = pitch / 2 * (start[e] - abs(z)) / (start[e] - Z_RING)
             split = [b for b in (45, 135, 225, 315) if a < b < a + pitch]
             a0, a1 = a + lean, a + pitch - lean
             if split:
@@ -349,9 +346,6 @@ BLK_M, BLK_H = (BLOCK_Z[0] + BLOCK_Z[1]) / 2, (BLOCK_Z[1] - BLOCK_Z[0]) / 2
 PAD_X, PAD_HZ = 58.5, 14.6
 LABEL_X, LABEL_T = 18.5, 1.9                   # the laser's panel: its middle, how far it stands out of the wall
 Y_PORT = R_OUT * sin(radians(D.COOLANT_PORTS[0]["angle"]))
-LOCK_U = np.array([R_LOCK_FACE * sin(radians(a)) for a in D.STATOR_LOCK["angles"]])
-LOCK_Z = D.STATOR_LOCK["z"]
-C18, S18 = cos(radians(D.STATOR_LOCK["angles"][0])), sin(radians(D.STATOR_LOCK["angles"][0]))
 
 
 @K.helper
@@ -385,6 +379,17 @@ def flange2(u, v, s, r):
 
 
 @K.helper
+def outline_housing(x, y):
+    """The outline of the housing's end faces."""
+    r = math.sqrt(x * x + y * y)
+    if abs(x) >= abs(y):
+        u, v, s = y, abs(x), (0 if x > 0 else 2)
+    else:
+        u, v, s = x, abs(y), (1 if y > 0 else 3)
+    return union(r - R_EDGE, flange2(u, v, s, r), 4.0)
+
+
+@K.helper
 def boss(d, u, v, z, uc, zc, rad, vtop, r):
     """A round boss on the barrel along the slide's pull, its top still to be milled."""
     q = math.hypot(u - uc, z - zc) - rad - (vtop - v) * TD
@@ -394,6 +399,8 @@ def boss(d, u, v, z, uc, zc, rad, vtop, r):
 @K.field
 def f_housing(x, y, z):
     az, r = abs(z), math.sqrt(x * x + y * y)
+    near = SHORT if z > 0.0 else 0.0           # the drive end's face, flange and bosses stand this much nearer
+    ez = az + near
     if abs(x) >= abs(y):
         u, v, s = y, abs(x), (0 if x > 0 else 2)
     else:
@@ -408,15 +415,16 @@ def f_housing(x, y, z):
         g = meet(g - (R_LOW - r) * TD, r - R_LOW, 0.9)
         d = union(d, g, 2.2)
         # the deep ones, deepest at the bosses where the bolts pull
-        top = R_RIB - (R_RIB - R_OUT) * 0.32 * smoothstep(92.0, Z_RING, az)
+        top = R_RIB - (R_RIB - R_OUT) * 0.32 * smoothstep(92.0 - near, Z_RING, az)
         g = abs(az - Z_RING) - 1.6
         for i in range(RIB_N[s]):
             g = union(g, seg2(u, z, RIBS[s, i, 0], RIBS[s, i, 1], RIBS[s, i, 2], RIBS[s, i, 3]) - RIBS[s, i, 4], 3.0)
         g = meet(g - (top - r) * TD, r - top, 1.1)
         d = union(d, g, 2.8)
-        # the tapped bosses run out into the ribs; the flanges
-        d = union(d, meet(l, (r - 47.0 - az) * 0.70710678, 3.0), 3.0)
-        d = union(d, meet(union(r - R_EDGE, l, 4.0), Z_FL + (r - R_OUT) * TD - az, 1.2), 2.5)
+        # the flanges, and behind them the tapped bosses that run out into the ribs: blended back to back and only then cut
+        # to the outline, or the two would swell each other's sides and the face would stand proud of what lies on it
+        g = union(meet(l, (r - 47.0 - ez) * 0.70710678, 3.0), Z_FL + (r - R_OUT) * TD - ez, 2.5)
+        d = union(d, meet(union(r - R_EDGE, l, 4.0), g, 1.2), 2.5)
     # bosses on the barrel
     if s == 0:
         d = boss(d, u, v, z, Y_PORT, D.COOLANT_PORTS[1]["z"], PORT_BOSS_D / 2, X_PORT, 4.0)
@@ -425,10 +433,7 @@ def f_housing(x, y, z):
         d = boss(d, u, v, z, Y_PORT, D.COOLANT_PORTS[0]["z"], PORT_BOSS_D / 2, X_PORT, 4.0)
         q = max(box2(u - LVPORT["y"], z - LVPORT["z"], 20.5, 10.0, 5.0) - (-LVPORT["x"] - v) * TD, v + LVPORT["x"] - ALLOW)
         d = union(d, q, 3.0)
-    if s == 0 or s == 2:                       # the stator's locking screws; the pads the first clamping stands on
-        q = math.hypot(u - LOCK_U[0 if s == 0 else 1], z - LOCK_Z) - 10.8 - (R_LOCK_FACE - v) * TD
-        q = max(q, v * C18 + abs(u) * S18 - R_LOCK_FACE - ALLOW)
-        d = union(d, q, 3.5)
+    if s == 0 or s == 2:                       # the pads the first clamping stands on
         q = max(box2(u, z, 14.0, 9.0, 3.5) - (X_CLAMP - v) * TD, v - X_CLAMP - ALLOW)
         d = union(d, q, 3.0)
     if y > 60.0:
@@ -480,7 +485,7 @@ def f_housing(x, y, z):
         gu = meet(abs(az - FEET_Z) - 2.4 + pl * TD, pl, 1.8)
         q = union(q, max(gu, 40.0 - w), 4.0)
         d = union(d, q, 5.0)
-    return max(d, az - Z_END - ALLOW)
+    return max(d, ez - Z_END - ALLOW)
 
 
 @K.helper
@@ -503,12 +508,7 @@ def ringdots(x, y, r, a0, n):
 @K.helper
 def outline_shield(x, y):
     """The housing's flange outline again, a hair smaller, so that the joint shows an even step."""
-    r = math.sqrt(x * x + y * y)
-    if abs(x) >= abs(y):
-        u, v, s = y, abs(x), (0 if x > 0 else 2)
-    else:
-        u, v, s = x, abs(y), (1 if y > 0 else 3)
-    return union(r - R_EDGE, flange2(u, v, s, r), 4.0) + 0.3
+    return outline_housing(x, y) + 0.3
 
 
 SI = Z_END - 0.6                               # the inner face of the shields' web (s = |z|)
@@ -716,9 +716,9 @@ def marks_housing(m):
     # where the metal came in (below, on the DE flange) and where it ran over: the stubs are sheared off, a trace stays
     for a, half, w in ((270, 25.0, 2.3), (18, 6.5, 1.7), (162, 6.5, 1.7), (198, 6.5, 1.7), (342, 6.5, 1.7)):
         n = (cos(radians(a)), sin(radians(a)), 0.0)
-        m.lines([[-half, 0, half, 0]], ((R_EDGE * n[0], R_EDGE * n[1], 108.9), (n[1], -n[0], 0.0), Z_, n), w, 0.4 if half > 10 else 0.3)
+        m.lines([[-half, 0, half, 0]], ((R_EDGE * n[0], R_EDGE * n[1], Z_DE - 5.1), (n[1], -n[0], 0.0), Z_, n), w, 0.4 if half > 10 else 0.3)
     for k, a in enumerate((45, 135, 225, 315)):
-        m.seam(a, -113.6, 113.6, 118.0, 142.0, seed=k + 3)
+        m.seam(a, 0.4 - Z_END, Z_DE - 0.4, 118.0, 142.0, seed=k + 3)
 
 
 def marks_shield_de(m):
@@ -845,18 +845,25 @@ def _spigot(c, r_in):
 
 def housing(h=0.3, tol=0.007, ndev=2.0):
     f = f_housing
-    body, book, c, cast = _start("housing", f, (-142, -153, -117), (142, 175, 117), h, tol, ndev)
+    body, book, c, cast = _start("housing", f, (-142, -153, -117), (142, 175, Z_DE + 3), h, tol, ndev)
     x, y, z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
-    for e in (1, -1):
-        c.face((0, 0, e * Z_END), (0, 0, e), 190.0, 5.0, 40.0, 1.2, 1.6, path_r=R_PCD - 1.0)
-        for a in BOLT_ANGLES:
-            c.tapped(polar(R_PCD, a, e * Z_END), (0, 0, e), M8)
+    from bought import PLUGS, shield_bolt_turns, stand
+
+    def tight(axis, turn, deep, th):
+        """Where a thread starts whose groove takes the crest of the screw that is tight in it, `turn` degrees round and its end `deep`
+        below the face: or a section would show one metal inside the other."""
+        F, X = K.frame(axis), np.reshape(stand((0, 0, 0), axis, turn), (3, 4))[:, 0]
+        return dict(start=math.atan2(X @ F[1], X @ F[0]) + 2 * pi * deep / th["pitch"], play=0.03)
+    for e, length in SHIELD_BOLT_L.items():
+        c.face((0, 0, Z_FACE[e]), (0, 0, e), 190.0, 5.0, 40.0, 1.2, 1.6, path_r=R_PCD - 1.0)
+        for a, turn in zip(BOLT_ANGLES, shield_bolt_turns("de" if e > 0 else "nde")):
+            c.tapped(polar(R_PCD, a, Z_FACE[e]), (0, 0, e), M8, **tight((0, 0, e), turn, length - (Z_DE_SEAT - abs(Z_FACE[e])), M8))
     main = c._turned((0, 0, 0), z, 0.12, 0.8, 1.6, 0, bored=True, kind="cyl", data=((0, 0, 0), z, R_BORE))
     lead = c._turned((0, 0, 0), z, 0.1, 0.8, 1.6, 0, bored=True)
     ll = 0.8 / math.tan(math.radians(20))
     ro = R_BORE + 0.8 + 3 * math.tan(math.radians(20))
-    c.turned([(0, -Z_END - 3, lead), (ro, -Z_END - 3, lead), (R_BORE, -Z_END + ll, main), (R_BORE, Z_END - ll, lead),
-              (ro, Z_END + 3, lead), (0, Z_END + 3, lead)])
+    c.turned([(0, -Z_END - 3, lead), (ro, -Z_END - 3, lead), (R_BORE, -Z_END + ll, main), (R_BORE, Z_DE - ll, lead),
+              (ro, Z_DE + 3, lead), (0, Z_DE + 3, lead)])
     # the terminal box
     c.plane(K.rounded_rect(80, 60, 5), (0, Y_LID, -78.0), y, 6.0, x, 31.5, 1.0, 50.0, 1.6, xdir=x)
     for px, pz in LID_BOLTS:
@@ -884,10 +891,12 @@ def housing(h=0.3, tol=0.007, ndev=2.0):
     c.tapped(o, y, dict(M10, drill=20.0, depth=17.0))
     o = (VENT["x"], VENT["y"], VENT["z"])
     c.spotface(o, y, 13.5, 4.0, 0.12, 1.6)
-    c.tapped(o, y, dict(thread="M12x1.5", pitch=1.5, core=10.5, minor=10.376, drill=18.0, depth=10.0, csk=13.0))
+    th = dict(thread="M12x1.5", pitch=1.5, core=10.5, minor=10.376, drill=18.0, depth=12.0, csk=13.0)
+    c.tapped(o, y, th, brk=0.7, **tight(y, *PLUGS["vent"], th))            # the o-rings pass its mouth on their way in
     o = (DRAIN["x"], DRAIN["y"], DRAIN["z"])
     c.spotface(o, (0, -1, 0), 13.0, 4.0, 0.12, 1.6)
-    c.tapped(o, (0, -1, 0), dict(thread="M10x1", pitch=1.0, core=9.0, minor=8.917, drill=18.0, depth=10.0, csk=10.8))
+    th = dict(thread="M10x1", pitch=1.0, core=9.0, minor=8.917, drill=18.0, depth=10.0, csk=10.8)
+    c.tapped(o, (0, -1, 0), th, **tight((0, -1, 0), *PLUGS["drain"], th))
     o = (EARTH["x"], EARTH["y"], EARTH["z"])
     c.spotface(o, x, 13.0, 4.0, 0.12, 1.6)
     c.tapped(o, x, dict(M8, drill=15.0, depth=12.0))
@@ -897,19 +906,14 @@ def housing(h=0.3, tol=0.007, ndev=2.0):
     c.bore(o, (-1, 0, 0), LVPORT["d"] / 2, 27.0, 0.6, feed=0.1)
     for e in (-1, 1):
         c.tapped((o[0], o[1] + e * LVPORT["screw_dy"], o[2]), (-1, 0, 0), dict(M5, drill=10.0, depth=8.0))
-    # the stator's locking screws
-    for a in D.STATOR_LOCK["angles"]:
-        n = polar(1.0, a, 0.0)
-        o = polar(R_LOCK_FACE, a, LOCK_Z)
-        c.spotface(o, n, 14.5, 5.0, 0.12, 1.6)
-        c.tapped(o, n, dict(M10, drill=17.0, depth=15.0))
     # pads of the first clamping
     for e in (-1, 1):
         c.plane(K.rounded_rect(17, 12, 3), (e * X_CLAMP, 0, 0), (e, 0, 0), 4.0, y, 16.0, 0.5, 22.0, 3.2, xdir=y)
     return _finish("housing", body, book, c, f, cast, dict(
         names=("Gövde", "Housing"),
         process=dict(tr="Basınçlı döküm (dört maça sürgüsü), kumlama, tek bağlamada işleme", en="High-pressure die cast (four slides), shot blasted, machined"),
-        fit=dict(tr="Soğutma gömleği 240 H8/f7 ile içinde kayar, sızdırmazlığı iki o-ring sağlar; kapaklar 20 adet M8 ile (24 Nm, varsayım) bağlanır, birleşme yüzlerinde sıvı conta", en="The stator's sleeve slides in 240 H8/f7 on two o-rings; the shields are held by twenty M8 (24 Nm, assumption), sealed by a liquid gasket on the joint faces"),
+        fit=dict(tr="Soğutma gömleği 240 H8/f7 ile içinde kayar, suyu iki o-ring tutar. Ön yüzüne statorun flanşı oturur, onu ön kapakla birlikte on M8×40 sıkar; arka kapağı on M8×25 tutar (24 Nm, varsayım). Birleşme yüzlerinde sıvı conta vardır, cıvataların bastığı yer boş bırakılır: silikon sürtünmeyi düşürür",
+                 en="The stator's sleeve slides in 240 H8/f7 on two o-rings. The stator's flange lies on the front face, clamped there together with the front shield by ten M8×40; ten M8×25 hold the rear shield (24 Nm, assumption). A liquid gasket seals the joint faces and is kept off where the bolts press: silicone lowers the friction"),
         note=dict(tr="Soğutma kanalının dış duvarı ve motorun taşıyıcısı. Kaburgalar cıvata göbeklerinden gömlek boyunca kafes gibi yürür; yan yüzleri ışınsal değil, onları oluşturan kalıp sürgüsünün çekiş yönüne paraleldir.",
                   en="The water jacket's outer wall and the motor's backbone. The ribs run from the bolt bosses round the jacket like a truss; their flanks are not radial but lie along the pull of the die slide that forms them.")))
 
@@ -946,9 +950,9 @@ def shield_de(h=0.3, tol=0.007, ndev=2.0):
     return _finish("shield_de", body, book, c, f, cast, dict(
         names=("Tahrik tarafı kapağı", "Drive-end shield"),
         process=dict(tr="Basınçlı döküm, kumlama, rulman ve merkezleme çapları aynı bağlamada tornalama", en="High-pressure die cast, shot blasted; bearing seat and spigot turned in one clamping"),
-        fit=dict(tr="Gövdede 240 H8/h7 merkezleme, on M8 (24 Nm), sıvı conta (silikon); 6207 dış bileziği 72 H7 içinde", en="Centred in the housing by 240 H8/h7, ten M8 (24 Nm), liquid gasket (silicone); the 6207's outer ring in 72 H7"),
-        note=dict(tr="Dişli kutusunun bağlandığı yüz: yeri iki pim belirler, altı M8 sıkar; Ø200 yuva merkezlemez, boşlukludur. Rulmanın dış bileziği bu kapağın omzuna dayanır; rotorun eksenel konumu buradan ölçülür. Alttaki yarık, dişli kutusundan sızan yağa çıkış verir.",
-                  en="The face the gearbox bolts to: two dowels locate it, six M8 clamp it; the 200 mm recess does not centre, it has clearance. This shield's shoulder holds the bearing's outer ring, so the rotor's axial position is measured from here. The slot at the bottom lets oil that leaks from the gearbox out.")))
+        fit=dict(tr="Statorun flanşındaki yuvaya 240 H8/h7 ile oturur, flanşı gövdeye on M8×40 (24 Nm) ile bastırır, sıvı conta (silikon); 6207 dış bileziği 72 H7 içinde", en="Centred in the recess of the stator's flange by 240 H8/h7 and pressing that flange to the housing with ten M8×40 (24 Nm), liquid gasket (silicone); the 6207's outer ring in 72 H7"),
+        note=dict(tr="Dişli kutusunun bağlandığı yüz: yeri iki pim belirler, altı M8 sıkar; Ø200 yuva merkezlemez, boşlukludur. Statoru tutan tork, flanşından sürtünmeyle bu kapağa, buradan dişli kutusuna geçer. Rulmanın dış bileziği kapağın omzuna dayanır; rotorun eksenel konumu buradan ölçülür. Alttaki yarık, dişli kutusundan sızan yağa çıkış verir.",
+                  en="The face the gearbox bolts to: two dowels locate it, six M8 clamp it; the 200 mm recess does not centre, it has clearance. The torque that holds the stator passes from its flange to this shield by friction and on to the gearbox. The shield's shoulder holds the bearing's outer ring, so the rotor's axial position is measured from here. The slot at the bottom lets oil that leaks from the gearbox out.")))
 
 
 def shield_nde(h=0.3, tol=0.007, ndev=2.0):
@@ -1026,15 +1030,17 @@ def terminal_cover(h=0.25, tol=0.006, ndev=2.0):
 
 def cards():
     """The numbers on the castings' cards, {part: data}. The first six are shown, so what an engineer asks first stands first."""
-    from bought import bolt_numbers
+    from bought import M8_RING, bolt_numbers
+    from machined import stator_hold
     from cores import num
     STD, CALC, OURS = "standard", "computed", "assumption"
     A_CAST, A_SHAFT, A_RING = 21.0e-6, 11.5e-6, 11.9e-6                        # 1/K: AlSi10Mg, 42CrMo4, 100Cr6
     H7_240, H8_240, f7_240, h7_240 = 0.046, 0.072, (0.050, 0.096), 0.046       # mm, ISO 286-2, 180 to 250
     H7_72 = 0.030                                                              # 50 to 80
-    m8, m5r, m5t = (bolt_numbers(*a) / 1000 for a in ((8, 1.25, 24, 0.12, 13.0), (5, 0.8, 5.0, 0.12, 8.0), (5, 0.8, 5.5, 0.12, 6.9)))     # kN
+    m8, m5r, m5t = (bolt_numbers(*a) / 1000 for a in ((8, 1.25, 24, 0.12, M8_RING), (5, 0.8, 5.0, 0.12, 8.0), (5, 0.8, 5.5, 0.12, 6.9)))     # kN
     alloy = num("Alaşımın akma sınırı", "The alloy's yield strength", "140 MPa", STD, "EN 1706, EN AC-43400, basınçlı döküm hâlinde", "EN 1706, EN AC-43400 as die cast")
-    press = num("On cıvatanın kapağa baskısı", "Ten bolts press the shield with", f"{D.SHIELD_BOLTS * m8:.0f} kN", CALC, "10 × M8, 24 Nm, VDI 2230, sürtünme 0,12 (varsayım)", "10 × M8, 24 Nm, VDI 2230, friction 0.12 (assumed)")
+    press = lambda tr="", en="": num("On cıvatanın kapağa baskısı", "Ten bolts press the shield with", f"{D.SHIELD_BOLTS * m8:.0f} kN", CALC, "10 × M8, 24 Nm, VDI 2230, sürtünme 0,12 (varsayım)" + tr, "10 × M8, 24 Nm, VDI 2230, friction 0.12 (assumed)" + en)
+    slips = round(stator_hold()["slips"], -2)
     off = (H8_240 + h7_240) / 2                                                # the spigot's play, on radius
     centre = num("Merkezleme boşluğunun rotoru kaydırabileceği en çok", "The most the spigot's play can shift the rotor", (f"{off:.3f} mm; hava aralığının %{100 * off / D.AIR_GAP:.0f}'si".replace(".", ","), f"{off:.3f} mm; {100 * off / D.AIR_GAP:.0f} % of the air gap"),
                  CALC, "240 H8/h7 (ISO 286-2), yarıçapta", "240 H8/h7 (ISO 286-2), on radius")
@@ -1055,9 +1061,9 @@ def cards():
                  num("Kalıptan çıkma eğimi", "Draft", "1.5°", OURS, "dış yüzler; klemens kutusunun içi 1°", "outside; 1° inside the terminal box")],
         shield_de=[centre, seat(D.BEARING_DE),
                    num("Yuvanın 80 °C'de çelik bilezikten fazla açılması", "How much more the seat opens than the steel ring, at 80 °C", f"{open_:.3f} mm", CALC, "72 mm × (21,0 − 11,9)·10⁻⁶ × 60 K", "72 mm × (21.0 − 11.9)e-6 × 60 K"),
-                   press, web, alloy],
+                   press(f"; statorun flanşını {slips:.0f} Nm'ye kadar kaydırmaz", f"; keeps the stator's flange from slipping up to {slips:.0f} Nm"), web, alloy],
         shield_nde=[num("Rulmanın yuvasında kayması gereken yol", "How far the bearing has to slide in its seat", f"{slide:.2f} mm", CALC, "mil 100 °C, gövde daha 20 °C: 199,5 mm × 11,5·10⁻⁶ × 80 K", "shaft at 100 °C, housing still at 20 °C: 199.5 mm × 11.5e-6 × 80 K"),
-                    seat(D.BEARING_NDE), centre, press, web, alloy],
+                    seat(D.BEARING_NDE), centre, press(), web, alloy],
         resolver_cover=[num("Et kalınlığı", "Wall", f"{lid:.1f} mm", OURS),
                         num("10 kHz'lik alanın alüminyuma girebildiği derinlik", "Depth a 10 kHz field reaches in the aluminium", f"{skin:.1f} mm", CALC, "deri kalınlığı, 20 MS/m (varsayım)", "skin depth, 20 MS/m (assumed)"),
                         num("Altı cıvatanın o-ringe baskısı", "Six bolts press the o-ring with", f"{RES['screws'] * m5r:.0f} kN", CALC, "6 × M5, 5 Nm, VDI 2230, sürtünme 0,12 (varsayım)", "6 × M5, 5 Nm, VDI 2230, friction 0.12 (assumed)"), alloy],
@@ -1088,6 +1094,7 @@ if __name__ == "__main__":
     interfaces()
     if "--interfaces" in sys.argv:
         print("interfaces.json written")
+        sys.exit()
     elif "--cards" in sys.argv:
         patch_cards()
         sys.exit()

@@ -100,7 +100,7 @@ RESOLVER = dict(rotor_id=26.0, rotor_od=42.6, stator_id=44.0, stator_od=80.0, z0
 # ---------------------------------------------------------------- the housing
 SLEEVE_ID = STATOR_OD         # shrunk on the core
 SLEEVE_OD = 240.0
-SLEEVE_Z = (-84.0, 84.0)
+SLEEVE_Z = (-84.0, 107.0)     # its tube; at the drive end it runs into its flange (SLEEVE_FLANGE)
 CHANNEL_Z = (-62.0, 62.0)     # the cooling channel's band on the sleeve
 CHANNEL_DEPTH = 6.0           # leaves a 4 mm wall
 CHANNEL_W = 13.0
@@ -111,7 +111,8 @@ HOUSING_ID = 240.0            # H8 where the o-rings seal
 HOUSING_WALL = 5.5
 HOUSING_OD = HOUSING_ID + 2 * HOUSING_WALL            # 251, ribs to 259
 HOUSING_RIB_OD = 273.0        # the deepest ribs, at the bolt bosses; shallower in the middle
-HOUSING_Z = (-114.0, 114.0)   # its two machined end faces
+HOUSING_Z = (-114.0, 100.0)   # its two machined end faces
+SHIELD_FACE_Z = (-114.0, 114.0)   # what each shield lies on: the housing at the non-drive end, the stator's flange at the DE
 FLANGE_OD = 278.0             # room for the M8 heads' seats
 SHIELD_BOLTS = 10             # M8 on each end shield
 SHIELD_BOLT_PCD = 260.0
@@ -124,12 +125,16 @@ LEAD_REACH = 118.0            # of the winding stays inside this radius, or the 
 TERMINAL_X = (-36.0, 0.0, 36.0)   # the terminal block's M8 threaded inserts; three copper links, bolted from above
 TERMINAL_Y = 150.0                # through the window, join the lugs to them (they come out first)
 TERMINAL_Z = -72.0
-# what takes the torque's reaction and holds the sleeve along the axis (two o-rings do neither): dog-point set screws
-# through the housing's wall, in the dry zone behind the DE o-ring, into blind holes in the sleeve
+# what takes the torque's reaction and holds the stator along the axis (two o-rings do neither): the sleeve's own flange,
+# one piece with it, between the housing's DE face and the DE shield, clamped by the shield's ten bolts. Friction on its
+# two faces carries the torque. Two opposite holes fit their bolts closely: they give the stator's angle to the terminals
+SLEEVE_FLANGE = dict(z=(HOUSING_Z[1], SHIELD_FACE_Z[1]), recess=7.0, hole_d=9.0, close_d=8.1, close=(0.0, 180.0))
+# the hold that one is computed against (hold.py; vibration.py --hold before), of which no part is made: two dog-point
+# set screws through the housing's wall into blind holes in the sleeve
 STATOR_LOCK = dict(angles=(18.0, 198.0), z=78.5, thread="M10", dog_d=7.0, depth=5.5)
-SPIGOT_D = 240.0              # the shields' centring spigot, h7 in the housing's bore, 6 deep
+SPIGOT_D = 240.0              # the shields' centring spigot, h7 in the housing's bore (DE: in the flange's recess), 6 deep
 SPIGOT_L = 6.0
-SHIELD_T = 10.0               # the shields' plate, outside the housing's end faces
+SHIELD_T = 10.0               # the shields' plate, outside SHIELD_FACE_Z
 SHIELD_DE_Z = (90.0, 126.0)   # hub reaching inwards to the bearing, out to the seal
 SHIELD_NDE_Z = (-126.0, -90.0)
 RESOLVER_COVER_Z = (-140.0, -124.0)

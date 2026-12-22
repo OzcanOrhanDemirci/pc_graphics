@@ -7,7 +7,7 @@
   {"tr": "Ön kapak ve rotor birlikte", "en": "Front shield and rotor together", "note_tr": "Mıknatıslar rotoru statora çeker. Atölyede kılavuzla, eksenden kaçırmadan çekilir.", "note_en": "The magnets pull the rotor to the stator. In the workshop it is drawn out on a guide, dead on axis."},
   {"tr": "Kapak ve rulmanlar", "en": "Shield and bearings", "note_tr": "Rulmanlar mile sıkı geçer, çektirmeyle alınır. Bilyeleri seramiktir: eviricinin mil gerilimi yuvarlanma yollarını kıvılcımla oyamaz.", "note_en": "The bearings are pressed on the shaft and come off with a puller. Their balls are ceramic, so the shaft voltage the inverter causes cannot pit the raceways with sparks."},
   {"tr": "Rotor", "en": "Rotor", "note_tr": "Dört sac paketi, her biri bir sonrakinden 1,875° dönük: motor daha az sarsıntılı çeker. Mıknatıslar yuvalarından boyuna sıyrılır.", "note_en": "Four lamination packs, each turned 1.875° from the next: the torque ripples 3.7% instead of 11.2%. The magnets leave their pockets along the axis."},
-  {"tr": "Stator gövdeden", "en": "Stator out of the housing", "note_tr": "Torku paketten gömleğe sıkı geçme, gömlekten gövdeye iki tespit vidasının ucu aktarır. Vidalar çıkınca gömlek iki o-ring üstünde kayar.", "note_en": "The shrink fit passes the torque from the core to the sleeve, the dogs of two set screws pass it on to the housing. With the screws out the sleeve slides on its two o-rings."},
+  {"tr": "Stator gövdeden", "en": "Stator out of the housing", "note_tr": "Torku paketten gömleğe sıkı geçme, gömlekten gövdeye flanşı aktarır: on cıvata onu ön kapağın altında sıkar. Kapak çıkınca stator öne doğru kayar.", "note_en": "The shrink fit passes the torque from the core to the sleeve, the sleeve's flange passes it on to the housing, clamped under the front shield by ten bolts. With the shield off the stator slides out to the front."},
   {"tr": "Soğutma gömleği", "en": "Cooling sleeve", "note_tr": "Statora sıcak geçme. Gömlek ısıtılınca genleşir ve bırakır.", "note_en": "Shrunk on the stator. Heated, the sleeve expands and lets go."},
   {"tr": "Fabrika tersine: kaynaklar", "en": "The factory backwards: the welds", "note_tr": "Bundan sonrası atölyede yapılamaz. Tel uçları lazerle ikişer ikişer kaynaklıdır.", "note_en": "No workshop can go further. The wire ends are laser welded in pairs."},
   {"tr": "Fabrika tersine: büküm", "en": "The factory backwards: the twist", "note_tr": "Uçlar katman katman, sırayla ters yönlere üç oluk bükülür. Burada geri açılıyorlar.", "note_en": "Layer by layer, in opposite directions, the ends are twisted three slots. Here they open again."},
@@ -85,9 +85,10 @@
   {"part": ["end_plate_de"], "at": [6.4, 6.95], "by": [0, 0, -32]},
   {"part": ["shaft", "bearing_de*"], "at": [6.3, 6.95], "by": [0, 0, 60]},
 
-  {"part": ["lock_screw*"], "at": [7.0, 7.4], "by": [0, 0, 0], "out": 90, "spin": 6},
-  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [7.25, 8.0], "by": [0, 0, -330]},
-  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [7.8, 8.3], "by": [60, 300, 0]},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [7.05, 7.55], "by": [0, 0, 330]},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [7.42, 7.78], "by": [60, 385, 0]},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [7.66, 8.16], "by": [0, 0, -660]},
+  {"part": ["sleeve", "oring_sleeve*", "stator_core", "stator_weld*", "stator_sheet", "group:winding", "group:welds"], "at": [8.02, 8.32], "by": [0, -85, 0]},
 
   {"part": ["sleeve", "oring_sleeve*"], "at": [8.2, 8.75], "by": [0, 0, 330]},
   {"part": ["sleeve", "oring_sleeve*"], "at": [8.7, 9.15], "by": [330, 215, -120]},

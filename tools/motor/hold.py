@@ -48,8 +48,8 @@ K_ORING = 17.0                                                    # N/mm along t
 K_JOINT = (8.26e10, 2.04e11)                                      # N mm/rad: what the clamped faces give at the shield and at the housing, beyond plain rings (between_bolts)
 
 # ------------------------------------------------------------------------------------------------------ the new parts
-FLANGE = dict(t=14.0,             # as much of the housing's length as it takes the place of: z 100 .. 114; its outline is the housing's own
-              root=7.0,           # what is left of it under the shield's spigot: z 100 .. 107
+FLANGE = dict(t=D.SHIELD_FACE_Z[1] - D.HOUSING_Z[1],              # 14: z 100 .. 114, its outline the housing's own; held by the dogs, the housing goes on there instead
+              root=D.SLEEVE_Z[1] - D.HOUSING_Z[1],                # 7: what is left of it under the shield's spigot, z 100 .. 107
               r_in=D.STATOR_OD / 2, bolt_l=40.0)
 
 
@@ -200,7 +200,7 @@ def share():
                     c += f(r[i] * np.cos(a), r[i] * np.sin(a), z[j]) < 0
                 o[i, j] = c / n
         return o
-    r, z = np.arange(120.5, 140, 1.0), np.arange(-113.5, 114, 1.0)
+    r, z = np.arange(120.5, 140, 1.0), np.arange(-113.5, D.HOUSING_Z[1], 1.0)
     H = count(C.f_housing, r, z, 720)
     rs, zs = np.arange(74.5, 140, 1.0), np.arange(106.5, 126, 1.0)
     S = count(C.f_shield_de, rs, zs, 720)
@@ -225,7 +225,7 @@ def motor(kind, held="both", h=1.0, k_dog=None, k_joint=K_JOINT, g_between=G_BET
     the shield and, after, at the housing. ribs: the castings' ribs count with their share of the circle (an upper bound), else only
     whole rings do. wall: added to the sleeve's wall under the channel (a trial)."""
     after = kind == "after"
-    z_h = D.HOUSING_Z[1] - (FLANGE["t"] if after else 0.0)        # the housing's drive-end face
+    z_h = D.HOUSING_Z[1] + (0.0 if after else FLANGE["t"])        # the housing's drive-end face: without the flange it reaches as far as the shield
     zc = D.CHANNEL_Z[0] + np.arange(8) * (D.CHANNEL_W + D.CHANNEL_RIB)
     wet = [(a, min(a + D.CHANNEL_W, D.CHANNEL_Z[1])) for a in zc]
     lay = 0.02
@@ -247,7 +247,7 @@ def motor(kind, held="both", h=1.0, k_dog=None, k_joint=K_JOINT, g_between=G_BET
         b.fill(b.box(R_FLOOR + wall, 125, z0, z1) & (R < R_SLEEVE), 0.0)
     # the housing: a plain ring, and what stands on it where it goes all the way round
     s = share()
-    ph = look(s["H"], s["r"], s["z"], R, Z + (np.where(Z > 80, FLANGE["t"], 0.0) if after else 0.0))
+    ph = look(s["H"], s["r"], s["z"], R, Z if after else np.where(Z > 80, Z - FLANGE["t"], np.minimum(Z, 58.0)))      # its bosses hang on its face
     ph[(R < R_BORE) | (Z > z_h) | (Z < -114)] = 0
     ph[(R > R_BORE) & (R < R_OUT) & (Z < z_h) & (Z > -114)] = 1
     whole = lambda p: np.where((p > 0.97) | ribs, p, 1e-6)        # what does not go round is carried along and carries nothing itself
@@ -261,7 +261,7 @@ def motor(kind, held="both", h=1.0, k_dog=None, k_joint=K_JOINT, g_between=G_BET
         b.fill(m, G_CAST * np.where(rim, ps, whole(ps)), G_CAST * np.where(rim, whole(ps), ps), CAST["rho"] * ps, LOSS["housing"])
     if after:                                                     # the flange: the housing's end in another body
         b.fill(b.box(R_SLEEVE, R_BORE, z_h, z_h + FLANGE["root"]), **al)
-        p = look(s["H"], s["r"], s["z"], R, np.full(R.shape, 112.5))
+        p = look(s["H"], s["r"], s["z"], R, np.full(R.shape, z_h - 1.5))
         m = b.box(R_BORE, 139, z_h, 114)
         b.fill(m, G_ALU * p, G_ALU * whole(p), ALU["rho"] * p, LOSS["sleeve"])
     # between the clamped faces, and between sleeve and bore, there is nothing but springs
@@ -402,7 +402,7 @@ class Solid:
 
 
 # ================================================================================================ the dog in its hole
-DOG = dict(r=3.43, end=115.12, root=120.07, thread_r=4.6, thread=(121.07, 131.1), chamfer=0.4,      # the screw as modelled (bought.py: lock_screw): ISO 4028 M10 x 16
+DOG = dict(r=3.43, end=115.12, root=120.07, thread_r=4.6, thread=(121.07, 131.1), chamfer=0.4,      # the screw: ISO 4028 M10 x 16
            hole=7.05 / 2, floor=D.SLEEVE_OD / 2 - D.STATOR_LOCK["depth"], edge=0.4, z=D.STATOR_LOCK["z"], boss=(11.3, 132.0))
 DOG["touch"] = (DOG["end"] + DOG["chamfer"], R_BORE - DOG["edge"])                # from here to here the dog's flank meets the hole's
 DOG["arm"] = sum(DOG["touch"]) / 2
@@ -1135,14 +1135,14 @@ def creep(answer, t, T, slips, dt=5e-6):
 
 # ================================================================================================ what the motor stands on
 def stand(h=4.0, log=print):
-    """The cast housing with both shields, as the castings' shape functions draw it, in cubes of h mm (each as stiff as its share of metal): how far its drive end
+    """The cast housing with both shields and the stator's flange between, as the castings' shape functions draw them, in cubes of h mm (each as stiff as its share of metal): how far its drive end
     turns under a torque on that end, on its four feet alone and bolted to a gearbox by the shield's land alone. N mm/rad."""
     import numba as nb
     import castings as C
     x, y, z = np.arange(-143, 143 + h, h), np.arange(-150, 176, h), np.arange(-126, 126 + h / 2, h)
 
     @nb.njit(parallel=True)
-    def fill(fh, fs, x, y, z, h, n):
+    def fill(fh, fs, fl, z_h, x, y, z, h, n):
         o = np.zeros((len(x) - 1, len(y) - 1, len(z) - 1))
         for i in nb.prange(o.shape[0]):
             for j in range(o.shape[1]):
@@ -1154,7 +1154,7 @@ def stand(h=4.0, log=print):
                         X, Y, Z = x[i] + (a % n + 0.5) * h / n, y[j] + (a // n % n + 0.5) * h / n, z[k] + (a // n ** 2 + 0.5) * h / n
                         R, s = np.hypot(X, Y), abs(Z)
                         if s < 114:
-                            c += (R >= 120 and fh(X, Y, Z) < 0) or (R < 120 and s > 108 and fs(X, Y, s) < 0)
+                            c += (R >= 120 and (fl(X, Y) if Z > z_h else fh(X, Y, Z)) < 0) or (R < 120 and s > 108 and fs(X, Y, s) < 0)
                         elif s < 126:
                             c += fs(X, Y, s) < 0
                     o[i, j, k] = c / n ** 3
@@ -1177,7 +1177,7 @@ def stand(h=4.0, log=print):
                         for f in range(3):
                             s[f] += k0[3 * e + f, 3 * q + g] * u
             o[3 * n:3 * n + 3] = s
-    V = fill(C.f_housing, C.f_shield_de, x, y, z, h, 3)
+    V = fill(C.f_housing, C.f_shield_de, C.outline_housing, D.HOUSING_Z[1], x, y, z, h, 3)
     V[V < 0.05] = 0
     c = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
     k0 = Solid.cart(c[None] * h, stuff(72e3, 0.33)[None])[0]
@@ -1270,7 +1270,7 @@ def fit():
 
 
 # ================================================================================================ everything together
-PLAY = 2 * (DOG["hole"] - DOG["r"])                               # 0.19 mm: the hole 7.05, the dog 6.86, as they are drawn (bought.py, machined.py)
+PLAY = 2 * (DOG["hole"] - DOG["r"])                               # 0.19 mm: the hole 7.05, the dog 6.86
 PLAYS = (0.05, 0.1, PLAY, 0.41)                                   # 0.41: the smallest dog ISO 4028 allows (7 h14: 6.64) in the same hole
 RAMPS = (0.003, 0.010, 0.020, 0.050, 0.200)                       # s for the whole way from full driving to full braking torque
 RAMP = 0.020

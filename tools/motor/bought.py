@@ -2,7 +2,7 @@
 
     bearing_de_*    hybrid in 6207's dimensions (silicon nitride balls): _outer, _inner, _ball (9), _cage, _seal
     bearing_nde_*   hybrid in 6206's dimensions, likewise
-    bolt_de, bolt_nde, lock_screw, resolver_screw, bolt_resolver, bolt_terminal, dowel_de, dowel_de_flat
+    bolt_de, bolt_nde, resolver_screw, bolt_resolver, bolt_terminal, dowel_de, dowel_de_flat
     resolver_rotor, resolver_stator
     wave_spring, seal_de, oring_*
     coolant_port, hv_gland, hv_cable, terminal_block, terminal_nut, phase_link, link_bolt, lv_connector
@@ -20,9 +20,9 @@ import manifold3d as mf
 import numpy as np
 
 import dims as D
-from cores import comma, core_in_sleeve, num, peak_torque
+from cores import comma, num, peak_torque
 from machined import (CALC, OURS, RHO_ALU, RHO_STEEL, STD, C, Finish, R, Shape, bar, divisions, edge_break, emit, fillet_levels,
-                      helicoid, nut_load, orient, outline, overlap, sink, solid, tapped, turn)
+                      helicoid, nut_load, orient, outline, overlap, sink, solid, stator_hold, tapped, turn)
 from pmesh import (AL_WROUGHT, BLACK_OXIDE, CERAMIC, COATED, COPPER, COPPER_WIRE, CUT_EDGE, DRILLED, EPOXY, ESTEEL, FACE_MILLED, GEN, GROUND, HV_ORANGE, MOULDED,
                    PA66_GF, PAINT_YELLOW, PLAIN, PLATED, POLISHED, PPS, ROLLED_THREAD, RUBBER_BLACK, RUBBER_GREEN, SHEET_FACE,
                    SHEET_STACK, STAINLESS, STEEL, STEEL_BEARING, TIN, TURNED, WIRE, ZINC_FLAKE, Part, rot_z)
@@ -400,12 +400,12 @@ def report_bearing(side, gaps=False):
 
 
 # ================================================================================================ screws
-def runout_cutter(part, d, P, z_end, z_run, m, face, right_hand=True):
+def runout_cutter(part, d, P, z_end, z_run, m, face, right_hand=True, over=2.0):
     """The thread's cutter for a screw standing on -z: from beyond its end z_end up to z_run, where the groove runs out
-    over two pitches as a rolled thread's does."""
+    over two pitches as a rolled thread's does (`over`: fewer, where an undercut takes the run-out)."""
     rod = helicoid(d, P, z_end - 3 * P, z_run + 4 * P, m, face, right_hand=right_hand)
     ri, ro = d / 2 - 0.80 * P, d / 2 + 2 * P
-    up = 2.0 * P
+    up = over * P
     c = [(ro, z_run, None, face), (ro, z_end - 1.0, None, face), (ri, z_end - 1.0, None, face), (ri, z_run - up, None, face), (d / 2 + 0.02, z_run, None, face)]
     return turn(part, outline(c), m) - rod
 
@@ -494,6 +494,14 @@ def turned_by_hand(n, seed, stripe_to=0.0, spread=22.0):
     return stripe_to + rng.uniform(-spread, spread, n)
 
 
+M8_RING = (FLANGE_BOLT[8]["dw"] + 9.0) / 2          # mm, where the friction under an M8's flange pulls: the seat's mean diameter
+
+
+def shield_bolt_turns(side):
+    """How far each of a shield's bolts has turned when it is tight, degrees; the housing's threads are cut to suit."""
+    return turned_by_hand(D.SHIELD_BOLTS, 5 if side == "de" else 6)
+
+
 def bolt_numbers(d, P, T, mu, dk):
     """Preload of a screw tightened to T Nm (VDI 2230: pitch and friction in thread and under the head), N."""
     d2 = d - 0.6495 * P
@@ -504,28 +512,40 @@ def shield_bolts(side):
     I = interfaces().get("housing", {}).get("shield_bolts", {}).get(side)
     sg = 1 if side == "de" else -1
     if I:
-        pts, seat, grip = I["points"], I["head_seat_z"], I["grip"]
+        pts, seat, grip, L = I["points"], I["head_seat_z"], I["grip"], I["length"]
     else:
         pts = [[D.SHIELD_BOLT_PCD / 2 * cos(radians(D.SHIELD_BOLT_ANGLE0 + 36 * k)), D.SHIELD_BOLT_PCD / 2 * sin(radians(D.SHIELD_BOLT_ANGLE0 + 36 * k)), 0] for k in range(10)]
-        seat, grip = sg * (D.HOUSING_Z[1] + D.SHIELD_T), D.SHIELD_T
+        seat, L = sg * (D.SHIELD_FACE_Z[1] + D.SHIELD_T), dict(de=40, nde=25)[side]
+        grip = abs(seat) - abs(D.HOUSING_Z[1 if side == "de" else 0])
+    de = side == "de"
     which = dict(de=("Tahrik tarafı kapağının cıvatası", "Bolt of the drive-end shield"), nde=("Tahrik karşısı kapağının cıvatası", "Bolt of the non-drive-end shield"))[side]
-    p, body, q = flange_bolt(f"bolt_{side}", 8, 25.0, *which, thread_from=2.0)
-    ang = turned_by_hand(len(pts), 5 if side == "de" else 6)
+    # the long one has the 22 mm of thread the standard gives it, its shank passes the stator's flange; the short one is threaded to the head
+    p, body, q = flange_bolt(f"bolt_{side}", 8, float(L), *which, thread_from=L - 22.0 if de else 2.0)
+    ang = shield_bolt_turns(side)
     inst = [stand((x, y, seat), (0, 0, sg), a) for (x, y, _), a in zip(pts, ang)]
-    F = bolt_numbers(8, 1.25, 24, 0.12, 13.0)
+    F = bolt_numbers(8, 1.25, 24, 0.12, M8_RING)
     As = pi / 4 * (8 - 0.9382 * 1.25) ** 2
-    Le = 25.0 - grip
+    Le = L - grip
     press = F / (pi / 4 * (q["dw"] ** 2 - 9.0 ** 2))
     strip = F / (pi * 8 * (Le - 1.0) * 0.875 * 0.75)
+    h = stator_hold()
+    if de:
+        note = dict(tr="On cıvata kapağı, statorun flanşını ve gövdeyi birlikte sıkar. Statoru dönmekten sıktıkları yüzlerin sürtünmesi alıkoyar, rotoru ortalayan ise kapağın Ø240 H8/h7 merkezleme çapıdır. Alüminyum çelikten yumuşak olduğu için diş, çapının iki katı kadar derine girer.",
+                    en="Ten of them clamp the shield, the stator's flange and the housing together. The friction of the faces they press keeps the stator from turning; the shield's 240 H8/h7 spigot centres the rotor. Aluminium is softer than steel, so the thread goes in twice its diameter.")
+        load = num("Ön yükleme", "Preload", f"{F / 1000:.0f} kN", CALC, f"VDI 2230, sürtünme 0,12 (varsayım); yağa ve anahtara göre {h['preload'][0] / 1000:.0f}–{h['preload'][2] / 1000:.0f} kN", f"VDI 2230, friction 0.12 (assumed); {h['preload'][0] / 1000:.0f}–{h['preload'][2] / 1000:.0f} kN with the oil and the wrench")
+        hold = [num("Statorun kaymaya başladığı tork", "Torque at which the stator starts to slip", f"{round(h['slips'], -2):.0f} Nm", CALC,
+                    comma(f"10 × {h['clamp'] / 1000:.1f} kN × 0,12 (varsayım) × 130 mm; en zayıf sıkmayla {round(h['slips_least'], -1):.0f} Nm"), f"10 × {h['clamp'] / 1000:.1f} kN × 0.12 (assumed) × 130 mm; {round(h['slips_least'], -1):.0f} Nm with the weakest clamping")]
+    else:
+        note = dict(tr="Kapağı gövdeye on cıvata bastırır. Kapağı merkezleyen onlar değil, Ø240 H8/h7 merkezleme çapıdır. Alüminyum çelikten yumuşak olduğu için diş, çapının iki katına yakın derine girer.",
+                    en="Ten of them press the shield to the housing. What centres it is not the bolts but the 240 H8/h7 spigot. Aluminium is softer than steel, so the thread goes in nearly twice its diameter.")
+        load, hold = num("Ön yükleme", "Preload", f"{F / 1000:.0f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)"), []
     p.save(instances=inst, group="fasteners", density=RHO_STEEL, mass_g=round(body.volume() * RHO_STEEL / 1000, 2),
            material=dict(tr="Çelik 10.9, çinko lamel kaplama", en="Steel 10.9, zinc flake"),
            process=dict(tr="Soğuk şişirilir, dişi haddelenir, ıslah edilip kaplanır", en="Cold headed, thread rolled, quenched and tempered, coated"),
-           fit=dict(tr="M8×25, 24 Nm ile sıkılır (varsayım); sarı çizgi sıkıldığını gösterir, cıvata dönerse çizgi kırılır", en="M8×25, tightened to 24 Nm (assumption); the yellow stripe shows it was done and breaks if the bolt turns"),
-           note=dict(tr="Kapağı gövdeye on cıvata bastırır. Kapağı merkezleyen onlar değil, Ø240 H8/h7 merkezleme çapıdır. Alüminyum çelikten yumuşak olduğu için diş, çapının iki katına yakın derine girer.",
-                     en="Ten of them press the shield to the housing. What centres it is not the bolts but the 240 H8/h7 spigot. Aluminium is softer than steel, so the thread goes in nearly twice its diameter."),
-           data=[num("Cıvata", "Bolt", "M8×25 – 10.9", STD, "EN 1662, ISO 898-1"), num("Sıkma torku", "Tightening torque", "24 Nm", OURS),
-                 num("Ön yükleme", "Preload", f"{F / 1000:.0f} kN", CALC, "VDI 2230, sürtünme 0,12 (varsayım)", "VDI 2230, friction 0.12 (assumed)"),
-                 num("Gövdeye giren diş boyu", "Thread in the housing", f"{Le:.0f} mm", CALC, comma(f"25 − {grip:g} mm; {Le / 8:.1f} × çap"), f"25 − {grip:g} mm; {Le / 8:.1f} × diameter"),
+           fit=dict(tr=f"M8×{L}, 24 Nm ile sıkılır (varsayım); sarı çizgi sıkıldığını gösterir, cıvata dönerse çizgi kırılır", en=f"M8×{L}, tightened to 24 Nm (assumption); the yellow stripe shows it was done and breaks if the bolt turns"),
+           note=note,
+           data=[num("Cıvata", "Bolt", f"M8×{L} – 10.9", STD, "EN 1662, ISO 898-1"), num("Sıkma torku", "Tightening torque", "24 Nm", OURS), load, *hold,
+                 num("Gövdeye giren diş boyu", "Thread in the housing", f"{Le:.0f} mm", CALC, comma(f"{L} − {grip:g} mm; {Le / 8:.1f} × çap"), f"{L} − {grip:g} mm; {Le / 8:.1f} × diameter"),
                  num("Alüminyum dişte kesme gerilmesi", "Shear stress in the aluminium thread", f"{strip:.0f} MPa", CALC, "ön yükten, dişin %75'i taşıyor", "from the preload, 75 % of the thread carrying"),
                  num("Flanş altındaki basınç", "Pressure under the flange", f"{press:.0f} MPa", CALC, "ön yükten", "from the preload"),
                  num("Cıvatada gerilme", "Stress in the bolt", f"{F / As:.0f} MPa", CALC, "ön yük / 36,6 mm² (ISO 898-1); 10.9 akma sınırı 940", "preload / 36.6 mm² (ISO 898-1); 10.9 yields at 940")])
@@ -541,48 +561,6 @@ def hex_socket(part, s, z_top, depth, f, m=48, cone=True):
     b = turn(part, outline([(r + 0.15 + 1.0, z_top + 1.0, None, f), (r + 0.15 - 0.5, z_top - 0.5, None, f), (0.0, z_top - 0.5, None, None), (0.0, z_top + 1.0, None, f)]), m)
     c = turn(part, outline([(s / 2 - 0.05, z_top - depth + 0.4, None, f), (s / 2 - 0.05, z_top - depth, None, f), (0.0, z_top - depth - (s / 2) * tan(radians(30)), None, None), (0.0, z_top - depth + 0.4, None, f)]), m)
     return a + b + c
-
-
-def lock_screw():
-    """ISO 4028 M10 x 16 with a long dog: modelled pointing down -z, its dog's end at z = 0 .. placed radially."""
-    I = interfaces().get("housing", {}).get("stator_lock", {})
-    lk = D.STATOR_LOCK
-    p = Part("lock_screw", tr="Stator tespit vidası", en="Stator set screw")
-    B = Finish(BLACK_OXIDE, COATED, 0.03)
-    f, th = B.on(p), p.face(BLACK_OXIDE, ROLLED_THREAD, params=(1.0,))
-    L, dog, rd, P = 16.0, 5.0, lk["dog_d"] / 2 - 0.07, 1.5
-    m = 96
-    c = [(5.0, L, C(1.05), B), (5.0, dog + 0.95, None, B), (rd + 0.45, dog - 0.05, R(0.35), B), (rd, dog - 0.45, None, B), (rd, 0.0, C(0.4), B), (0.0, 0.0, None, None), (0.0, L, None, B)]
-    body = turn(p, outline(c), m)
-    rod = helicoid(10.0, P, -3 * P, L + 3 * P, m, th)
-    tube = bar(p, 9.0, dog - 0.05, L + 1, th, m, r_in=rd + 0.42)
-    body = body - (tube - rod) - hex_socket(p, 5.0, L, 6.0, f)
-    emit(p, body)
-    bottom = D.SLEEVE_OD / 2 - dog + 0.12                  # the dog stops short of the blind hole's floor, the thread's end short of the sleeve
-    inst = []
-    for a in lk["angles"]:
-        o = np.array([cos(radians(a)), sin(radians(a)), 0.0])
-        inst.append(stand(o * bottom + [0, 0, lk["z"]], o, 20 + a))
-    T = peak_torque()["T"]
-    Ft = T * 1000 / (D.SLEEVE_OD / 2) / len(inst)
-    area = pi / 4 * (2 * rd) ** 2
-    tau = Ft / area
-    bear = Ft / (2 * rd * (dog - 0.8))
-    RP = 260                                               # MPa, EN AW-6082 T6 tube over 5 mm (EN 755-2)
-    crush = len(inst) * 2 * rd * (dog - 0.8) * RP * D.SLEEVE_OD / 2 / 1000
-    p.save(instances=inst, group="fasteners", density=RHO_STEEL, mass_g=round(p.volume() * RHO_STEEL / 1000, 2),
-           material=dict(tr="Çelik 45H, brünir", en="Steel 45H, black oxide"),
-           process=dict(tr="Diş haddelenir, ucu tornalanır, sertleştirilir", en="Thread rolled, dog turned, hardened"),
-           fit=dict(tr="M10×16; ucu gövdeden geçip gömlekteki kör deliğe girer, diş yapıştırıcısıyla kilitlenir (varsayım)", en="M10×16; its dog reaches through the housing into the sleeve's blind hole, secured with threadlocker (assumption)"),
-           note=dict(tr=f"Statoru iki vida mı tutuyor? Torku sac paketinden gömleğe sıkı geçme aktarır. Gömlek ise sökülebilsin diye gövdeye boşlukla girer; dönmesini ve eksen boyunca kaymasını bu iki uç önler. Yükleri küçüktür: delik, motorun en büyük torkunun {crush / T:.0f} katında ezilmeye başlar. Zayıf yanı torkun yön değiştirmesidir, uçlar boşlukları kadar vurur; seri üretimde burada sıkı geçme ya da cıvatalı bir flanş beklenir.",
-                     en=f"Do two screws hold the stator? The shrink fit passes the torque from the core to the sleeve. The sleeve itself slides into the housing with clearance, so that it can come out again; these two dogs keep it from turning and from moving along the axis. Their load is small: the hole starts to yield at {crush / T:.0f} times the motor's peak torque. The weak point is the torque's reversal, when the dogs knock across their clearance; a series motor would have a press fit or a bolted flange here."),
-           data=[num("Vida", "Screw", "M10×16, dog 7 mm", STD, "ISO 4028"),
-                 num("Sıkı geçmenin gömleğe aktarabildiği tork", "Torque the shrink fit can pass to the sleeve", f"{round(core_in_sleeve()['torque_hot'], -2):.0f} Nm", CALC, "en küçük girişim, sıcakken, sürtünme 0,15 (varsayım)", "least interference, hot, friction 0.15 (assumed)"),
-                 num("Gömlekteki deliğin ezilmeye başladığı tork", "Torque at which the sleeve's hole starts to yield", f"{round(crush, -2):.0f} Nm", CALC, comma(f"2 vida × {2 * rd:.2f} × {dog - 0.8:.1f} mm × {RP} MPa (EN 755-2, 6082-T6) × 120 mm"), f"2 screws × {2 * rd:.2f} × {dog - 0.8:.1f} mm × {RP} MPa (EN 755-2, 6082-T6) × 120 mm"),
-                 num(f"Bir vidaya düşen kuvvet, {T:.0f} Nm", f"Force on one screw at {T:.0f} Nm", f"{Ft:.0f} N", CALC, f"{T:.0f} Nm / 120 mm / 2 vida", f"{T:.0f} Nm / 120 mm / 2 screws"),
-                 num("Gömlekteki deliğin yüzey basıncı", "Bearing pressure in the sleeve", f"{bear:.0f} MPa", CALC, comma(f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"), f"{Ft:.0f} N / ({2 * rd:.2f} × {dog - 0.8:.1f} mm)"),
-                 num("Uçtaki kayma gerilmesi", "Shear stress in the dog", f"{tau:.0f} MPa", CALC, comma(f"{Ft:.0f} N / {area:.1f} mm²"), f"{Ft:.0f} N / {area:.1f} mm²")])
-    return p, body
 
 
 # ================================================================================================ the resolver
@@ -1997,6 +1975,9 @@ def sensor_connector():
     return p
 
 
+PLUGS = dict(vent=(12, 9.0), drain=(20, 7.5))          # degrees each has turned when it is tight, mm its end lies below the seat
+
+
 def plugs():
     """What closes the housing's other threads: the pressure-equalising plug on top, the drain plug below."""
     I = interfaces().get("housing", {})
@@ -2007,15 +1988,15 @@ def plugs():
         M = Finish(PA66_GF, MOULDED, 0.2, 2.5)
         f = M.on(p)
         th = p.face(PA66_GF, ROLLED_THREAD)
-        body = turn(p, outline([(6.2, 7.6, R(1.0), M), (8.6, 6.4, R(0.8), M), (8.6, 4.6, R(0.4), M), (7.6, 4.2, None, M), (7.6, 0.0, C(0.2), M), (6.0 - 1.0, 0.0, None, M), (5.0, -1.6, R(0.3), M), (6.0, -2.2, None, M), (6.0, -9.0, C(1.0), M), (3.0, -9.0, C(0.3), M), (3.0, 3.0, None, M), (0.0, 3.0, None, None), (0.0, 7.6, None, M)]), 96)
-        body = body - runout_cutter(p, 12.0, 1.5, -9.0, -1.6, 96, th)
+        body = turn(p, outline([(6.2, 7.6, R(1.0), M), (8.6, 6.4, R(0.8), M), (8.6, 4.6, R(0.4), M), (7.6, 4.2, None, M), (7.6, 0.0, C(0.2), M), (6.0 - 1.0, 0.0, None, M), (5.0, -1.6, R(0.3), M), (5.93, -2.13, None, M), (5.93, -9.0, C(1.0), M), (3.0, -9.0, C(0.3), M), (3.0, 3.0, None, M), (0.0, 3.0, None, None), (0.0, 7.6, None, M)]), 96)
+        body = body - runout_cutter(p, 12.0, 1.5, -9.0, -1.6, 96, th, over=0.3)
         hexa = sink(Shape.rounded([(8.1 / cos(pi / 6) * cos(a), 8.1 / cos(pi / 6) * sin(a)) for a in np.radians(np.arange(6) * 60 + 30)], 0.4), [(-0.2, 4.4, f), (0.0, 4.2, f), (0.0, 1.0, f), (-0.2, 0.8, f)], f)
         slots = [sink(Shape.rounded([(6.6, -1.0), (9.5, -1.0), (9.5, 1.0), (6.6, 1.0)], 0.3), [(0.0, 5.7, f), (0.0, 4.9, f)], f).rotate((0, 0, 45.0 * k)) for k in range(8)]
         body = (body + hexa) - mf.Manifold.batch_boolean(slots, mf.OpType.Add)
         emit(p, body)
         fr = p.face(RUBBER_BLACK, MOULDED, params=(0.08, 1.5))
         oring_mesh(p, fr, 6.55, 0.62, 1.5, 1.28, False, 96)
-        p.save(instances=[stand(v["point"], v["outward"], 12)], group="housing", density=1.36, mass_g=round(p.volume() * 1.36e-3, 2), material=dict(tr="PA66-GF30, ePTFE zar", en="PA66-GF30, ePTFE membrane"), process=dict(tr="Enjeksiyonla kalıplanır", en="Injection moulded"),
+        p.save(instances=[stand(v["point"], v["outward"], PLUGS["vent"][0])], group="housing", density=1.36, mass_g=round(p.volume() * 1.36e-3, 2), material=dict(tr="PA66-GF30, ePTFE zar", en="PA66-GF30, ePTFE membrane"), process=dict(tr="Enjeksiyonla kalıplanır", en="Injection moulded"),
                fit=dict(tr="M12×1,5, 1,5 Nm (varsayım)", en="M12×1.5, 1.5 Nm (assumption)"), note=dict(tr="Motorun iç basıncını dışarıyla eşitler: zarı havayı geçirir, suyu geçirmez. Olmasaydı ısınan motor havayı keçenin dudağından dışarı iter, soğurken içeri su emerdi.", en="Evens out the pressure inside with that outside: its membrane lets air through but no water. Without it the warm motor would push air out past the shaft seal and draw water in as it cooled."),
                data=[num("Diş", "Thread", "M12×1.5", STD, "ISO 68-1")])
         out.append(p)
@@ -2024,8 +2005,8 @@ def plugs():
         p = Part("drain_plug", tr="Tahliye tapası", en="Drain plug")
         Z = Finish(ZINC_FLAKE, COATED, 0.05)
         f, th = Z.on(p), p.face(ZINC_FLAKE, ROLLED_THREAD)
-        body = turn(p, outline([(7.0, 4.6, R(0.6), Z), (7.0, 0.0, C(0.2), Z), (4.3, 0.0, None, Z), (4.3, -1.2, R(0.3), Z), (5.0, -1.7, None, Z), (5.0, -8.5, C(0.8), Z), (0.0, -8.5, None, None), (0.0, 4.6, None, Z)]), 96)
-        body = body - runout_cutter(p, 10.0, 1.0, -8.5, -1.3, 96, th) - hex_socket(p, 5.0, 4.6, 4.0, f)
+        body = turn(p, outline([(7.0, 4.6, R(0.6), Z), (7.0, 0.0, C(0.2), Z), (4.3, 0.0, None, Z), (4.3, -1.2, R(0.3), Z), (4.94, -1.64, None, Z), (4.94, -8.5, C(0.8), Z), (0.0, -8.5, None, None), (0.0, 4.6, None, Z)]), 96)
+        body = body - runout_cutter(p, 10.0, 1.0, -8.5, -1.3, 96, th, over=0.3) - hex_socket(p, 5.0, 4.6, 4.0, f)
         emit(p, body)
         fr = p.face(COPPER, PLAIN)
         w = turn(p, outline([(7.4, 1.0, C(0.1), Finish(COPPER, PLATED, 0.8)), (7.4, 0.0, C(0.1), Finish(COPPER, PLATED, 0.8)), (5.05, 0.0, None, Finish(COPPER, PLATED, 0.8)), (5.05, 1.0, None, Finish(COPPER, PLATED, 0.8))]), 96)
@@ -2034,7 +2015,7 @@ def plugs():
         emit(p2, body.translate((0, 0, 1.0)))
         vb = p2.volume()
         emit(p2, w)
-        p2.save(instances=[stand(v["point"], v["outward"], 20)], group="housing", density=RHO_STEEL, mass_g=round(vb * RHO_STEEL / 1000 + (p2.volume() - vb) * 8.96e-3, 2), material=dict(tr="Çelik, bakır conta pulu", en="Steel, copper sealing washer"), process=dict(tr="Tornalanır, diş haddelenir", en="Turned, thread rolled"),
+        p2.save(instances=[stand(v["point"], v["outward"], PLUGS["drain"][0])], group="housing", density=RHO_STEEL, mass_g=round(vb * RHO_STEEL / 1000 + (p2.volume() - vb) * 8.96e-3, 2), material=dict(tr="Çelik, bakır conta pulu", en="Steel, copper sealing washer"), process=dict(tr="Tornalanır, diş haddelenir", en="Turned, thread rolled"),
                 fit=dict(tr="M10×1, 12 Nm (varsayım); pul her sökümde yenilenir", en="M10×1, 12 Nm (assumption); the washer is renewed each time"), note=dict(tr="Gövdenin en alt noktasındadır: içeri su ya da yağ girdiyse burada birikir ve buradan görülür.", en="Sits at the housing's lowest point: water or oil that got in collects here and is found here."),
                 data=[num("Diş", "Thread", "M10×1", STD, "ISO 68-1")])
         out.append(p2)
@@ -2061,10 +2042,10 @@ def fits():
     put(K.shaft()[0], K.sleeve()[0], K.end_plate("de")[0], K.end_plate("nde")[0], K.slotted_nut("stack")[0], K.tab_washer("stack")[0], K.slotted_nut("resolver")[0], K.tab_washer("resolver")[0])
     for side in ("de", "nde"):
         put(*[v[0] for v in bearing(side)[0].values()])
-    put(lock_screw()[0], resolver_rotor()[0], resolver_stator()[0], resolver_screw()[0], seal_de(), hv_cable(), phase_link()[0], link_bolt()[0], link_cap()[0], window_frame()[0], terminal_block()[0], terminal_nut()[0], terminal_screw()[0], hv_gland()[0], gland_screw()[0], lv_connector())
+    put(shield_bolts("de")[0], *[p for p in plugs() if p.id == "vent_plug"], resolver_rotor()[0], resolver_stator()[0], resolver_screw()[0], seal_de(), hv_cable(), phase_link()[0], link_bolt()[0], link_cap()[0], window_frame()[0], terminal_block()[0], terminal_nut()[0], terminal_screw()[0], hv_gland()[0], gland_screw()[0], lv_connector())
     pairs = [("shaft", "stack_nut", 0), ("shaft", "stack_washer", 0), ("stack_nut", "stack_washer", 1), ("shaft", "resolver_nut", 0), ("shaft", "resolver_washer", 0), ("resolver_nut", "resolver_washer", 1),
              ("shaft", "bearing_de_inner", 0), ("shaft", "bearing_nde_inner", 0), ("shaft", "bearing_de_seal", 1), ("shaft", "seal_de", 0), ("shaft", "resolver_rotor", 0), ("resolver_rotor", "resolver_washer", 0),
-             ("resolver_stator", "resolver_washer", 1), ("resolver_stator", "resolver_nut", 1), ("resolver_stator", "resolver_screw", 0), ("resolver_stator", "lv_connector", 1), ("sleeve", "lock_screw", 1),
+             ("resolver_stator", "resolver_washer", 1), ("resolver_stator", "resolver_nut", 1), ("resolver_stator", "resolver_screw", 0), ("resolver_stator", "lv_connector", 1), ("sleeve", "bolt_de", 1), ("sleeve", "vent_plug", 1),
              ("hv_cable", "phase_link", 1), ("hv_cable", "terminal_nut", 0), ("hv_cable", "terminal_block", 1), ("hv_cable", "hv_gland", 0), ("phase_link", "terminal_block", 1), ("phase_link", "link_bolt", 1),
              ("phase_link", "terminal_nut", 1), ("link_bolt", "terminal_block", 1), ("terminal_nut", "terminal_block", 0), ("terminal_screw", "terminal_block", 0), ("hv_gland", "gland_screw", 0), ("link_bolt", "hv_cable", 1),
              ("window_frame", "terminal_block", 1), ("window_frame", "phase_link", 1), ("window_frame", "link_bolt", 1),
@@ -2086,7 +2067,7 @@ def main(which=()):
     gaps = "--gaps" in which
     which = [w for w in which if not w.startswith("--")]
     todo = {"bearing_de": lambda: report_bearing("de", gaps), "bearing_nde": lambda: report_bearing("nde", gaps),
-            "bolt_de": lambda: say(shield_bolts("de")[0]), "bolt_nde": lambda: say(shield_bolts("nde")[0]), "lock_screw": lambda: say(lock_screw()[0]),
+            "bolt_de": lambda: say(shield_bolts("de")[0]), "bolt_nde": lambda: say(shield_bolts("nde")[0]),
             "resolver_rotor": lambda: say(resolver_rotor()[0]), "resolver_stator": lambda: say(resolver_stator()[0]), "resolver_screw": lambda: say(resolver_screw()[0]),
             "wave_spring": lambda: say(wave_spring()), "seal_de": lambda: say(seal_de()), "orings": lambda: [say(p) for p in orings()],
             "cover_bolts": lambda: [say(p) for p in cover_bolts()], "coolant_port": lambda: say(coolant_port()[0]),

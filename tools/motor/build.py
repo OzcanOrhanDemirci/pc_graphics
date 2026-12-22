@@ -5,7 +5,7 @@ small export a few more; the full sweep over currents and angles is em_night.py'
     python tools/motor/build.py            everything
     python tools/motor/build.py parts      the parts alone
     python tools/motor/build.py field      the field and the stress alone (they need numpy, scipy, numba)
-    python tools/motor/build.py run        the motor at work: losses, heat, trembling, the field at its duties; after the full
+    python tools/motor/build.py run        the motor at work: losses, heat, hold, trembling, the field at its duties; after the full
                                            sweep (field.py --sweep), whose solved states it reads (RUNNING.md)
 
 $MOTOR_GEN writes the files into another folder than the scene's.
@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PARTS = ["cores.py", "machined.py", "castings.py", "bought.py", "winding.py", "winding_geom.py", "stage.py"]
 FIELD = ["field.py --quick", "stress.py --export", "verify.py"]
-RUN = ["run_map.py", "thermal.py", "vibration.py", "run_field.py"]
+RUN = ["run_map.py", "thermal.py", "hold.py", "vibration.py", "run_field.py"]
 
 
 def run(name):

@@ -679,7 +679,7 @@ PARTS = dict([
     ("pin_*", "winding"), ("weld_*", "winding"), ("jumper_*", "winding"), ("star_bar", "winding"), ("sensor_connector*", "housing"), ("sensor_*", "winding"), ("liner", "liner"),
     ("lead_*", "leads"), ("phase_link", "terminals"), ("link_*", "terminals"), ("terminal_block", "terminals"), ("terminal_nut", "terminals"),
     ("terminal_screw", "terminals"), ("window_frame", "terminals"), ("hv_cable", "cable"), ("hv_gland", "housing"), ("gland_screw", "housing"),
-    ("stator_*", "stator_iron"), ("sleeve", "sleeve"), ("oring_sleeve", "sleeve"), ("lock_screw", "sleeve"), ("coolant_port", "coolant"),
+    ("stator_*", "stator_iron"), ("sleeve", "sleeve"), ("oring_sleeve", "sleeve"), ("coolant_port", "coolant"),
     ("housing", "housing"), ("terminal_cover", "housing"), ("oring_terminal", "housing"), ("bolt_terminal", "housing"), ("drain_plug", "housing"),
     ("vent_plug", "housing"), ("lv_connector", "resolver_stator"), ("shield_de", "shield_de"), ("bolt_de", "shield_de"), ("dowel_*", "shield_de"),
     ("shield_nde", "shield_nde"), ("bolt_nde", "shield_nde"), ("wave_spring", "shield_nde"), ("resolver_cover", "shield_nde"), ("bolt_resolver", "shield_nde"),

@@ -1,7 +1,7 @@
 """Scene "motor": what comes off a lathe, a mill and a grinder.
 
     shaft                          threads as real helices, DIN 5480 involute spline, grinding undercuts, tab slots
-    sleeve                         the cooling sleeve with its milled helical channel, o-ring grooves, lock holes
+    sleeve                         the cooling sleeve with its milled helical channel, o-ring grooves and the flange that holds the stator
     end_plate_de, end_plate_nde    balancing discs
     stack_nut, stack_washer        M45x1.5 nut and its tab washer
     resolver_nut, resolver_washer  M24x1.5 likewise
@@ -12,6 +12,7 @@ The first half of the file is the workshop bought.py uses too: solids are built 
 a thread's helicoid, an outline sunk along a profile) and cut with Manifold; every vertex carries the exact normal of
 the surface it came from and every triangle the face it belongs to, through all the cuts.
 """
+import json
 import sys
 from math import acos, asin, atan, atan2, ceil, cos, degrees, hypot, pi, radians, sin, sqrt, tan
 
@@ -21,7 +22,7 @@ import numpy as np
 import dims as D
 import lamination as LAM
 from cores import A_ALU, A_STEEL, E_ALU, PACK_FIT, comma, coolant_path, core_in_sleeve, num, peak_torque, thousands
-from pmesh import (AL_WROUGHT, BLACK_OXIDE, BORED, COATED, CUT_EDGE, DRILLED, FACE_MILLED, GROUND, PLAIN, ROLLED_THREAD,
+from pmesh import (AL_WROUGHT, BLACK_OXIDE, BORED, COATED, CUT_EDGE, DRILLED, FACE_MILLED, GEN, GROUND, PLAIN, ROLLED_THREAD,
                    STEEL, TURNED, Part, load, rot_z)
 
 RHO_STEEL, RHO_ALU = 7.85, 2.70
@@ -318,7 +319,8 @@ class Shape:
 def sink(shape, levels, f_floor, f_top=None):
     """A solid between offsets of an outline: levels = [(offset, z, face)], each joined to the next by a ruled strip that
     belongs to the first one's face; an offset is measured along the outline's normals. Consecutive levels of one fillet
-    can pass 'smooth' normals: (offset, z, face, (nd, nz)) with the normal's outward and axial share at that level."""
+    can pass 'smooth' normals: (offset, z, face, (nd, nz)) with the normal's outward and axial share at that level. A face
+    may be a function of the shape that gives one for every stretch of the outline, where the cutter's way needs its own."""
     shape = shape.fit_for(sorted({float(q[0]) for q in levels}))
     k = len(shape.p)
     VV, NN, TT, FF, base = [], [], [], [], 0
@@ -338,7 +340,8 @@ def sink(shape, levels, f_floor, f_top=None):
         N = np.concatenate([np.c_[shape.n * q[0], np.full(k, q[1])] for q in (na, nb)])
         N /= np.linalg.norm(N, axis=1, keepdims=True)
         T = np.concatenate([np.stack([i, j, j + k], 1), np.stack([i, j + k, i + k], 1)])
-        VV.append(V), NN.append(N), TT.append(orient(V, N, T) + base), FF.append(np.full(2 * k, a[2]))
+        f = a[2](shape) if callable(a[2]) else np.full(k, a[2])
+        VV.append(V), NN.append(N), TT.append(orient(V, N, T) + base), FF.append(np.tile(f, 2))
         base += 2 * k
     for q, f, last in ((levels[0], f_top if f_top is not None else f_floor, False), (levels[-1], f_floor, True)):
         p = shape.p + shape.n * q[0]
@@ -731,7 +734,9 @@ def shaft_checks():
 
 # ================================================================================================ the cooling sleeve
 SLEEVE = dict(od=239.93,          # 240 f7 (-0.050/-0.096): its middle, so that the clearance in the housing is there
-              groove_d=235.10, groove_w=4.0, floor_r=1.5, port_r=7.75, edge=0.3, lock_d=7.05, pull=(60.0, 180.0, 300.0))
+              groove_d=235.10, groove_w=4.0, floor_r=1.5, port_r=7.75, edge=0.3, pull=(60.0, 180.0, 300.0), vent_d=8.0,
+              recess_d=240.036,   # 240 H8 (+0.072/0): its middle
+              inside=0.15)        # the flange's outline stays so far inside the housing's, and the shield's so far inside the flange's: an even step at both joints
 
 
 def channel_cutter(part, m, faces):
@@ -855,7 +860,37 @@ def coolant(flow=10.0):
                 dT_per_kW=1000 / (rho * flow / 60000 * cp), litres=A * L * 1e3, flow=flow)
 
 
+def flange_outline(inside, tol=0.0015):
+    """The outline of the housing's end face, `inside` of it: points and normals from the casting's own distance function,
+    as far apart as a chord error of `tol` allows."""
+    from castings import R_EDGE, outline_housing as f
+    e = 1e-4
+    grad = lambda q: np.array([f(q[0] + e, q[1]) - f(q[0] - e, q[1]), f(q[0], q[1] + e) - f(q[0], q[1] - e)])
+
+    def onto(q):
+        for _ in range(6):
+            g = grad(q)
+            g /= np.linalg.norm(g)
+            q = q - (f(*q) + inside) * g
+        return q, g
+    a = radians(D.SHIELD_BOLT_ANGLE0 + 180.0 / D.SHIELD_BOLTS)               # between two bolts: the plain ring
+    q, n = onto(R_EDGE * np.array([cos(a), sin(a)]))
+    P, N, ds, way = [q], [n], 0.5, 0.0
+    while way < 2 * pi:
+        while True:
+            q1, n1 = onto(q + ds * np.array([-n[1], n[0]]))
+            if np.linalg.norm(q1 - q) * acos(min(1.0, n @ n1)) / 8 <= tol:
+                break
+            ds *= 0.7
+        way += atan2(q[0] * q1[1] - q[1] * q1[0], q @ q1)
+        q, n = q1, n1
+        P.append(q), N.append(n)
+        ds = min(1.3 * ds, 5.0)
+    return Shape(np.array(P[:-1]), np.array(N[:-1]))
+
+
 def sleeve():
+    from castings import VENT
     p = Part("sleeve", tr="Soğutma gömleği", en="Cooling sleeve")
     T = Finish(AL_WROUGHT, TURNED, 0.16, 0.8, 1.6)
     Tf = Finish(AL_WROUGHT, TURNED, 0.12, 0.4, 1.6)
@@ -863,12 +898,17 @@ def sleeve():
     Bo = Finish(AL_WROUGHT, BORED, 0.12, 0.8, 1.6)
     ro, ri = SLEEVE["od"] / 2, D.SLEEVE_ID / 2
     z0, z1 = D.SLEEVE_Z
+    fl = D.SLEEVE_FLANGE
+    f0, f1 = fl["z"]
+    rs, blank = SLEEVE["recess_d"] / 2, 145.0
+    assert abs(f1 - fl["recess"] - z1) < 1e-9, "the tube ends on the floor of the flange's recess"
     rg, w = SLEEVE["groove_d"] / 2, SLEEVE["groove_w"] / 2
-    c = [(ro - 1.0, z1, C(0.3), Tf), (ro, z1 - 1.0 / tan(radians(20)), R(1.0), T)]
+    c = [(blank, f1, None, T), (blank, f0, None, Tf), (ro, f0, R(0.6), T)]
     for zg in (D.ORING_Z[1], D.ORING_Z[0]):
         c += [(ro, zg + w, R(0.2), Tg), (rg, zg + w, R(0.4), Tg), (rg, zg - w, R(0.4), Tg), (ro, zg - w, R(0.2), T)]
     c += [(ro, z0 + 1.0 / tan(radians(20)), R(1.0), Tf), (ro - 1.0, z0, C(0.3), Tf),
-          (ri + 0.9, z0, C(0.3), Bo), (ri, z0 + 0.9 / tan(radians(15)), R(2.0), Bo), (ri, z1 - 0.9 / tan(radians(15)), R(2.0), Bo), (ri + 0.9, z1, C(0.3), Tf)]
+          (ri + 0.9, z0, C(0.3), Bo), (ri, z0 + 0.9 / tan(radians(15)), R(2.0), Bo), (ri, z1 - 0.9 / tan(radians(15)), R(2.0), Bo), (ri + 0.9, z1, C(0.3), Tf),
+          (rs, z1, R(0.4), Bo), (rs, f1, C(0.5), Tf)]
     m = 408
     body = turn(p, outline(c), m)
     # the channel: each stretch of its floor has the frame the cutter ran in there, whole feeds long
@@ -888,16 +928,42 @@ def sleeve():
         t = np.array([-sin(thm) * cos(beta), cos(thm) * cos(beta), sin(beta)])
         return p.face(AL_WROUGHT, FACE_MILLED, origin=o, axis=(cos(thm), sin(thm), 0), xdir=t, params=(D.CHANNEL_W / 2, feed, D.CHANNEL_W, 1.6), seed=77)
     cut, info = channel_cutter(p, m, (edge, wall, floor, stretch))
-    # blind holes for the two lock screws' dogs, flat-bottomed
-    lk = D.STATOR_LOCK
-    fw = p.face(AL_WROUGHT, PLAIN)
     tools = [cut]
-    for a in lk["angles"]:
-        e = np.array([cos(radians(a)), sin(radians(a)), 0])
-        ff = p.face(AL_WROUGHT, FACE_MILLED, origin=e * (R0 - lk["depth"]) + [0, 0, lk["z"]], axis=e, xdir=(0, 0, 1), params=(lk["dog_d"] / 2, 0.05, 7.0, 1.6))
-        s = Shape.circle(SLEEVE["lock_d"] / 2)
-        tools.append(radial(sink(s, [(0.4 + 1.0, R0 + 1.0, edge), (0.0, R0 - 0.4, fw), *fillet_levels(0.0, R0 - lk["depth"], 0.2, fw, 4)], ff), a, lk["z"]))
-    # three M6 threads in the drive end face to pull the sleeve out of the housing again
+    # the flange is turned round and then milled to the housing's outline by the side of an end mill, 0.3 mm a turn: its marks
+    # stand upright, and each stretch of the outline has the frame the mill ran in there
+    fw = p.face(AL_WROUGHT, PLAIN)
+
+    def milled(shape):
+        q, n = shape.p, shape.n
+        step = np.linalg.norm(np.roll(q, -1, 0) - q, axis=1)
+        bend = np.arccos(np.clip(np.einsum("ij,ij->i", n, np.roll(n, -1, 0)), -1, 1))
+        out, first, run, turned = np.zeros(len(q), int), 0, 0.0, 0.0
+        for i in range(len(q)):
+            run, turned = run + step[i], turned + bend[i]
+            if run > 25.0 or turned > radians(30) or i == len(q) - 1:
+                k = (first + i + 1) // 2 % len(q)
+                out[first:i + 1] = p.face(AL_WROUGHT, FACE_MILLED, origin=(*q[k], (f0 + f1) / 2), axis=(*n[k], 0), xdir=(-n[k][1], n[k][0], 0), params=(400.0, 0.3, 2000.0, 1.6), seed=78)
+                first, run, turned = i + 1, 0.0, 0.0
+        return out
+    b = 0.4
+    inside = sink(flange_outline(SLEEVE["inside"]), [(-b - 1.0, f1 + 1.0, fw), (0.0, f1 - b, milled), (0.0, f0 + b, fw), (-b - 1.0, f0 - 1.0, fw)], fw)
+    tools.append(bar(p, blank + 2, f0 - 1.0, f1 + 1.0, fw, 96, r_in=122.0) - inside)
+    # the shield's bolts pass through it
+    for k in range(D.SHIELD_BOLTS):
+        a = D.SHIELD_BOLT_ANGLE0 + 360.0 / D.SHIELD_BOLTS * k
+        o = (D.SHIELD_BOLT_PCD / 2 * cos(radians(a)), D.SHIELD_BOLT_PCD / 2 * sin(radians(a)), 0.0)
+        close = a in fl["close"]
+        r, ch = (fl["close_d"] if close else fl["hole_d"]) / 2, 0.3 if close else 0.5
+        fh = Finish(AL_WROUGHT, BORED, 0.10, 0.4, 0.8, origin=o) if close else Finish(AL_WROUGHT, DRILLED, 0.16, 3.2, origin=o)
+        fc = Finish(AL_WROUGHT, TURNED, 0.08, 0.4, 1.6, origin=o)
+        tools.append(turn(p, outline([(r + ch + 1.0, f1 + 1.0, None, fc), (r, f1 - ch, None, fh), (r, f0 + ch, None, fc), (r + ch + 1.0, f0 - 1.0, None, fc),
+                                      (0.0, f0 - 1.0, None, None), (0.0, f1 + 1.0, None, fc)]), 64).translate(o))
+    # the inside breathes through the plug on top of the housing: a hole lines up with it
+    r, o, up = SLEEVE["vent_d"] / 2, (VENT["x"], 0.0, VENT["z"]), (0.0, 1.0, 0.0)
+    fh, fc = Finish(AL_WROUGHT, DRILLED, 0.12, 3.2, origin=o, axis=up), Finish(AL_WROUGHT, TURNED, 0.08, 0.4, 1.6, origin=o, axis=up)
+    tools.append(radial(turn(p, outline([(r + 1.5, ro + 1.1, None, fc), (r, ro - 0.4, None, fh), (r, ri + 0.2, None, fc), (r + 1.2, ri - 1.0, None, fc),
+                                         (0.0, ri - 1.0, None, None), (0.0, ro + 1.1, None, fc)]), 64), 90.0, VENT["z"]))
+    # three M6 threads in the drive end face to pull the stator out of the housing again
     th = p.face(AL_WROUGHT, ROLLED_THREAD)
     for a in SLEEVE["pull"]:
         fh = Finish(AL_WROUGHT, DRILLED, 0.1, 3.2, origin=(115 * cos(radians(a)), 115 * sin(radians(a)), 0))
@@ -1173,17 +1239,34 @@ def save_shaft(p):
               num("Keçe altındaki yüzey hızı, 18 000 d/dk", "Surface speed under the seal at 18 000 rpm", f"{pi * station('seal')[2] / 1000 * 300:.0f} m/s", CALC, comma(f"π × {station('seal')[2]:g} mm × 300 d/s"), f"π × {station('seal')[2]:g} mm × 300 rev/s")])
 
 
+def stator_hold():
+    """How the shield's ten bolts hold the stator by its flange (run_hold.json, hold.py). Every card that says so reads it here:
+    Nm at which the faces slip, expected and with the weakest clamping (friction 0.12); one bolt's preload, N (least, usual, most)
+    and what of it clamps the faces once they have settled; Hz of the stator turning in its hold; um the faces may slide in a dead short."""
+    h = dict(slips=2372.3, slips_least=1253.4, preload=(12538.9, 16979.8, 24986.4), clamp=15206.9, hz=1337.9, before_hz=497.4, slide_um=14.1)      # the solution of 2026-12-22
+    f = GEN / "run_hold.json"
+    if f.exists():
+        d = json.loads(f.read_text(encoding="utf-8"))
+        j = d["after"]["joint"]
+        h = dict(slips=j["slip_Nm"]["usual_expected"], slips_least=j["slip_Nm"]["usual_least"], preload=tuple(j["preload_N"][k] for k in ("least", "usual", "most")),
+                 clamp=j["clamp_N"]["usual_room"], hz=d["after"]["natural_hz"][0], before_hz=d["before"]["natural_hz"][0], slide_um=d["short_circuit"]["faces_slide_um"]["usual_least"])
+    return h
+
+
 def save_sleeve(p, info):
-    i, f, w = p.check(), core_in_sleeve(), coolant()
+    i, f, w, h, T = p.check(), core_in_sleeve(), coolant(), stator_hold(), peak_torque()["T"]
     return p.save(
         group="stator", density=RHO_ALU, mass_g=round(i["volume_mm3"] * RHO_ALU / 1000, 1), material=dict(tr="EN AW-6082 T6 boru", en="EN AW-6082 T6 tube"),
-        process=dict(tr="Borudan tornalanır, soğutma kanalı dört eksenli tezgâhta Ø13 parmak frezeyle (R1,5 köşeli) açılır",
-                     en="Turned from tube; the channel is milled on a four-axis machine with a 13 mm end mill (1.5 corner radius)"),
-        fit=dict(tr=comma(f"İçine stator paketi sıkı geçer (Ø220 H7/u6, girişim {f['lo']:.3f}–{f['hi']:.3f} mm); kendisi gövdeye boşlukla girer (Ø240 H8/f7), sızdırmazlığı iki o-ring sağlar"),
-                 en=f"The stator core is shrunk into it (220 H7/u6, {f['lo']:.3f}–{f['hi']:.3f} mm); the sleeve itself slides into the housing (240 H8/f7) and seals on two o-rings"),
-        note=dict(tr="Statorun ısısını soğutma suyuna verir. Su gövdenin sol altından girer, statorun çevresinde altı turdan fazla dolanır ve sağ alttan çıkar; tek bir yolu olduğu için hiçbir bölgeyi atlayamaz.",
-                  en="Hands the stator's heat to the coolant, which enters at the lower left, goes round the stator more than six times and leaves at the lower right; there is only one path, so it cannot bypass any region."),
-        data=[num("Basınç kaybı", "Pressure loss", f"{w['dp_bar']:.2f} bar", CALC, "Haaland sürtünmesi, bobin eki ve iki dönüş", "Haaland friction, coil surcharge and two turns"),
+        process=dict(tr="Kalın etli borudan flanşıyla tek parça tornalanır; flanşın çevresi ve soğutma kanalı dört eksenli tezgâhta frezelenir (kanal Ø13 parmak freze, R1,5 köşeli)",
+                     en="Turned from thick-walled tube in one piece with its flange; the flange's outline and the channel are milled on a four-axis machine (channel: 13 mm end mill, 1.5 corner radius)"),
+        fit=dict(tr=comma(f"İçine stator paketi sıkı geçer (Ø220 H7/u6, girişim {f['lo']:.3f}–{f['hi']:.3f} mm); kendisi gövdeye boşlukla girer (Ø240 H8/f7), suyu iki o-ring tutar. Flanşı gövde ile ön kapak arasında on M8 ile sıkılır; iki deliği dardır (Ø8,1 H9), statorun açısını onlar verir"),
+                 en=f"The stator core is shrunk into it (220 H7/u6, {f['lo']:.3f}–{f['hi']:.3f} mm); the sleeve itself slides into the housing (240 H8/f7) and seals on two o-rings. Its flange is clamped between the housing and the drive-end shield by ten M8; two of the holes are close to their bolts (8.1 H9) and give the stator's angle"),
+        note=dict(tr=f"Statorun ısısını suya, torkunu kapağa verir. Neden flanş? İki vidanın ucuyla tutulan bir stator iki noktaya dayanır, yumuşak bir yaya asılı gibi sallanır ve tork yön değiştirince boşluğu kadar çarpar. Flanşı ise on cıvata iki yüzün arasında sıkar: boşluk kalmaz. Seri üretimde de böyle yapılır (BMW i3; Oak Ridge, FY2016 raporu, s. 200). En kötü kısa devrede, cıvatalar en zayıf sıkılmışken, yüzler {h['slide_um']:.0f} µm kayabilir.",
+                  en=f"Hands the stator's heat to the coolant and its torque to the shield. Why a flange? A stator held by the tips of two screws rests on two points, swings as on a soft spring and knocks across its play when the torque turns round. Ten bolts clamp the flange between two faces, and no play is left. Series motors do it so (BMW i3; Oak Ridge, FY2016 report, p. 200). In the worst short circuit, with the weakest clamping, the faces may slide {h['slide_um']:.0f} µm."),
+        data=[num("Flanşın kaymadan tuttuğu tork", "Torque the flange holds without slipping", f"{round(h['slips'], -2):.0f} Nm", CALC,
+                  f"on M8, yüzlerde sürtünme 0,12 (varsayım); en zayıf sıkmayla {round(h['slips_least'], -1):.0f} Nm. Motorun en büyük torku {T:.0f} Nm", f"ten M8, friction 0.12 between the faces (assumed); {round(h['slips_least'], -1):.0f} Nm with the weakest clamping. The motor's peak torque is {T:.0f} Nm"),
+              num("Statorun eksen çevresindeki kendi salınımı", "The stator's own swing about its axis", f"{round(h['hz'], -1):.0f} Hz", CALC, f"motor dişli kutusuna bağlı sayıldı; iki vidayla {round(h['before_hz'], -1):.0f} Hz olurdu", f"the motor taken as bolted to its gearbox; with two screws it would be {round(h['before_hz'], -1):.0f} Hz"),
+              num("Basınç kaybı", "Pressure loss", f"{w['dp_bar']:.2f} bar", CALC, "Haaland sürtünmesi, bobin eki ve iki dönüş", "Haaland friction, coil surcharge and two turns"),
               num("Isı geçiş katsayısı", "Heat transfer coefficient", f"{thousands(w['alpha'], -2)} W/m²K", CALC, "Dittus-Boelter, helis ekiyle", "Dittus-Boelter with the coil's factor"),
               num("Debi", "Flow", f"{w['flow']:.0f} l/min", OURS, "50/50 su-glikol", "50/50 water-glycol"),
               num("Suyun hızı", "Speed of the coolant", f"{w['v']:.1f} m/s", CALC, "debi / kesit", "flow / section"),

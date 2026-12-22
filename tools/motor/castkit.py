@@ -854,34 +854,36 @@ class Cutters:
         self._add(revolved(prof, o, axis, tol))
         return w
 
-    def tapped(self, origin, axis, th, major=None, through=None, seg=56):
+    def tapped(self, origin, axis, th, major=None, through=None, seg=56, brk=None, start=0.0, play=0.0):
         """A tapped hole: countersink, a real helical thread, the core hole below it with the drill's point.
-        th: dict(thread, pitch, minor, core, drill, depth, csk). through: the drill goes on to this depth instead."""
+        th: dict(thread, pitch, minor, core, drill, depth, csk). through: the drill goes on to this depth instead. brk: how
+        far the edge is broken where the core hole comes out. start: where round the axis (radians, from frame(axis)) a
+        groove's middle comes by half a pitch below the face; play: how far each flank stands off the nominal one."""
         import pmesh as P
         o = tuple(origin)
         major_r = (float(th["thread"][1:].split("x")[0]) if major is None else major) / 2
         minor_r, core_r, csk_r = th["minor"] / 2, th["core"] / 2, th["csk"] / 2
         pitch = th["pitch"]
         t_thr = self.book.add(self.mat, P.ROLLED_THREAD, o, axis, params=(pitch,), kind="free", brk=0.0)
-        t_dri = self.book.add(self.mat, P.DRILLED, o, axis, params=(0.16, 3.2), kind="cyl", data=(o, axis, core_r))
+        t_dri = self.book.add(self.mat, P.DRILLED, o, axis, params=(0.16, 3.2), kind="cyl", data=(o, axis, core_r), brk=brk)
         t_csk = self._turned(o, axis, 0.08, 0.4, 1.6, 2, 0.7071, 0.7071)
         depth_thread, drill = th["depth"], through if through is not None else th["drill"]
         zc = csk_r - core_r                                      # the 90 degree countersink ends here
-        h0, h1 = -zc, -depth_thread
+        h0, h1 = 0.4 * pitch, -depth_thread                      # the thread runs out through it, as the tap does
         # the wall is a grid whose rows follow the helix: five to a pitch, along the crests, flanks and roots (60 degree
         # flanks, the root an eighth of the pitch wide). One turn on, a row has become the fifth next.
-        flank = (major_r - core_r) / math.sqrt(3.0) / pitch
-        ph = np.array([0.0, 0.5 - 1 / 16 - flank, 0.5 - 1 / 16, 0.5 + 1 / 16, 0.5 + 1 / 16 + flank])
+        flank, half = (major_r - core_r) / math.sqrt(3.0) / pitch, 1 / 16 + play / pitch
+        ph = np.array([0.0, 0.5 - half - flank, 0.5 - half, 0.5 + half, 0.5 + half + flank])
         turns = int(math.ceil((h0 - h1) / pitch)) + 2
         lines = np.concatenate([ph + q for q in range(-turns - 1, 2)])
         deep = np.tile(np.array([0.0, 0.0, 1.0, 1.0, 0.0]), turns + 3)
         k = len(lines)
         lev = np.arange(seg) / seg
-        H = h0 + (lines[None, :] + lev[:, None]) * pitch
+        H = (lines[None, :] + lev[:, None]) * pitch
         a = 2 * math.pi * lev
         ids = np.empty((seg + 1, k), np.int64)
         pts = []
-        cs, sn = np.cos(a), np.sin(a)
+        cs, sn = np.cos(a + start), np.sin(a + start)
         for c in range(seg):
             for q in range(k):
                 if (H[c, q] <= h1 + 1e-6 and q > 0) or (H[c, q] >= h0 - 1e-6 and q > 0 and H[c, q - 1] >= h0 - 1e-6):
@@ -897,9 +899,8 @@ class Cutters:
         n = len(pts)
         ring = np.stack([cs, sn], 1)
         low = np.c_[core_r * ring, np.full(seg, -drill)]
-        up = np.c_[(csk_r + 2.0) * ring, np.full(seg, 2.0)]
-        Vv = np.concatenate([np.array(pts), low, up, [[0, 0, -drill - core_r / math.tan(math.radians(59))]], [[0, 0, 2.0]]])
-        i_low, i_up, i_tip, i_cap = n, n + seg, n + 2 * seg, n + 2 * seg + 1
+        Vv = np.concatenate([np.array(pts), low, [[0, 0, -drill - core_r / math.tan(math.radians(59))]], [[0, 0, h0]]])
+        i_low, i_tip, i_cap = n, n + seg, n + seg + 1
         T, tg = [], []
         j = np.arange(seg)
         jn = (j + 1) % seg
@@ -912,9 +913,8 @@ class Cutters:
             quads(ids[:-1, q], ids[1:, q], ids[1:, q + 1], ids[:-1, q + 1], t_thr)
         bot, top = ids[:-1, 0], ids[:-1, k - 1]
         quads(i_low + j, i_low + jn, bot[jn], bot, t_dri)
-        quads(top, top[jn], i_up + jn, i_up + j, t_csk)
         T.append(np.stack([i_low + jn, i_low + j, np.full(seg, i_tip)], 1)); tg.append(np.full(seg, t_dri))
-        T.append(np.stack([i_up + j, i_up + jn, np.full(seg, i_cap)], 1)); tg.append(np.full(seg, t_csk))
+        T.append(np.stack([top, top[jn], np.full(seg, i_cap)], 1)); tg.append(np.full(seg, t_csk))
         T, tg = np.concatenate(T), np.concatenate(tg)
         if self.mirror:
             Vv[:, 1] *= -1
@@ -922,6 +922,7 @@ class Cutters:
         F = frame(axis)
         V, N, T = flat_split(Vv @ F + np.asarray(o, float), T, 28.0, tg)
         self._add((V, N, T, tg))
+        self._add(revolved([(0, -zc - 0.3, t_csk), (core_r - 0.3, -zc - 0.3, t_csk), (csk_r + 2.0, 2.0, t_csk), (0, 2.0, t_csk)], o, axis))
         return t_thr
 
     def through(self, origin, axis, r, length, cham0=0.5, cham1=0.5, feed=0.16, ra=3.2, over=3.0):
@@ -1553,7 +1554,8 @@ class Marks:
             P -= d[:, None] * nn
         side = np.array([-s, c, 0.0])
         rng = np.random.default_rng(seed)
-        rough = np.interp(np.arange(n) * 0.35, np.arange(0, n * 0.35 + 3, 1.3), rng.random(int(n * 0.35 / 1.3) + 4))
+        at = np.arange(0, n * 0.35 + 3, 1.3)
+        rough = np.interp(np.arange(n) * 0.35, at, rng.random(len(at)))
         hh, ww = H * (0.45 + 0.8 * rough), 0.5 * w * (0.8 + 0.4 * rough)
         cols = [P - 0.25 * nn - 1.2 * ww[:, None] * side, P - 0.25 * nn + 1.2 * ww[:, None] * side,
                 P + hh[:, None] * nn + ww[:, None] * 0.7 * side, P + hh[:, None] * nn - ww[:, None] * 0.7 * side]

@@ -645,7 +645,7 @@ into its sheets. Turned back, the motor goes together and runs again.
 
 ![The scene on the screen: at the left the motor's efficiency map, speed along, torque up for driving and down for braking, the running motor's own point walking over it from full load down into braking; at the right the motor itself, a quarter of it cut open](docs/images/motor-verim.jpg)
 
-- **Built from its dimensions.** 613 pieces of 81 kinds, all made by script from one table of dimensions, with real threads, a real
+- **Built from its dimensions.** 611 pieces of 80 kinds, all made by script from one table of dimensions, with real threads, a real
   spline, press fits and clearances. No model file, nothing downloaded. Every piece says what it is made of, how it is made and how it
   sits, and each number on its card is marked as standard, published, assumed or computed by us.
 - **Processes instead of textures.** Every triangle knows how its surface was made (turned, milled, ground, die cast and blasted,

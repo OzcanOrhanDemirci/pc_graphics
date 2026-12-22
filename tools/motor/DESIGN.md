@@ -68,14 +68,18 @@ no advertising. Turkish with its own letters (ç, ğ, ı, ö, ş, ü). A value t
 
 ## Truths the parts must agree on
 
-- The stator core goes into the cooling sleeve with a shrink fit; the sleeve slides into the housing on two o-rings;
-  each end shield is centred by its spigot and held by ten M8 bolts; the bearings are pressed on the shaft and slide in
+- The stator core goes into the cooling sleeve with a shrink fit; the sleeve slides into the housing on two o-rings and
+  ends in a flange, one piece with it, that lies between the housing and the DE shield. The shield's ten bolts clamp it
+  there, and that friction holds the stator against its torque (`hold.py`); housing, flange and shield share one outline.
+- Each end shield is centred by its spigot (the DE one in the flange's recess) and held by ten M8 bolts, longer at the
+  DE by the flange; the bearings are pressed on the shaft and slide in
   the shields; the wave spring in the NDE shield preloads both. The DE bearing is held axially between the shaft's
   shoulder and the shield's shoulder.
 - Taking apart: resolver cover, resolver stator, the resolver's nut and rotor; the terminal lid, the phase lugs; NDE
   bolts, NDE shield; DE bolts, then the DE shield and the rotor together out towards +z; shield off the bearing, bearings
   off with a puller, stack nut, end plates, the four packs, the magnets out of their pockets axially; the sleeve with
-  the stator out of the housing, the core out of the sleeve; and then the factory line backwards: the welds part, the pin
+  the stator out of the housing towards +z, the only way its flange leaves open (the leads pass the bore within r 118),
+  the core out of the sleeve; and then the factory line backwards: the welds part, the pin
   ends untwist, the hairpins leave the slots axially towards +z, the liners after them, the stack opens into sheets.
 - So nothing may lock what has to slide: the winding's crown (+z) must be free to leave through the core's bore side and
   slots only axially; the welded ends (-z), once untwisted and straight, must pass through the lined slots.

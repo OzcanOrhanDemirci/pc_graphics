@@ -6,7 +6,7 @@
 
 ## Şu an
 - **2026-12-22 · Sahne 14 "Motor": ilk bütün hâl.** Galeride **14 Motor** (vurgu `#D98A4E`). Elektrikli bir arabanın çekiş
-  motoru, kendi tasarımımız: 613 parça ölçülerinden kurulur, tekerlek onu usta sırasıyla söker, sonra fabrika hattını tersine
+  motoru, kendi tasarımımız: 611 parça ölçülerinden kurulur, tekerlek onu usta sırasıyla söker, sonra fabrika hattını tersine
   işletir. Işık yolları canlı izlenir (DLSS Ray Reconstruction); manyetik alan ve rotor gerilmesi kendi sonlu
   elemanlarımızla çözüldü, ölçülmüş 2004 Prius motoruyla farkı sahnede yazar. Özcan'ın yönü bekleniyor. Durum, ölçümler ve
   NE DOĞRULANMADI `docs/motor/DURUM.md`'de.
