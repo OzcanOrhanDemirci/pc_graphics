@@ -808,7 +808,7 @@ ASSUMED = dict(
         "Keçenin öbür yanında dişli kutusunun yağı var, 80 °C; keçe kuru çalışsa yanardı",
         "Sargı reçineyle doyurulmuş; telle demir arasındaki ince boşlukta reçine ve hava karışık (0,12 W/mK)",
         "Sacların preste kesilmesi ve gömleğin sıkması demir kaybını 1,3 katına çıkarır",
-        "Eviricinin anahtarlaması kayıpları %3 artırır (aynı sınıftan bir motorda ölçülen: %2-4)",
+        "Eviricinin akımdaki dalgası hesaplandı, frekansı 10 kHz sayıldı. 16 kHz olsa mıknatıslar römorklu yokuşta sınırına 23 değil 32 dakikada varır, o yol yine orada biter",
         "Akım, istenen torku en az toplam kayıpla verecek açıda (800 V ve 500 A içinde)",
         "Her halka çevresi boyunca tek sıcaklıkta; suyun ısınması gömlek boyunca izlenir",
         "Literatürde aralığı olan her değer aralığın ortasından alındı, hiçbiri sonuca göre ayarlanmadı"],
@@ -816,7 +816,7 @@ ASSUMED = dict(
         "Beyond the seal stands the gearbox's oil at 80 C; a lip running dry would burn",
         "The winding is soaked in resin; in the thin play between wire and iron resin and air are mixed (0.12 W/mK)",
         "Punching the sheets and the sleeve's grip raise the iron's loss 1.3 times",
-        "The inverter's switching adds 3 % to the losses (measured on a motor of the class: 2 to 4 %)",
+        "The ripple the inverter leaves in the current is computed, its frequency taken as 10 kHz. At 16 kHz the magnets would reach their limit on the hill with the trailer in 32 minutes instead of 23, and that road would still end there",
         "The current stands at the angle that gives the torque for the least total loss (within 800 V and 500 A)",
         "Each ring has one temperature round its circumference; the coolant's warming is followed along the sleeve",
         "Every value with a range in the literature is taken from the middle of it, none is fitted to an outcome"])

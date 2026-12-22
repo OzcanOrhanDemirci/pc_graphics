@@ -512,6 +512,7 @@ void MotorRun::reset() {
     omega_ = torque_ = drag_ = amps_ = gamma_ = accel_ = time_ = warming_ = 0.0;
     rate_ = heldBack_ = 1.0;
     short_ = 0.0;
+    setOut();
     heldBy_.clear();
     watts_.clear();
     if (heat.ok()) {
@@ -804,6 +805,12 @@ void MotorRun::step(double dt) {
         if (hold < heldBack_) heldBack_ += (hold - heldBack_) * (1.0 - std::exp(-h / kCutBack));
         else if (give > heldBack_) heldBack_ += (give - heldBack_) * (1.0 - std::exp(-h / kGiveBack));
         heldBy_ = heldBack_ < 0.985 ? (by.empty() ? heldBy_ : by) : "";
+    }
+    if (on_) {
+        const double g = duties[size_t(duty)].grade;
+        since_ += h;
+        height_ += kmh() / 3.6 * h * g / std::sqrt(1.0 + g * g);
+        if (lasted_ <= 0.0 && cutBack()) lasted_ = since_, climbed_ = height_;
     }
     angle_ += omega_ * dt / slowNow_;
     if (angle_ > 6.283185307179586 * 9000.0) angle_ -= 6.283185307179586 * 9000.0;   // (whole turns of the cages, the balls and the car's wheels too)

@@ -97,12 +97,13 @@ public:
 
     bool load(const std::string& root, const std::string& dir);   // dir: where the run_ files lie
     // (whatever the button changes is seen in true time from its first instant, however far the clock had hurried)
-    void start() { on_ = true, trueTime(); }
+    void start() { on_ = true, trueTime(), setOut(); }
     void stop() { on_ = false, trueTime(); }
     void take(int road) {
         if (road == duty || road < 0 || road >= int(duties.size())) return;
         duty = road;
         trueTime();
+        setOut();
     }
     void reset();                       // standing, at the coolant's temperature
     bool on() const { return on_; }
@@ -124,6 +125,10 @@ public:
     double heldBack() const { return heldBack_; }    // 1: the full torque; less: cut back for a temperature
     const std::string& heldBy() const { return heldBy_; }
     bool cutBack() const { return on_ && heldBack_ < 0.97 && short_ > 0.5; }   // and it is less than the road asks for
+    // how long this road was borne before the torque was first cut back below what it asks (the motor's own seconds; 0: it has
+    // not been), and how far up it had led by then (m)
+    double lasted() const { return lasted_; }
+    double climbed() const { return climbed_; }
     // the current of phase k (0 U, 1 V, 2 W) at the angle shown, over the 500 A rating's peak
     double phase(int k) const;
 
@@ -183,6 +188,7 @@ private:
     double omega_ = 0.0, torque_ = 0.0, drag_ = 0.0, amps_ = 0.0, gamma_ = 0.0, angle_ = 0.0;
     double rate_ = 1.0, slowNow_ = 500.0, time_ = 0.0, accel_ = 0.0, heldBack_ = 1.0, warming_ = 0.0;
     double restT_ = 65.0, short_ = 0.0;
+    double since_ = 0.0, height_ = 0.0, lasted_ = 0.0, climbed_ = 0.0;
     std::string heldBy_;
     std::vector<double> mapRpm_, mapTorque_, maxTorque_, minTorque_, vibRpm_, vibTorque_;
     std::map<std::string, RunTable> tables_;                  // I_rms, gamma_deg, loss.<name>, vib.<name>, force.<name>
@@ -201,6 +207,7 @@ private:
     double yield_ = 420.0;
 
     void trueTime() { rate_ = 1.0, warming_ = 0.0; }
+    void setOut() { since_ = height_ = lasted_ = climbed_ = 0.0; }
     Strain strain(const RunHeat::Limit& l) const;
     double maxTorque(double rpm) const, minTorque(double rpm) const;   // at the air gap
     double gapTorque() const { return torque_ + drag_; }      // the field's own: the shaft gets it less the rotor's losses

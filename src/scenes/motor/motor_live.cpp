@@ -60,15 +60,15 @@ public:
             {L("Çalışan motor", "The motor at work"),
              L("Bir arabayı dört yolda yürütür, beşincide test tezgâhında tam yükte çalışır. Her kayıp yeriyle hesaplanır, yaklaşık 900 düğümlü bir ısı ağı "
                "her karede ilerler, mıknatısların her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tam yükte bakır sargı yirmi saniyede sınırına "
-               "yaklaşır, motorun elektroniği gücü kısar.",
+               "yaklaşır, römorklu yokuşta mıknatıslar yarım saate varmadan; motorun elektroniği gücü kısar.",
                "It drives a car along four roads and in the fifth runs on a test bench at full load. Every loss is computed at its place, a heat network of some 900 "
                "nodes moves on with every frame, and the magnets' pull on each tooth and the iron's answer are found. At full load the copper winding nears its limit "
-               "in twenty seconds and the drive cuts the power.")},
+               "in twenty seconds, on the hill with a trailer the magnets within half an hour, and the drive cuts the power.")},
             {L("Ne kadar doğru?", "How right is it?"),
              L("Ölçülmüş motorlara uygulandı. 2004 Prius: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek. 2012 Leaf: 80 kW'ta bir saat sonra "
-               "en sıcak yer 136 °C ölçülmüş, bizde 130. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
+               "en sıcak yer 136 °C ölçülmüş, bizde 130. Verimi Prius'ta ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyoruz. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
                "Put to measured motors. The 2004 Prius: with nothing adjusted, peak torque 8.9% high on average. The 2012 Leaf: 136 °C measured at the hottest "
-               "place after an hour at 80 kW, 130 by our method. All comparisons and assumptions are behind key 0 in the scene.")},
+               "place after an hour at 80 kW, 130 by our method. The Prius's efficiency comes out 1.0 points too high at heavy load and 6.5 at light load. All comparisons and assumptions are behind key 0 in the scene.")},
             {L("Hareket eden parçada ışık", "Light on parts that move"),
              L("Parçalar hareket ettiği için üstlerine ışık pişirilmez. Her karede ışık yolları OptiX ile yeniden izlenir, kareleri NVIDIA DLSS Ray "
                "Reconstruction birleştirir. Salonun kendi ışığı açılışta bir kez hesaplanır.",
@@ -143,15 +143,18 @@ public:
             for (const Json& page : a_.checks)
                 for (const Json& c : page["checks"].items) {
                     if (c["id"].text() != "prius_map_loss") continue;
-                    const double heavy = c["regions"]["heavy_gt_200Nm"]["eff_pts"]["mean"].number(), light = c["regions"]["light_le_40Nm"]["eff_pts"]["mean"].number();
-                    const auto trNum = [](double v) {
-                        std::string s = std::to_string(std::round(v * 10.0) / 10.0).substr(0, 3);
+                    const double heavy = c["regions"]["heavy_gt_200Nm"]["eff_pts"]["mean"].number(), light = c["regions"]["light_le_40Nm"]["eff_pts"]["mean"].number(),
+                                 rest = c["left_at_light_load"]["up_to_3900_rpm_Nm"][1].number();
+                    const auto enNum = [](double v) { return std::to_string(std::round(v * 10.0) / 10.0).substr(0, 3); };
+                    const auto trNum = [&](double v) {
+                        std::string s = enNum(v);
                         std::replace(s.begin(), s.end(), '.', ',');
                         return s;
                     };
-                    map_.note[0] = "Hafif yükte iyimser olabilir: aynı yöntem, ölçülmüş bir Prius motorunun verimini hafif yükte " + trNum(light) + ", ağır yükte " + trNum(heavy) + " puan fazla buldu (0 tuşu).";
-                    map_.note[1] = "It may flatter at light load: the same method put a measured Prius motor's efficiency " + std::to_string(light).substr(0, 3) + " points too high at light load, " +
-                                   std::to_string(heavy).substr(0, 3) + " at heavy load (key 0).";
+                    map_.note[0] = "Hafif yükte iyimser: aynı yöntem, ölçülmüş bir Prius motorunun verimini ağır yükte " + trNum(heavy) + ", hafif yükte " + trNum(light) + " puan fazla buldu. Hafif yükte eksik kalan, her hızda aynı " +
+                                   trNum(rest) + " Nm'lik bir sürtünme; nedenini bilmiyoruz. Eviricinin frekansı 10 kHz sayıldı (0 tuşu).";
+                    map_.note[1] = "It flatters at light load: the same method put a measured Prius motor's efficiency " + enNum(heavy) + " points too high at heavy load and " + enNum(light) + " at light load. What is missing there is a drag of " +
+                                   enNum(rest) + " Nm, the same at every speed; we do not know its cause. The inverter is taken as switching at 10 kHz (key 0).";
                 }
             a_.pose(0.0f, 0.0f, true);
             a_.bakeRoom();
@@ -734,6 +737,13 @@ public:
         if (cut) {
             const MotorRun::Strain h = r.holding();
             if (h.share > 0.0) s += big(h.name[lang]) + " " + say(h.value, 0) + L(" °C, sınırı ", " °C, limit ") + say(h.limit, 0) + L(": motorun elektroniği gücü kısıyor. ", ": the drive cuts the power back. ");
+            // on a hill, what it bore before that: the magnets warm for many minutes, and a real road ends some time
+            const RunDuty& road = r.duties[size_t(r.duty)];
+            if (road.grade > 0.0 && r.lasted() > 90.0) {
+                const std::string min = say(std::round(r.lasted() / 60.0), 0), up = say(std::round(r.climbed() / 100.0) * 100.0, 0), now = say(std::round(r.kmh()), 0);
+                s += lang ? "It bore this hill for " + min + " minutes, a climb of " + up + " metres; now it goes up at " + now + " km/h. "
+                          : "Bu yokuşa " + min + " dakika dayandı: " + up + " metre tırmanış. Şimdi saatte " + now + " kilometreyle çıkıyor. ";
+            }
         }
         // a view of its own says what it shows; the metal says what is nearest its limit
         const int v = a_.R.params.view;
@@ -753,7 +763,7 @@ public:
             struct From {
                 double w;
                 const char *tr, *en;
-            } from[3] = {{r.value("loss_copper"), "bakırda", "the copper"}, {r.value("loss_iron"), "sac paketlerinde", "the steel sheets"}, {r.value("loss_rubbing"), "rulmanlarla keçenin sürtünmesinde", "the rubbing of bearings and seal"}};
+            } from[3] = {{r.value("loss_copper"), "bakırda", "the copper"}, {r.value("loss_iron"), "saclarda ve mıknatıslarda", "the steel sheets and the magnets"}, {r.value("loss_rubbing"), "rulmanlarla keçenin sürtünmesinde", "the rubbing of bearings and seal"}};
             std::sort(from, from + 3, [](const From& x, const From& y) { return x.w > y.w; });
             if (a_.working() && std::isfinite(from[0].w) && from[0].w > 1.0) {
                 s += L("Isı en çok ", "Most of the heat arises in ") + std::string(lang ? from[0].en : from[0].tr);
