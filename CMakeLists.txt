@@ -132,6 +132,7 @@ add_library(pc_core OBJECT
     src/scenes/dag/dag_live.cpp
     src/scenes/motor/motor_parts.cpp
     src/scenes/motor/motor_renderer.cpp
+    src/scenes/motor/motor_run.cpp
     src/scenes/motor/motor_sequence.cpp
     src/scenes/motor/motor_app.cpp
     src/scenes/motor/motor_live.cpp
