@@ -85,6 +85,10 @@ same moment and enlarged by the same factor, which stands between them. The pull
 right it stands. Braking: left it strikes. Below each half its number (swing, force on a screw, slip safety). One button, "Tutuş: önce /
 sonra"; the motor he takes apart is the mended one, and the step "Stator gövdeden" can show the old one too.
 
+The line between the halves names its source (the 2016 BMW i3 taken apart at Oak Ridge National Laboratory: a stator built like ours, held by
+a flange), and the left half says plainly why ours was weak: two points, a soft spring, play. If the calculation does not bear the
+flange out, Jarvis hears what it showed before another cure is chosen.
+
 *In the scene:* parts `housing`, `sleeve`, `lock_screw` exist twice (new names in `gen`), a part belongs to both holds or to one; the
 instance mask gets a bit for each hold; a pixel's half chooses the mask, the eye (each half its own middle) and the row of `bend`.
 Counts, cards, sequence, README numbers (613) follow.
@@ -100,6 +104,10 @@ drive does about it, and one line **"Sürücü ilk şunu fark eder"**. True ones
 | **A phase opens** | the field solver with i_U = 0, i_V = -i_W (the eighth of the motor still repeats): torque over the turn, tooth forces; the vibration tables for it | torque pulses to nothing eight times a turn, mean at most 1/sqrt 3 for the same peak current; the drive sees it within a turn of the field and switches off; what the shaft and the stator feel until then |
 | **A magnet weakens** | the whole ring, no symmetry left (the independent solver has that mesh; ours does an eighth): one pole's magnets at 70 % | a pull to one side that turns with the rotor (N, and what the bearings and the shaft make of it), less voltage at rest, more current for the same torque; the two parallel paths no longer equal, a current circles between them |
 | **A bearing wears** | the ball's passing frequencies exactly; the housing's answer to a blow; the friction's heat | frequencies are true, the size comes from the measured 6206 below; last, and left out if it cannot be shown truly |
+
+*What is only calculated says so on the screen, in plain Turkish:* the water stopping and the sideways pull of one weak pole have no
+published measurement to be held against ("Bu yalnız hesap: ölçülmüş bir örneğini bulamadık"). The bearing says that its size was measured
+on a small motor with steel balls.
 
 *Protections* are said as what such drives do in general, with a source each, never as a fact about a make of car.
 
