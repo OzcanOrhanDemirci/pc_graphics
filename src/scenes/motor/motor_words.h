@@ -91,7 +91,7 @@ private:
     };
     const Tones& tones(float3 color, const MotorParams& p);
     std::vector<Tones> known_;
-    float daylight(float3 at, float3 n) const;
+    float daylight(float3 at, float3 n, int sides) const;
     std::vector<Gpu> gpu_;
     std::vector<int> shown_;           // the objects there are, in the file's order (the later ones lie over the earlier)
     std::vector<MWord> words_;

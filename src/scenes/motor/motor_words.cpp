@@ -156,8 +156,8 @@ const MotorWords::Tones& MotorWords::tones(float3 color, const MotorParams& p) {
     return known_.back();
 }
 
-// the light the scene's lamps, all of them on and nothing in their way, throw on a small plane; from its brighter side
-float MotorWords::daylight(float3 at, float3 n) const {
+// the light the scene's lamps, all of them on and nothing in their way, throw on a small plane: on its front, or on the brighter of two
+float MotorWords::daylight(float3 at, float3 n, int sides) const {
     float side[2] = {0.0f, 0.0f};
     const int G = 12;
     const auto rim = [](float x, float soft) { return soft > 0.0f ? smoothstepf(0.0f, soft, 1.0f - std::fabs(x)) : 1.0f; };
@@ -171,7 +171,7 @@ float MotorWords::daylight(float3 at, float3 n) const {
             if (cl > 0.0f) side[cs > 0.0f ? 0 : 1] += each * rim(a, l.soft) * rim(b, l.soft) * std::fabs(cs) * cl / (r2 * r2);
         }
     }
-    return std::max(side[0], side[1]);
+    return sides > 1 ? std::max(side[0], side[1]) : side[0];
 }
 
 // ------------------------------------------------------------------------------------------------ to the card
@@ -316,7 +316,7 @@ bool MotorWords::prepare(OptixDeviceContext context, cudaStream_t s, MotorParams
         // the lamps' share, the same on every face of the plinth while all of them shine: a word turned away from them, or in a shadow, or
         // under lamps turned down has less
         const float cx = 0.5f * (a.lo.x + a.hi.x), cy = 0.5f * (a.lo.y + a.hi.y);
-        w.lit = a.lit * share / std::clamp(daylight(make_float3(m[0] * cx + m[1] * cy + m[3], m[4] * cx + m[5] * cy + m[7], m[8] * cx + m[9] * cy + m[11]), make_float3(m[2], m[6], m[10])), 0.5f, 3.0f);
+        w.lit = a.lit * share / std::clamp(daylight(make_float3(m[0] * cx + m[1] * cy + m[3], m[4] * cx + m[5] * cy + m[7], m[8] * cx + m[9] * cy + m[11]), make_float3(m[2], m[6], m[10]), a.sides), 0.5f, 3.0f);
         w.show = std::min(f.show, 1.0f);
         w.reveal = std::min(f.reveal, 1.0f);
         w.soft = a.soft;
