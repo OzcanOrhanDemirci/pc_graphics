@@ -195,8 +195,6 @@ template <class T> void MotorWords::Buffer<T>::free() {
 bool MotorWords::read(const std::string& path, std::string& error) {
     if (!readWords(path, all, error)) return false;
     now.assign(all.size(), MotorWordNow());
-    triangles = 0;
-    for (const auto& w : all) triangles += w.idx.size();
     return true;
 }
 

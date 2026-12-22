@@ -207,7 +207,7 @@ void MotorApp::applyLook() {
     p.saturation = cfg.f("saturation", 1.1f);
     p.contrast = cfg.f("contrast", 1.1f);
     R.words.exposure = std::exp2(cfg.f("exposure", 0.0f));
-    R.words.share = cfg.f("words.lamps", 0.7f);
+    R.words.share = cfg.f("words.lamps", 0.6f);
     p.ambient = cfg.v3("ambient", make_float3(0.1f, 0.1f, 0.1f));
     p.debug = cfg.i("debug", 0);
     p.roomLo = cfg.v3("room.lo", make_float3(-5000, 0, -3500));

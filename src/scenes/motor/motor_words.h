@@ -56,8 +56,7 @@ public:
     float pitch = 5.0f;                // the light's grid (mm)
     float exposure = 1.0f;             // the scene's own, at which the colours are meant
     std::vector<MLight> lamps;         // the scene's, as they are when nobody turns them down
-    float share = 0.7f;                // .. and the share of full light they make then
-    size_t triangles = 0;
+    float share = 0.6f;                // .. and the share of full light they make then
 
     bool read(const std::string& path, std::string& error);
     bool on() const { return !all.empty(); }
