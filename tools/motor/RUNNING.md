@@ -28,7 +28,8 @@ game panel: numbers live in plain sentences, on the cards, and in the scales bes
 ## The load: a car on a road
 
 Mass 1,850 kg (rotating parts add 5 %), rolling resistance 0.010, drag area 0.57 m2, air 1.2 kg/m3, wheel radius 330 mm, one
-gear 9:1 at 97 %: all assumed, of the class such a motor drives. Speed in rpm = km/h x 72.34. Duties, held as steady states:
+gear 9:1 at 97 %: all assumed, of the class such a motor drives. Speed in rpm = km/h x 72.34. Duties, held as steady states. The hill is a
+test load we chose, 28 km at 10 %, and no road that exists; the scene says so:
 
 | id | what | rpm | Nm |
 |---|---|---|---|

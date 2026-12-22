@@ -42,8 +42,8 @@
    "error_pct": -23.5857,
    "source": "ORNL/TM-2006/423 (2006), Table B-1, pp. 70-85; Table 2.8 of ORNL/TM-2007/190",
    "text": {
-    "tr": "428 noktada kaybı az, verimi ortalama 3,1 puan fazla buluyoruz: ağır yükte (200 Nm'nin üstü) 1,0, hafif yükte (40 Nm'ye kadar) 6,5 puan. Testin akımıyla hesaplayınca hafif yükte eksik kalan, dakikada 3.900 tura kadar her hızda hemen hemen aynı: 1,5 Nm'lik bir sürtünme. Elektrikten gelen bir kayıp hızla büyürdü; bu yağ, kaplin ya da ölçü aletinin sıfırı olabilir. Hangisi olduğunu bilmiyoruz, hesabı ona uydurmadık",
-    "en": "Over 428 points we find too little loss, and efficiency 3.1 points too high on average: 1.0 at heavy load (above 200 Nm), 6.5 at light load (up to 40 Nm). With the test's own current, what is missing at light load is nearly the same at every speed up to 3,900 rpm: a drag of 1.5 Nm. A loss of the electricity's would grow with the speed; this may be the oil, the coupling or the instrument's zero. We do not know which, and nothing was adjusted to it"
+    "tr": "428 noktada kaybı az, verimi ortalama 3,1 puan fazla buluyoruz: ağır yükte (200 Nm'nin üstü) 1,0, hafif yükte (40 Nm'ye kadar) 6,5 puan. Testin akımıyla hesaplayınca hafif yükte eksik kalan, dakikada 3.900 tura kadar her hızda hemen hemen aynı: 1,5 Nm'lik bir sürtünme. Sacın kaybı olamaz: aynı motor akımsız dönerken ölçülen demir kaybı orada 0,6 Nm'yi geçmiyor. Yağ, kaplin ya da ölçü aletinin sıfırı olabilir; hangisi olduğunu bilmiyoruz, hesabı ona uydurmadık",
+    "en": "Over 428 points we find too little loss, and efficiency 3.1 points too high on average: 1.0 at heavy load (above 200 Nm), 6.5 at light load (up to 40 Nm). With the test's own current, what is missing at light load is nearly the same at every speed up to 3,900 rpm: a drag of 1.5 Nm. It cannot be the sheets: the iron loss measured on the same motor turning without current stays under 0.6 Nm there. It may be the oil, the coupling or the instrument's zero; we do not know which, and nothing was adjusted to it"
    },
    "left_at_light_load": {
     "by_speed_Nm": {

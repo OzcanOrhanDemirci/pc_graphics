@@ -29,7 +29,7 @@ public:
     MotorRenderer R;
     std::vector<MotorPartInfo> parts;
     std::vector<MotorInstance> insts;
-    int pieces = 0;                        // the motor's own, put together
+    int pieces = 0, sheets = 0;            // the motor's own, as a parts list counts them: no weld seams, a stack by its sheets
     // the computed field: one entry an operating point (assets/motor/gen/field.json)
     struct Load {
         std::string name;

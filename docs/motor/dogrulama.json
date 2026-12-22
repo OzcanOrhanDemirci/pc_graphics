@@ -23,8 +23,8 @@
    "error_pct": -6.78401e-05,
    "source": "Zhu, Howe, Bolte, Ackermann, IEEE Trans. Magn. 29(1), 124-135, 1993, https://doi.org/10.1109/20.195557",
    "text": {
-    "tr": "Kâğıt üstünde kesin çözümü olan bir makinede hava aralığı alanının temel bileşeni; bütün eğri boyunca fark % 0,00",
-    "en": "The air-gap field's fundamental in a machine whose exact solution is known; along the whole curve the difference is 0.00 %"
+    "tr": "Kâğıt üstünde kesin çözümü olan bir makinede hava aralığı alanının temel bileşeni; bütün eğri boyunca fark %0,01'in altında",
+    "en": "The air-gap field's fundamental in a machine whose exact solution is known; along the whole curve the difference stays under 0.01 %"
    },
    "curve": {
     "angle_deg": [
@@ -332,8 +332,8 @@
   {
    "id": "prius_peak",
    "name": {
-    "tr": "2004 Prius motoru: ölçülmüş tork",
-    "en": "2004 Prius motor: measured torque"
+    "tr": "2004 Prius motoru: ölçülmüş tepe tork",
+    "en": "2004 Prius motor: measured peak torque"
    },
    "value": 377.333,
    "value_kind": "computed",
@@ -343,8 +343,8 @@
    "error_pct": 11.2092,
    "source": "ORNL/TM-2004/185 rev. 2007, Fig. 9-10, https://www.osti.gov/servlets/purl/921782",
    "text": {
-    "tr": "Oak Ridge'in söküp ölçtüğü motor, kilitli rotor, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe torkun ortalama farkı % 8,9. Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta biz 0,92 T buluyoruz, onlar 0,745 T ölçtü",
-    "en": "The motor Oak Ridge took apart and measured, rotor locked, 250 A; nothing adjusted. Over seven currents the peak torque differs by 8.9 % on average. The main cause: in the motor the magnets give less flux than their material data say; we find 0.92 T in the gap, they measured 0.745 T"
+    "tr": "Oak Ridge'in söküp ölçtüğü motor (2007 düzeltmesi), rotoru kilitli, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe tork ortalama %8,9 yüksek. Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta bizde 0,92 T, ölçümde 0,745 T. Kendi motorumuz da böyle yanılıyorsa tepe torku 350 değil, yaklaşık 320 Nm'dir",
+    "en": "The motor Oak Ridge took apart and measured (2007 revision), rotor locked, 250 A; nothing adjusted. Over seven currents the peak is 8.9 % high on average. Main cause: once built in, the magnets give less flux than their data say; 0.92 T in the gap by ours, 0.745 T measured. If ours errs alike, its peak torque is not 350 but about 320 Nm"
    },
    "table": [
     {
@@ -803,8 +803,8 @@
    "error_pct": 4.81889,
    "source": "ORNL/TM-2004/185 rev. 2007, Fig. 9-10, https://www.osti.gov/servlets/purl/921782",
    "text": {
-    "tr": "Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (x 0,860), torktan hiçbir şey alınmadı. Yedi akımda tepe torkun ortalama farkı % 1,7, 161 noktada farkın karekök ortalaması 9,5 Nm: doyma ve relüktans torku doğru çözülüyor",
-    "en": "The magnets' strength taken from the voltage measured without current alone (x 0.860), nothing from the torque. Over seven currents the peak differs by 1.7 % on average, over 161 points the root mean square of the difference is 9.5 Nm: saturation and reluctance torque are solved right"
+    "tr": "Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (× 0,86), torktan hiçbir şey alınmadı. Yedi akımda tepe torkun ortalama farkı %1,7, 161 noktada farkın karekök ortalaması 9,5 Nm: hesabın kalanı, doyma ve relüktans torku, ölçüme yakın",
+    "en": "The magnets' strength taken from the voltage measured without current alone (× 0.86), nothing from the torque. Over seven currents the peak differs by 1.7 % on average, over 161 points the root mean square of the difference is 9.5 Nm: the rest of the calculation, saturation and reluctance torque, lies close to the measurement"
    },
    "table": [
     {
@@ -1258,7 +1258,7 @@
    "source": "ORNL/TM-2004/185 rev. 2007, Fig. 13; ORNL/TM-2004/247, Table 3.4",
    "text": {
     "tr": "6.000 d/dk'da akımsız, fazlar arası etkin gerilim, 25 °C. Onların aralıkta ölçtüğü akı da bizimkinden aynı oranda düşük; mıknatısların yerinde tam mıknatıslanmamış olması ve iki uçtan kaçan akı olası nedenler",
-    "en": "Line voltage without current at 6,000 rpm, rms, 25 C. The flux they measured in the gap is lower than ours by the same share; magnets not fully magnetised in place and flux lost at the two ends are the likely causes"
+    "en": "Line voltage without current at 6,000 rpm, rms, 25 °C. The flux they measured in the gap is lower than ours by the same share; magnets not fully magnetised in place and flux lost at the two ends are the likely causes"
    },
    "peak_V": 969.164,
    "measured_peak_V": 850.0,
@@ -1278,7 +1278,7 @@
    "error_pct": 0.00753214,
    "source": "Arkkio 1987, https://urn.fi/urn:nbn:fi:tkk-001267",
    "text": {
-    "tr": "Aralıktaki enerjinin türevi ile Arkkio'nun hacim integrali; otuz rotor konumunda en büyük fark % 0,019",
+    "tr": "Aralıktaki enerjinin türevi ile Arkkio'nun hacim integrali; otuz rotor konumunda en büyük fark %0,019",
     "en": "The derivative of the gap's energy against Arkkio's volume integral; largest difference over thirty rotor positions 0.019 %"
    }
   },
@@ -1381,8 +1381,8 @@
    "error_pct": 0.00142169,
    "source": "NGSolve 6.2.2608, TU Wien, https://ngsolve.org",
    "text": {
-    "tr": "Aynı anın torku, bizim yazmadığımız açık bir çözücüde: bütün makine, 235.085 üçgen, akı bağlarında en büyük fark % 0,20",
-    "en": "The torque of the same instant in an open solver we did not write: the whole machine, 235,085 triangles. Largest difference in the flux linkages 0.20 %"
+    "tr": "Aynı anın torku, bizim yazmadığımız açık bir çözücüde. Çizim ve malzeme ikisinde de bizim: çözücümüzü sınar, motoru değil. Akı bağlarında en büyük fark %0,20",
+    "en": "The torque of the same instant in an open solver we did not write. Drawing and materials are ours in both: it tests our solver, not the motor. Largest difference in the flux linkages 0.20 %"
    },
    "operating_point": {
     "I_rms_A": 500.0,
@@ -1448,7 +1448,7 @@
    "source": "Timoshenko, Goodier, Theory of Elasticity, art. 32",
    "text": {
     "tr": "Rotorun boyunda delikli diskin 18.000 d/dk'da delik kenarındaki çevre gerilmesi; delik büyümesi 14,61 µm, formül 14,61 µm",
-    "en": "Hoop stress at the bore of a plain ring of the rotor's size at 18,000 rpm; bore growth 14.61 um, by the formula 14.61 um"
+    "en": "Hoop stress at the bore of a plain ring of the rotor's size at 18,000 rpm; bore growth 14.61 µm, by the formula 14.61 µm"
    }
   },
   {

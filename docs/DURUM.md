@@ -6,10 +6,10 @@
 
 ## Şu an
 - **2026-12-22 · Sahne 14 "Motor": ilk bütün hâl.** Galeride **14 Motor** (vurgu `#D98A4E`). Elektrikli bir arabanın çekiş
-  motoru, kendi tasarımımız: 611 parça ölçülerinden kurulur, tekerlek onu usta sırasıyla söker, sonra fabrika hattını tersine
-  işletir. Işık yolları canlı izlenir (DLSS Ray Reconstruction); manyetik alan ve rotor gerilmesi kendi sonlu
-  elemanlarımızla çözüldü, ölçülmüş 2004 Prius motoruyla farkı sahnede yazar. Özcan'ın yönü bekleniyor. Durum, ölçümler ve
-  NE DOĞRULANMADI `docs/motor/DURUM.md`'de.
+  motoru, kendi tasarımımız, hiç üretilmedi: 446 parça ve 1.000 sac ölçülerinden kurulur, tekerlek onu usta sırasıyla
+  söker, sonra fabrika hattını tersine işletir. Işık yolları canlı izlenir (DLSS Ray Reconstruction); manyetik alan ve
+  rotor gerilmesi kendi sonlu elemanlarımızla çözüldü, ölçülmüş 2004 Prius motoruyla farkı sahnede yazar. Özcan'ın yönü
+  bekleniyor. Durum, ölçümler ve NE DOĞRULANMADI `docs/motor/DURUM.md`'de.
 - **2026-11-29 · Sahne 2 "Fener" revizyonu kapandı.** Sahnenin sanat yönetimi zirvesi için gözden geçirme (brief ve
   günlük `docs/fener/REVIZYON.md`, durum `docs/fener/DURUM.md`). Yolculuk, oyuncu ve fareyle bakış kalktı: iki sabit
   çekim, Space ya da B ile sert kesme, açılışta pişen temiz kare (TAA, birikim, kareden kareye rastgelelik yok). Deniz FFT

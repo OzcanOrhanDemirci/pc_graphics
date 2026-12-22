@@ -20,6 +20,7 @@ read as the diameter: only then do the tooth (8.8 mm), the yoke (20.1 mm) and th
 come out. The corners of the magnet pocket and the shallow notches in the rim are measured off the drawing, +-0.1 mm.
 Nothing here is fitted to the measured torque.
 """
+import json
 import sys
 from math import asin, cos, degrees, pi, radians, sin, sqrt
 
@@ -192,7 +193,7 @@ def gap_field(m):
 
 def entries(f=1.3):
     """The rows of dogrulama.json: first as the published data stand, then with the magnets set by the voltage."""
-    from verify import entry
+    from verify import F, entry
     src = "ORNL/TM-2004/185 rev. 2007, Fig. 9-10, https://www.osti.gov/servlets/purl/921782"
     tr = lambda x, n=1: f"{x:.{n}f}".replace(".", ",")
     m = Prius(f)
@@ -209,26 +210,31 @@ def entries(f=1.3):
               (("M235-35A", dict(sheet="M235-35A")), ("M300-35A", dict(sheet="M300-35A")), ("magnets at 60 C", dict(temperature=60.0)), ("stacking 0.94", dict(stacking=0.94)))}
     size = float(np.sqrt(np.mean([np.array(MEASURED[I]) ** 2 for I in ours])))
     c = lambda o: {str(i): v for i, v in o.items()}
+    # our own motor's peak torque, and what it would be if it erred alike (its magnets 0.86 as strong, solved: 323 Nm, the same)
+    top = json.loads((F.GEN / "field.json").read_text(encoding="utf-8"))["rating"]["peak_torque_Nm"]
+    top, own = 10 * round(top / 10), 10 * round(top / (1 + mean / 100) / 10)
     return [
-        entry("prius_peak", "2004 Prius motoru: ölçülmüş tork", "2004 Prius motor: measured torque", big["ours_peak_Nm"], big["measured_peak_Nm"], "Nm", big["error_pct"],
+        entry("prius_peak", "2004 Prius motoru: ölçülmüş tepe tork", "2004 Prius motor: measured peak torque", big["ours_peak_Nm"], big["measured_peak_Nm"], "Nm", big["error_pct"],
               "published measurement", src,
-              f"Oak Ridge'in söküp ölçtüğü motor, kilitli rotor, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe torkun ortalama farkı % {tr(mean)}. "
-              f"Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta biz {tr(gap, 2)} T buluyoruz, onlar 0,745 T ölçtü",
-              f"The motor Oak Ridge took apart and measured, rotor locked, 250 A; nothing adjusted. Over seven currents the peak torque differs by {mean:.1f} % on average. "
-              f"The main cause: in the motor the magnets give less flux than their material data say; we find {gap:.2f} T in the gap, they measured 0.745 T",
+              f"Oak Ridge'in söküp ölçtüğü motor (2007 düzeltmesi), rotoru kilitli, 250 A; hiçbir şey ayarlanmadan. Yedi akımda tepe tork ortalama %{tr(mean)} yüksek. "
+              f"Asıl neden mıknatısların motorda, malzeme verisinden az akı vermesi: aralıkta bizde {tr(gap, 2)} T, ölçümde 0,745 T. "
+              f"Kendi motorumuz da böyle yanılıyorsa tepe torku {top:.0f} değil, yaklaşık {own:.0f} Nm'dir",
+              f"The motor Oak Ridge took apart and measured (2007 revision), rotor locked, 250 A; nothing adjusted. Over seven currents the peak is {mean:.1f} % high on average. "
+              f"Main cause: once built in, the magnets give less flux than their data say; {gap:.2f} T in the gap by ours, 0.745 T measured. "
+              f"If ours errs alike, its peak torque is not {top:.0f} but about {own:.0f} Nm",
               table=rows, rms_difference_Nm=rms, rms_pct=100 * rms / size, sensitivity_peak_Nm=spread, gap_T=gap, measured_gap_T=0.745,
               curves=dict(angle_deg=ANGLES, measured_Nm=c(MEASURED), ours_Nm=c(ours))),
         entry("prius_curve", "2004 Prius motoru: mıknatıs gerilime göre ayarlanınca", "2004 Prius motor: magnets set by the voltage", rows2[-1]["ours_peak_Nm"], big["measured_peak_Nm"], "Nm",
               rows2[-1]["error_pct"], "published measurement", src,
-              f"Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (x {tr(k, 3)}), torktan hiçbir şey alınmadı. Yedi akımda tepe torkun ortalama farkı % {tr(mean2)}, "
-              f"161 noktada farkın karekök ortalaması {tr(rms2)} Nm: doyma ve relüktans torku doğru çözülüyor",
-              f"The magnets' strength taken from the voltage measured without current alone (x {k:.3f}), nothing from the torque. Over seven currents the peak differs by {mean2:.1f} % on average, "
-              f"over 161 points the root mean square of the difference is {rms2:.1f} Nm: saturation and reluctance torque are solved right",
+              f"Mıknatısın gücü yalnız akımsız ölçülen gerilimden alındı (× {tr(k, 2)}), torktan hiçbir şey alınmadı. Yedi akımda tepe torkun ortalama farkı %{tr(mean2)}, "
+              f"161 noktada farkın karekök ortalaması {tr(rms2)} Nm: hesabın kalanı, doyma ve relüktans torku, ölçüme yakın",
+              f"The magnets' strength taken from the voltage measured without current alone (× {k:.2f}), nothing from the torque. Over seven currents the peak differs by {mean2:.1f} % on average, "
+              f"over 161 points the root mean square of the difference is {rms2:.1f} Nm: the rest of the calculation, saturation and reluctance torque, lies close to the measurement",
               table=rows2, mean_abs_error_pct=mean2, rms_difference_Nm=rms2, rms_pct=100 * rms2 / size, magnet_factor=k, curves=dict(angle_deg=ANGLES, measured_Nm=c(MEASURED), ours_Nm=c(ours2))),
         entry("prius_emf", "2004 Prius motoru: boşta gerilim", "2004 Prius motor: no-load voltage", e_rms, EMF_LINE_RMS_6000, "V", 100 * (e_rms / EMF_LINE_RMS_6000 - 1),
               "published measurement", "ORNL/TM-2004/185 rev. 2007, Fig. 13; ORNL/TM-2004/247, Table 3.4",
               "6000 d/dk'da akımsız, fazlar arası etkin gerilim, 25 °C. Onların aralıkta ölçtüğü akı da bizimkinden aynı oranda düşük; mıknatısların yerinde tam mıknatıslanmamış olması ve iki uçtan kaçan akı olası nedenler",
-              "Line voltage without current at 6000 rpm, rms, 25 C. The flux they measured in the gap is lower than ours by the same share; magnets not fully magnetised in place and flux lost at the two ends are the likely causes",
+              "Line voltage without current at 6000 rpm, rms, 25 °C. The flux they measured in the gap is lower than ours by the same share; magnets not fully magnetised in place and flux lost at the two ends are the likely causes",
               peak_V=e_pk, measured_peak_V=850.0, psi_m_Wb=psi)]
 
 

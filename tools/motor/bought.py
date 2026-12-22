@@ -363,8 +363,8 @@ def bearing(side):
     p.save(group=kg, density=1.51, mass_g=round(p.volume() * 1.51e-3, 2), material=dict(tr="PEEK-GF30", en="PEEK-GF30"),
            process=dict(tr="Enjeksiyonla kalıplanır, bilyelerin üstüne yandan bastırılıp oturtulur", en="Injection moulded, pressed over the balls from one side"),
            fit=dict(tr="Bilyeler üzerinde yüzer; cepte çapta 0,28 mm oyun (varsayım)", en="Rides on the balls; 0.28 mm of play on the diameter in a pocket (assumption)"),
-           note=dict(tr="Bilyeleri eşit aralıkta tutar. Perçinli sac kafes bu hızda sürtünüp fazla ısınır; yerine hafif, az sürtünen plastik bir kafes kullanılır. Yaygın poliamid 120 °C'nin üstünde yumuşar, uzun yokuşta bilyeler oraya varır; PEEK 160 °C'ye dayanır.",
-                     en="Keeps the balls evenly apart. A riveted sheet-steel cage would rub and run too hot at this speed; a light plastic one with little friction takes its place. The usual polyamide softens above 120 °C, which the balls reach on a long hill; PEEK stands 160 °C."),
+           note=dict(tr="Bilyeleri eşit aralıkta tutar. Perçinli sac kafes bu hızda sürtünüp fazla ısınır; yerine hafif, az sürtünen plastik bir kafes kullanılır. Yaygın poliamid 120 °C'nin üstünde çabuk yaşlanır, uzun yokuşta bilyeler oraya varır; PEEK bu hızda 150 °C'ye dayanır (SKF).",
+                     en="Keeps the balls evenly apart. A riveted sheet-steel cage would rub and run too hot at this speed; a light plastic one with little friction takes its place. The usual polyamide ages fast above 120 °C, which the balls reach on a long hill; at this speed PEEK stands 150 °C (SKF)."),
            data=[kind, speed, num("Cep oyunu", "Play in a pocket", "0.28 mm", OURS)])
     out["cage"] = (p, body)
     p, body = shield(side)
@@ -1083,7 +1083,7 @@ def dowels(face):
     hold = len(scr) * bolt_numbers(8, 1.25, 24, 0.12, 13.0) * mu * hypot(*scr[0][:2]) / 1000
     carry = [num("Yüzlerin sürtünmeyle taşıdığı tork (katsayı 0,15, varsayım)", "Torque the faces hold by friction (0.15, assumed)", f"{round(hold, -2):.0f} Nm", CALC,
                  f"altı M8, 24 Nm; yüzler arası sürtünme 0,15 (varsayım); yarıçap {hypot(*scr[0][:2]):.0f} mm", f"six M8 at 24 Nm; friction between the faces 0.15 (assumed); radius {hypot(*scr[0][:2]):.0f} mm"),
-             num("Motorun en büyük torku", "The motor's peak torque", f"{T:.0f} Nm", CALC, "500 A'de, iki boyutlu alan çözümü", "at 500 A, two-dimensional field solution")]
+             num("Motorun tepe torku", "The motor's peak torque", f"{T:.0f} Nm", CALC, "500 A'de, iki boyutlu alan çözümü", "at 500 A, two-dimensional field solution")]
     out = []
     for flat, c in zip((False, True), g["points"]):
         p = Part("dowel_de_flat" if flat else "dowel_de", tr="Merkezleme pimi, yassı" if flat else "Merkezleme pimi, yuvarlak", en="Locating pin, flattened" if flat else "Locating pin, round")
@@ -1328,7 +1328,7 @@ def phase_link():
         B.append(body)
     c = link_current()
     F = bolt_numbers(6, 1.0, 9.0, 0.12, 8.0)
-    p.save(group="terminals", density=8.96, mass_g=round(v_cu * 8.96e-3, 1),
+    p.save(group="terminals", pieces=3, density=8.96, mass_g=round(v_cu * 8.96e-3, 1),
            material=dict(tr="Cu-ETP bakır, kalaylı; ortası turuncu epoksi kaplı", en="Cu-ETP copper, tinned; orange epoxy between the ends"),
            process=dict(tr="Bara sacdan kesilip bükülür, tornalanmış bakır burca kaynatılır, kalaylanır, ortası kaplanır", en="The bar is cut and bent from sheet, joined to a turned copper post, tinned, and coated between its ends"),
            fit=dict(tr="Altta M6×35 cıvata barayı, burcu ve sargının pabucunu birlikte sıkar (9 Nm, varsayım); üstte M8 cıvata barayı kablo pabucuna sıkar (20 Nm, varsayım)", en="Below, one M6×35 clamps bar, post and the winding's lug together (9 Nm, assumption); above, an M8 bolt clamps the bar to the cable lug (20 Nm, assumption)"),

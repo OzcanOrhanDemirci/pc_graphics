@@ -184,14 +184,21 @@ bool MotorApp::loadParts(std::string& err) {
     }
     parts = std::move(good);
     seq.link(parts);
-    // the motor's own pieces: not the plinth, nor the copies that take a piece's place while it is taken apart
-    pieces = 0;
-    for (const MotorPartInfo& q : parts)
-        for (size_t c = 0; c < q.places.size() && !q.world; ++c) {
+    // the motor's own parts, as a parts list counts them: not the plinth, nor the copies that take a part's place while it is taken
+    // apart, nor the weld seams; a stack by its sheets, and a mesh that holds several parts ("pieces": the three phase links) by those
+    pieces = sheets = 0;
+    for (const MotorPartInfo& q : parts) {
+        if (q.world || q.group == "welds" || q.id == "stator_weld") continue;
+        int in = int(q.meta["stack"]["count"].number(0));
+        for (const Json& s : q.meta["stacks"].items) in += int(s["count"].number(0));
+        for (size_t c = 0; c < q.places.size(); ++c) {
             bool hidden = false;
             seq.place(q, int(c), 0.0f, 0.0, hidden);
-            pieces += hidden ? 0 : 1;
+            if (hidden) continue;
+            if (in > 0) sheets += in;
+            else pieces += std::max(1, int(q.meta["pieces"].number(1)));
         }
+    }
     return !parts.empty();
 }
 

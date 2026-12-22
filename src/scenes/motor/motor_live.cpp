@@ -37,46 +37,52 @@ public:
         i.number = "14";
         i.title = L("Motor", "Motor");
         i.subtitle = L("Elektrikli bir arabayı yürüten motor, parça parça", "The motor that drives an electric car, piece by piece");
-        i.description = L("Fare tekerleği motoru bir ustanın söktüğü sırayla parçalarına ayırır. Boşluk tuşu onu hangi hâldeyse öyle çalıştırır: parçalar "
-                          "döner, titrer, ısınır ve baktığın parça ne yaşadığını söyler. Alan, gerilme, ısı ve titreşim hesaplanıp metalin üstünde gösterilir.",
-                          "The mouse wheel takes the motor apart in the order a mechanic would. Space runs it in whatever state it is: the pieces turn, vibrate "
-                          "and warm, and the one you look at says what it goes through. Field, stress, heat and vibration are computed and shown on the metal.");
+        i.description = L("Kendi tasarımımız, hiç üretilmedi. Fare tekerleği onu bir ustanın söktüğü sırayla parçalarına ayırır, Boşluk tuşu hangi hâldeyse öyle "
+                          "çalıştırır: parçalar döner, titrer, ısınır. Alan, gerilme, ısı ve titreşim hesaplanıp metalin üstünde gösterilir.",
+                          "Our own design, never built. The mouse wheel takes it apart in the order a mechanic would, Space runs it in whatever state it is: the "
+                          "pieces turn, vibrate and warm. Field, stress, heat and vibration are computed and shown on the metal.");
         i.details = {
             {L("Ölçüden kurulan parçalar", "Parts built from dimensions"),
              L("Hazır model yok: her parça ölçülerinden kodla kurulur. Rulman ölçüleri, cıvatalar ve kama dişleri standartlardan gelir, "
-               "geri kalanı kendi tasarımımızdır. Hiçbir üreticinin motoru değildir.",
+               "geri kalanı kendi tasarımımızdır. Hiçbir üreticinin motoru değildir ve hiç üretilmedi.",
                "There is no ready-made model: every part is built in code from its dimensions. Bearings, bolts and the spline follow their standards, "
-               "the rest is our own design. It is no manufacturer's motor.")},
+               "the rest is our own design. It is no manufacturer's motor and was never built.")},
             {L("Takım izleri", "Tool marks"),
              L("Bir yüzey doku resmi taşımaz, nasıl işlendiğini bilir: tornanın ilerlemesini, takımın uç yarıçapını, frezenin yolunu. İz, bakılan "
                "noktada bunlardan hesaplanır ve pikselin kapladığı alana göre süzülür; ne kadar yaklaşılırsa yaklaşılsın keskin kalır.",
                "A surface carries no picture of itself; it knows how it was machined: the lathe's feed, the tool's nose radius, the mill's path. The "
                "mark is computed from these at the point looked at and filtered to the pixel's reach, so it stays sharp however close the eye comes.")},
             {L("Alan ve gerilme", "Field and stress"),
-             L("Motorun manyetik alanı ve dönen rotor sacının gerilmesi kendi yazdığımız sonlu elemanlarla çözüldü. 500 A'de 350 Nm; 18.000 d/dk'da "
-               "mıknatısların üstündeki ince köprüde 318 MPa, çelik 420'de akar. Alan o köprüyü istemez, merkezkaç kuvveti ister.",
-               "The motor's magnetic field and the stress in the spinning rotor sheet are solved with finite elements we wrote ourselves. 350 Nm at 500 A; "
-               "318 MPa at 18,000 rpm in the thin bridge over the magnets, where the steel yields at 420. The field wants that bridge gone, the centrifugal force wants it there.")},
+             L("Motorun manyetik alanı ve dönen rotor sacının gerilmesi kendi yazdığımız sonlu elemanlarla çözüldü. Tepe tork 350 Nm, 500 A etkin akımda. "
+               "Mıknatısların üstündeki ince köprüde 18.000 d/dk'da 318 MPa; çelik oda sıcaklığında 420'de kalıcı uzamaya başlar, sıcakta daha erken. "
+               "Alan o köprüyü istemez, merkezkaç kuvveti ister.",
+               "The motor's magnetic field and the stress in the spinning rotor sheet are solved with finite elements we wrote ourselves. Peak torque 350 Nm, "
+               "at 500 A rms. In the thin bridge over the magnets 318 MPa at 18,000 rpm; at room temperature the steel starts to stretch for good at 420, sooner when hot. "
+               "The field wants that bridge gone, the centrifugal force wants it there.")},
             {L("Çalışan motor", "The motor at work"),
              L("Bir arabayı dört yolda yürütür, beşincide test tezgâhında tam yükte çalışır. Her kayıp yeriyle hesaplanır, yaklaşık 900 düğümlü bir ısı ağı "
-               "her karede ilerler, mıknatısların her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tam yükte bakır sargı yirmi saniyede sınırına "
-               "yaklaşır, römorklu yokuşta mıknatıslar yarım saate varmadan; motorun elektroniği gücü kısar.",
+               "her karede ilerler, rotorun her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tepe gücü 229 kW'tır: tam yükte sargı yirmi saniyede "
+               "sınırına yaklaşır, motorun elektroniği gücü kısar. Durmadan verebildiği en çok 98 kW'tır. Römorklu yokuş gerçek bir yol değil, bizim seçtiğimiz "
+               "bir sınama yüküdür.",
                "It drives a car along four roads and in the fifth runs on a test bench at full load. Every loss is computed at its place, a heat network of some 900 "
-               "nodes moves on with every frame, and the magnets' pull on each tooth and the iron's answer are found. At full load the copper winding nears its limit "
-               "in twenty seconds, on the hill with a trailer the magnets within half an hour, and the drive cuts the power.")},
+               "nodes moves on with every frame, and the rotor's pull on each tooth and the iron's answer are found. Its peak power is 229 kW: at full load the winding "
+               "nears its limit in twenty seconds and the motor's electronics cut the power. What it can hold for ever is 98 kW at most. The hill with a trailer is "
+               "no real road but a test load we chose.")},
             {L("Ne kadar doğru?", "How right is it?"),
-             L("Ölçülmüş motorlara uygulandı. 2004 Prius: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek. 2012 Leaf: 80 kW'ta bir saat sonra "
-               "en sıcak yer 136 °C ölçülmüş, bizde 130. Verimi Prius'ta ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyoruz. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
-               "Put to measured motors. The 2004 Prius: with nothing adjusted, peak torque 8.9% high on average. The 2012 Leaf: 136 °C measured at the hottest "
-               "place after an hour at 80 kW, 130 by our method. The Prius's efficiency comes out 1.0 points too high at heavy load and 6.5 at light load. All comparisons and assumptions are behind key 0 in the scene.")},
+             L("Kendi motorumuz ölçülmedi, yöntem ölçülmüş motorlara uygulandı. 2004 Prius (Oak Ridge, 2007 düzeltmesi): kilitli rotorda tepe tork, hiçbir şey "
+               "ayarlanmadan ortalama %8,9 yüksek; mıknatısın gücü ölçülen gerilimden alınınca fark ortalama %1,7. 2012 Leaf, ölçülen kayıplarıyla: 80 kW'ta bir saat sonra "
+               "en sıcak yer 136 °C, bizde 130. Verimi Prius'ta ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyoruz. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
+               "Our own motor was never measured; the method was put to motors that were. The 2004 Prius (Oak Ridge, 2007 revision): peak torque with the rotor locked "
+               "8.9% high on average with nothing adjusted, 1.7% off with the magnets' strength taken from the measured voltage. The 2012 Leaf, with its measured losses: "
+               "136 °C at the hottest place after an hour at 80 kW, ours 130. The Prius's efficiency comes out 1.0 points too high at heavy load and 6.5 at light load. All comparisons and assumptions are behind key 0 in the scene.")},
             {L("Hareket eden parçada ışık", "Light on parts that move"),
              L("Parçalar hareket ettiği için üstlerine ışık pişirilmez. Her karede ışık yolları OptiX ile yeniden izlenir, kareleri NVIDIA DLSS Ray "
                "Reconstruction birleştirir. Salonun kendi ışığı açılışta bir kez hesaplanır.",
                "Because the parts move, no light is baked onto them. The light paths are traced again every frame with OptiX and NVIDIA DLSS Ray "
                "Reconstruction combines the frames. The hall's own light is computed once at the start.")},
             {L("Teşekkür", "Credits"),
-             L("Prius ölçümleri: Oak Ridge Ulusal Laboratuvarı. Sacın mıknatıslanma eğrisi: thyssenkrupp Steel ürün bilgisi. NVIDIA DLSS (NVIDIA RTX SDK).",
-               "Prius measurements: Oak Ridge National Laboratory. The sheet's magnetisation curve: thyssenkrupp Steel product information. NVIDIA DLSS (NVIDIA RTX SDK).")}};
+             L("Prius ve Leaf ölçümleri: Oak Ridge Ulusal Laboratuvarı ve NREL. Sacın mıknatıslanma eğrisi: thyssenkrupp Steel ürün bilgisi. NVIDIA DLSS (NVIDIA RTX SDK).",
+               "Prius and Leaf measurements: Oak Ridge National Laboratory and NREL. The sheet's magnetisation curve: thyssenkrupp Steel product information. NVIDIA DLSS (NVIDIA RTX SDK).")}};
         i.tags = {L("Mühendislik", "Engineering"), L("Yol izleme", "Path tracing"), L("Sonlu elemanlar", "Finite elements")};
         i.image = "assets/gallery/motor.jpg";
         i.accent = 0xD98A4E;
@@ -593,8 +599,8 @@ public:
         const int k = stage();
         std::string head, name, note, second;
         if (k < 0) {
-            name = L("Elektrikli arabayı yürüten motor", "The motor that drives an electric car");
-            note = intro_ < 6.0f ? L("Ön aksta, iki tekerleğin arasında durur.", "It sits on the front axle, between the two wheels.")
+            name = L("Bir elektrikli araba motoru", "An electric car's motor");
+            note = intro_ < 6.0f ? L("Kendi tasarımımız, hiç üretilmedi. Ön aksta, iki tekerleğin arasında durur.", "Our own design, never built. It sits on the front axle, between the two wheels.")
                                  : L("Boşluk tuşu motoru çalıştırır. Fare tekerleği onu parçalarına ayırır; çalışırken de.", "Space runs the motor. The mouse wheel takes it apart, also while it runs.");
         } else {
             head = std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
@@ -628,8 +634,13 @@ public:
             else if (l.rpm > 0.0f)
                 note = L("Bu hızda gerilim yetmez: akım, mıknatısın alanını zayıflatacak açıda verilir. ", "At this speed the voltage no longer suffices: the current is given at an angle that weakens the magnets' field. ") + theme::num(l.amps, 0) + " A, " + theme::num(nm, 0) + L(" Nm (hesabımız).", " Nm (computed).");
             else {
-                note = L("Bakırdaki akım dönen bir alan kurar, rotor onu izler: ", "The current in the copper sets up a turning field and the rotor follows it: ") + theme::num(l.amps, 0) + L(" A'de ", " A, ") + theme::num(nm, 0) + " Nm";
-                if (l.name == "a500" && kw > 0.0) note += L(", en çok ", ", at most ") + theme::num(kw, 0) + " kW" + (at > 0 ? L(" (dakikada ", " (at ") + theme::thousands((unsigned long long)(std::round(at / 100.0) * 100.0)) + L(" turda)", " rpm)") : "");
+                // (the greatest current is a peak, held for seconds: it says so, and what the motor can give without end beside it)
+                const double ever = lastingPower();
+                const bool peak = l.name == "a500" && kw > 0.0;
+                note = L("Bakırdaki akım dönen bir alan kurar, rotor onunla birlikte döner", "The current in the copper sets up a turning field and the rotor turns in step with it") +
+                       (peak ? L(". Tepede ", ". At the peak ") : std::string(": ")) + theme::num(l.amps, 0) + (peak ? L(" A etkin akımla ", " A rms give ") : L(" A'de ", " A, ")) + theme::num(nm, 0) + " Nm";
+                if (peak) note += L(" ve ", " and ") + theme::num(kw, 0) + " kW" + (at > 0 ? L(" (dakikada ", " (at ") + theme::thousands((unsigned long long)(std::round(at / 100.0) * 100.0)) + L(" turda)", " rpm)") : "");
+                if (peak && ever > 0.0) note += L("; durmadan en çok ", "; without end at most ") + theme::num(ever, 0) + " kW";
                 const double mag = a_.fieldInfo["torque_shares"]["magnet_Nm"].number(), rel = a_.fieldInfo["torque_shares"]["reluctance_Nm"].number();
                 if (l.name == "a500" && mag > 0 && rel > 0)
                     note += L(". Torkun ", ". Of the torque ") + theme::num(mag, 0) + L(" Nm'si mıknatısların, ", " Nm are the magnets' and ") + theme::num(rel, 0) + L(" Nm'si çeliğin biçiminin işi (hesabımız).", " Nm the steel's shape (computed).");
@@ -641,7 +652,8 @@ public:
             name = L("Rotor sacındaki gerilme", "Stress in the rotor's sheet");
             (void)q;
             note = L("Dış kenardaki ince köprü: manyetik alan onu istemez, merkezkaç kuvveti ister. Köprüde ", "The thin bridge at the rim: the field would rather have none, the centrifugal force needs it. In the bridge ") +
-                   theme::num(bridgeAt(a_.rpm), 0) + L(" MPa; çeliğin akma sınırı ", " MPa; the steel yields at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) + ".";
+                   theme::num(bridgeAt(a_.rpm), 0) + L(" MPa. Sac oda sıcaklığında ", " MPa. At room temperature the sheet starts to stretch for good at ") + theme::num(a_.stressInfo["yield_MPa"]["minimum"].number(), 0) +
+                   L("'de kalıcı uzamaya başlar; sıcak rotorda daha erken, hesap bunu katmaz.", "; in a hot rotor sooner, which is not in the calculation.");
         }
         const float fade = v || tells ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
         const ui::TextStyle ts = theme::serif(S, 34.0f, ui::withAlpha(theme::text(), fade)), ns = theme::body(S, ui::withAlpha(theme::text(), 0.74f * fade)),
@@ -720,7 +732,7 @@ public:
         if (!a_.working()) runName_ = L("Durdu, soğuyor", "Standing, cooling down");
         else if (!r.on()) runName_ = bench ? L("Duruyor", "Coming to rest") : L("Frende: motor şimdi üreteç, ", "Braking: the motor is a generator now, ") + kmh;
         else if (!r.steady() && r.kmh() < target) runName_ = bench ? L("Tezgâhta hızlanıyor", "Gathering speed on the bench") : L("Kalkıyor, ", "Pulling away, ") + kmh;
-        else runName_ = bench ? d.name[lang] + ", " + d.what[lang] : d.grade > 0.0 ? L("Römorkla %10 yokuş, ", "A 10% grade with a trailer, ") + kmh : d.name[lang] + ", " + kmh;
+        else runName_ = bench ? d.name[lang] + ", " + d.what[lang] : d.grade > 0.0 ? L("Sınama yokuşu: %10, römorkla, ", "Test hill: 10% with a trailer, ") + kmh : d.name[lang] + ", " + kmh;
         // first what it means, in words; the figures and the two clocks in a quieter line under it
         std::string s, figures;
         if (a_.working()) {
@@ -751,12 +763,13 @@ public:
                 // and nothing before it (the power goes to the quieter line)
                 const std::string min = say(std::round(r.lasted() / 60.0), 0), up = say(std::round(r.climbed() / 100.0) * 100.0, 0), now = say(std::round(r.kmh()), 0);
                 const bool rotor = h.id == "magnet";     // (they lie inside it, out of sight)
-                s = lang ? "The car climbed " + up + " metres in " + min + " minutes, then " + h.name[1] + (rotor ? " in the rotor" : "") + " grew too hot: the motor cut its power to protect itself, now " + now + " km/h. "
-                         : "Araba " + min + " dakikada " + up + " metre tırmandı, sonra " + (rotor ? "rotordaki " : "") + h.name[0] + " çok ısındı: motor kendini korumak için gücünü kıstı, hız saatte " + now + " kilometreye indi. ";
-                figures = (lang ? say(std::round(r.rpm() / 10.0) * 10.0, 0) + " rpm, " + say(std::fabs(r.torque()), 0) + " Nm, " : "Dakikada " + say(std::round(r.rpm() / 10.0) * 10.0, 0) + " tur, " + say(std::fabs(r.torque()), 0) + " Nm tork, ") +
+                s = lang ? "The car climbed " + up + " metres in " + min + " minutes, then " + (rotor ? std::string("the rotor's magnets") : h.name[1]) + " grew too hot: the electronics cut the power to protect " + (rotor ? "them" : "it") + ", now " + now + " km/h. "
+                         : "Araba " + min + " dakikada " + up + " metre tırmandı, " + (rotor ? "rotordaki " : "") + h.name[0] + " çok ısındı: motorun elektroniği " + (rotor ? "onları" : "onu") + " korumak için gücü kıstı, hız " + now + " km/sa'e indi. ";
+                figures = std::string(L("Bu yokuş gerçek bir yol değil, bizim seçtiğimiz bir sınama yükü. ", "This hill is no real road but a test load we chose. ")) +
+                          (lang ? say(std::round(r.rpm() / 10.0) * 10.0, 0) + " rpm, " + say(std::fabs(r.torque()), 0) + " Nm, " : "Dakikada " + say(std::round(r.rpm() / 10.0) * 10.0, 0) + " tur, " + say(std::fabs(r.torque()), 0) + " Nm tork, ") +
                           say(r.value("kW"), 0) + " kW; " + h.name[lang] + " " + say(h.value, 0) + " °C (" + limit(h) + "). ";
             } else if (h.share > 0.0)
-                s += big(h.name[lang]) + " " + say(h.value, 0) + " °C, " + limit(h) + L(": motorun elektroniği gücü kısıyor. ", ": the drive cuts the power back. ");
+                s += big(h.name[lang]) + " " + say(h.value, 0) + " °C, " + limit(h) + L(": motorun elektroniği gücü kısıyor. ", ": the motor's electronics cut the power back. ");
         }
         // a view of its own says what it shows; the metal says what is nearest its limit
         const int v = a_.R.params.view;
@@ -765,12 +778,12 @@ public:
         const MotorRun::Strain w = r.worst();
         if (v == 1 && r.rpm() > 20.0)
             s += r.braking() ? L("Frende rotor öne geçer, alan onu geri çeker.", "Braking, the rotor runs ahead and the field pulls it back.")
-                             : L("Bakırdaki akım dönen bir alan kurar, rotor onu izler.", "The current in the copper sets up a turning field and the rotor follows it.");
+                             : L("Bakırdaki akım dönen bir alan kurar, rotor onunla birlikte döner.", "The current in the copper sets up a turning field and the rotor turns in step with it.");
         else if (v == 2 && std::isfinite(bridge) && std::isfinite(bore))
             // two strains that are not one: the tight fit's, there at rest already, and the spin's, which grows with the square of the speed
-            s += L("Rotor mile sıkı geçtiği için dururken de gergindir: göbeğindeki parlak halka ", "The rotor sits tight on the shaft and is strained at rest already: the bright ring at its bore ") + say(bore, 0) +
+            s += L("Rotor mile sıkı geçtiği için dururken de gergindir: göbeğindeki parlak halka ", "The rotor sits tight on the shaft and is under stress at rest already: the bright ring at its bore ") + say(bore, 0) +
                  L(" MPa. Dönüş, dış kenardaki ince köprüyü ", " MPa. The spin has taken the thin bridge at the rim from ") + say(r.value("stress.bridge_rest"), 0) + L("'dan ", " to ") + say(bridge, 0) +
-                 L(" MPa'ya çıkardı; sac 420'de kalıcı uzar.", " MPa; the sheet yields at 420.");
+                 L(" MPa'ya çıkardı; sac oda sıcaklığında 420'de kalıcı uzamaya başlar, sıcakta daha erken.", " MPa; at room temperature the sheet starts to stretch for good at 420, sooner when hot.");
         else if (v == 3 && hasHeat()) {
             // where the heat arises is another place on every road: said from the losses of this moment
             struct From {
@@ -786,8 +799,8 @@ public:
             if (!cut) s += L("En sıcak yer: ", "The hottest place: ") + warm(r.hottest()) + ".";
             else if (r.holding().id == "magnet") s += L("Rotora su değmiyor: en zor soğuyan yer mıknatıslar.", "No water reaches the rotor, so the magnets cool the slowest.");
         } else if (v == 4 && std::isfinite(sway) && sway > 1e-4) {
-            if (a_.cut == 1 && std::isfinite(pull)) s += L("Oklar, mıknatısların dişleri çektiği kuvvet; en uzunu ", "The arrows are the pull of the magnets on the teeth; the longest ") + (lang ? say(std::round(pull / 10.0) * 10.0, 0) + " N. " : say(tidyUp(pull / 9.80665), 0) + " kilogramlık bir çekiş. ");
-            s += (a_.cut == 1 && std::isfinite(pull) ? L("Bu çekiş demiri ", "It bends the iron by ") : L("Mıknatısların çekişi demiri ", "The magnets' pull bends the iron by ")) + say(sway, sway < 0.095 ? 3 : 2) + L(" µm esnetiyor; bir saç teli bunun ", " µm; a hair is ") + say(tidyUp(70.0 / sway), 0) + L(" katı kalınlıkta.", " times as thick.");
+            if (a_.cut == 1 && std::isfinite(pull)) s += L("Oklar, rotorun dişleri nasıl çektiği; en uzunu ", "The arrows are the rotor's pull on the teeth; the longest ") + (lang ? say(std::round(pull / 10.0) * 10.0, 0) + " N. " : say(tidyUp(pull / 9.80665), 0) + " kilogramlık bir ağırlık gibi. ");
+            s += (a_.cut == 1 && std::isfinite(pull) ? L("Bu çekiş demiri ", "It bends the iron by ") : L("Rotorun çekişi demiri ", "The rotor's pull bends the iron by ")) + say(sway, sway < 0.095 ? 3 : 2) + L(" µm esnetiyor; bir saç teli bunun ", " µm; a hair is ") + say(tidyUp(70.0 / sway), 0) + L(" katı kalınlıkta.", " times as thick.");
         } else if (cut) {
             // (said above: what it is cut back for)
         } else if (a_.working() && w.share < 0.25) {
@@ -894,7 +907,7 @@ public:
                             num = theme::mono(S, 18.0f), src{ui::Font::Sans, S(14.0f), theme::faint(), 0.0f, false};
         const auto fmt = [](double v) {
             const double a = std::fabs(v);
-            return theme::num(v, a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3);
+            return say(v, a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3);
         };
         // what was measured first, then another's solver, then exact solutions; our own second routes in a line each
         const Json& page = a_.checks[size_t(std::clamp(showChecks_ - 1, 0, int(a_.checks.size()) - 1))];
@@ -976,14 +989,15 @@ public:
             const bool brief = rank(r) == 4;
             if (!brief) ui::textWrapped(x + pad, t + S(26.0f), cName - S(20.0f), r["text"][lk].text(), txt, 1.22f);
             const std::string unit = r["unit"].text().empty() ? "" : r["unit"].text() == "um" ? " µm" : " " + r["unit"].text();
-            const auto sized = [&](double v) { return unit == " %" && lang == 0 ? "%" + fmt(v) : fmt(v) + unit; };
+            // (a stiffness of a hundred million has three figures that are known, not nine)
+            const auto sized = [&](double v) { return unit == " %" && lang == 0 ? "%" + fmt(v) : unit == " Nm/rad" && std::fabs(v) >= 1e6 ? fmt(v * 1e-6) + " MNm/rad" : fmt(v) + unit; };
             if (!r["value"].isNull()) ui::text(x1, t, sized(r["value"].number()), num);
             if (!r["reference"].isNull()) ui::text(x2, t, sized(r["reference"].number()), num);
             if (!r["error_pct"].isNull()) {
                 const double e = std::fabs(r["error_pct"].number());
                 ui::TextStyle en = num;
                 en.color = e < 1.0 ? ui::hex(0x9CC79A) : e < 6.0 ? ui::hex(info_.accent) : ui::hex(0xE5764A);
-                ui::text(x3 + S(26.0f), t, (app::lang() == app::Lang::TR ? "%" : "") + (e < 0.005 ? std::string("0") : theme::num(e, e < 1 ? 2 : 1)) + (app::lang() == app::Lang::TR ? "" : "%"), en);
+                ui::text(x3 + S(26.0f), t, std::string(e < 0.005 ? "<" : "") + (app::lang() == app::Lang::TR ? "%" : "") + theme::num(std::max(e, 0.01), e < 1 ? 2 : 1) + (app::lang() == app::Lang::TR ? "" : "%"), en);
             }
             const float sx = x4 + S(22.0f);
             const float kh = ui::textWrapped(sx, t + S(2.0f), sw, kind(r["reference_kind"].text(), r["id"].text()), txt, 1.25f);
@@ -1026,6 +1040,12 @@ public:
         }
     }
 
+    // the greatest power the motor can give without end: the map's dashed line (kW, at the shaft)
+    double lastingPower() const {
+        double most = 0.0;
+        for (const MotorRun::Lasting& q : map_.lasting()) most = std::max(most, q.nm[0] * q.rpm / 9549.2966);
+        return most;
+    }
     // the bridge's peak at a speed, between the solved ones
     double bridgeAt(double rpm) const {
         const auto& rows = a_.stressInfo["by_rpm"].items;
@@ -1047,7 +1067,7 @@ public:
         const std::string unit = v == 1 ? "T" : v == 3 ? "°C" : "MPa";
         const float w = S(20.0f), h = S(v == 1 ? 290.0f : 360.0f), x = keyX(o, S), y = o.view.y + S(mapOver() ? 296.0f : 232.0f);   // clear of the panel below
         const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text());
-        const std::string head = v == 1 ? L("Manyetik alanın gücü", "Strength of the magnetic field") : v == 3 ? L("Sıcaklık", "Temperature") : L("Sac ne kadar zorlanıyor (von Mises)", "Strain on the sheet (von Mises)"),
+        const std::string head = v == 1 ? L("Manyetik alanın gücü", "Strength of the magnetic field") : v == 3 ? L("Sıcaklık", "Temperature") : L("Sac ne kadar zorlanıyor (von Mises)", "Stress in the sheet (von Mises)"),
                           ours = v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : v == 3 ? L("bizim hesabımız, ısı ağı", "our computation, a heat network") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress");
         // (what stands under it: the operating point solved for, or the speed the stress belongs to)
         std::string under;
@@ -1260,7 +1280,7 @@ public:
     }
     void status(app::Status& s) override {
         using theme::num;
-        s.chips.push_back({std::to_string(a_.pieces) + L(" parça", " pieces"), true});
+        s.chips.push_back({std::to_string(a_.pieces) + L(" parça, ", " parts, ") + theme::thousands((unsigned long long)(a_.sheets)) + L(" sac", " sheets"), true});
         s.chips.push_back({num(double(a_.R.instancedTriangles) / 1e6, 1) + L(" milyon üçgen", " million triangles")});
         s.metrics.push_back({L("Kare", "Frame"), num(a_.R.renderMs + a_.R.dlssMs + a_.R.displayMs, 1) + " ms"});
         app::Control c;

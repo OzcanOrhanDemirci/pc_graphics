@@ -15,20 +15,24 @@
   Mavi ışık akım, kızıl ışık ısınan yer.
   Araba kalkar, seçilen yolda (**Y**: şehir, otoyol, yokuş, son hız, tam yük) gider; yine Boşluk frenler, motor üreteç olur,
   durunca soğur. **PgUp / PgDn:** ağır çekim (dönüş 500, titreşim 1.000 kat yavaş açılır).
-- **V (ya da paneldeki Verim haritası):** hıza ve torka göre elektriğin yüzde kaçının harekete dönüştüğü; motorun noktası
-  üstünde yürür, izi arkasında kalır. Düz çizgi akımın ve gerilimin sınırı, kesik çizgi ısının izin verdiği; beş yol üstünde
-  işaretli. Motor gücünü kısınca yolun istediği yerden motorun durduğu yere bir ok gider. İmleç serbestken (Tab) gösterdiği yerin
-  verimi, gücü, ısısı yazılır.
+- **V (ya da paneldeki Verim haritası):** hıza ve torka göre elektriğin yüzde kaçının harekete dönüştüğü; motorun noktası üstünde
+  yürür, izi arkasında kalır. Düz çizgi akımın ve gerilimin sınırı, kesik çizgi ısının izin verdiği; beş yol üstünde işaretli.
+  Motorun elektroniği gücü kısınca yolun istediği yerden motorun durduğu yere bir ok gider. Verim yalnız motorundur. İmleç
+  serbestken (Tab) gösterdiği yerin verimi, gücü, ısısı yazılır.
 - **1 2 3 4 5:** metal, manyetik alan, gerilme, sıcaklık, titreşim; kapalı motor kendiliğinden kesilir. **0:** hesapların
   doğrulaması ve varsayımları, beş sayfa. **X:** kesit (eksene dik, eksen boyunca, çeyrek, yok); yeri panelden sürülür.
-- **6 (ya da Göster > Tutuş):** statoru torka karşı tutan şey, önce ve sonra: kesit ortasından ikiye bölünür, solda iki vidanın ucu, sağda
-  flanş, ikisi aynı anda ve aynı ölçüde büyütülmüş. İki anı var, düğmesi "An" (6 bir daha basınca da değişir): frene geçerken solda
-  stator boşluğunu geçip vurur, kalkarken her yarı kendi hızında sallanır. Tekerlek ya da Boşluk oradan çıkarır; yoldaki motor bu
-  sırada bekler. Sahnedeki motor flanşlı olandır, eskisi yalnız bu görüntünün sol yarısındadır.
+- **6 (ya da Göster > Tutuş):** statorun gömleğini torka karşı tutan şey, önce ve sonra: kesit ortasından ikiye bölünür, solda
+  iki vidanın ucu, sağda flanş, ikisi aynı anda ve aynı ölçüde büyütülmüş. İki anı var, düğmesi "An" (6 bir daha basınca da
+  değişir): tam gazdan tam frene geçerken solda gömlek boşluğunu aşıp vurur, kalkarken her yarı kendi hızında sallanır. Tekerlek
+  ya da Boşluk oradan çıkarır; yoldaki motor bu sırada bekler. Sahnedeki motor flanşlı olandır, eskisi yalnız bu görüntünün sol
+  yarısındadır.
 - Kartlar çalışırken "Çalışırken buna ne oluyor?" sorusunu bir cümle ve canlı sayılarla yanıtlar. **R:** başa döner.
 
 ## Nasıl çalışıyor
 
+- Motor kendi tasarımımızdır, hiç üretilmedi. **446 parça ve 1.000 sac:** ekrandaki sayı bir parça listesinin sayacağıdır.
+  Sahnenin 611 nesnesinden 162 kaynak dikişi parça sayılmaz, 5 paket içindeki saclarla sayılır (500 + 500), tek ağda duran üç
+  bakır faz bağlantısı üç sayılır; hazır alınan (konnektör, resolver, kablo) vidası ve contasıyla bir parçadır.
 - Parçalar `tools/motor/*.py` ile ölçülerinden kurulur, `assets/motor/gen/`'e yazılır (git'e girmez). Üçgenin yüzü nasıl
   işlendiğini taşır; izler `device/motor.cu`'nun `machine()` işlevinde bakılan noktada hesaplanır.
 - Söküm sırası veri: `scenes/motor_sequence.json`. Işık, malzeme, görüntü: `scenes/motor.cfg` (F5 yeniden okur).
@@ -59,20 +63,30 @@
 
 Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` ve `stress.json`'da; hepsi bizim hesabımız:
 
-- 500 A'de 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.300 d/dk'da 230 kW, 18.000 d/dk'da 130 kW.
-- Rotor sacında 18.000 d/dk'da en çok 332 MPa (köprüde 318); çeliğin en düşük akma sınırı 420. 1,2 kat aşırı hızda 420,5: sınırı kıl payı aşar, pay yok.
-- **Ölçülmüş motorla kıyas (2004 Prius, Oak Ridge):** hiçbir şey ayarlanmadan tepe tork yedi akımda ortalama %8,9
-  yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark %1,7.
-- Bağımsız çözücü (NGSolve) aynı anda 356,61 Nm, bizimki 356,62. Malzeme ve çizim ikisinde de bizim: çözücüyü sınar.
-- **Tutuş:** iki vidanın ucuyla tutulan stator frene geçerken 0,19 mm boşluğu geçip vidaların her birine 400 kilogramla vuruyordu, kalkarken
-  4,5 µm sallanıyordu. Kovandaki flanş onu 1,9 µm'de tutuyor, sürtünmesi en kötü varsayımda bile tepe torkun 1,6 katını taşıyor.
+- **Tepede** 500 A etkin akımla 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.500 d/dk'da milde 229 kW (tam yük
+  tezgâhında, 6.300 d/dk'da, 226), 18.000 d/dk'da 130 kW. Tam yükte sargı yirmi saniyede sınırına yaklaşır. **Durmadan** (65 °C
+  su, ısı ağı): en çok 98 kW, 10.000-11.000 d/dk'da; 1.000 d/dk'ya kadar 180 Nm.
+- Rotor sacında 18.000 d/dk'da en çok 332 MPa (köprüde 318); sac 420'de kalıcı uzamaya başlar (kopması 572). 1,2 kat aşırı hızda
+  köprü tam o sınırda (421): pay yok. Bu, oda sıcaklığının sınırıdır; benzer saclar 120 °C'de %7-17'sini yitiriyor (Materials
+  2024, 17, 1936), rotorun ısısı hesapta yok.
+- **Ölçülmüş motorla kıyas (2004 Prius; Oak Ridge, 2007 düzeltmesi, kilitli rotor):** hiçbir şey ayarlanmadan tepe tork yedi
+  akımda ortalama %8,9 yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca
+  fark, artı eksi, ortalama %1,7. Kendi motorumuz da ilki gibi yanılıyorsa tepe torku 350 değil yaklaşık 320 Nm'dir: ortalama
+  farkla 321, mıknatısları 0,86 güçte çözünce 323.
+- Bağımsız çözücü (NGSolve) aynı anda aynı torku buluyor, 357 Nm. Malzeme ve çizim ikisinde de bizim: çözücüyü sınar, motoru
+  değil.
+- **Tutuş:** stator soğutma gömleğine hep sıkı geçmeydi; gömleği dönmekten iki vidanın ucu alıkoyuyordu. Tam gazdan tam frene 20
+  ms'de (varsayım) geçilince gömlek 0,19 mm boşluğu aşıp vidaların her birine 3,9 kN ile, 400 kilogramlık bir ağırlık gibi
+  vuruyordu (50 ms'de 270, 200 ms'de 160); kalkarken 4,5 µm sallanıyordu (sönüm varsayım). Gömleğin flanşı onu 1,9 µm'de tutuyor,
+  sürtünmesi en kötü varsayımda bile tepe torkun 1,6 katını taşıyor.
 - **Hafif yük:** motorun elektroniği akıma dalga katar; o dalganın dişlerde, saclarda, mıknatıslarda ve bakırda yaktığı artık alandan
   hesaplanıyor (10 kHz varsayıldı). Verim: şehir %92,3, otoyol 94,9, yokuş 95,8, son hız 92,9, tam yük 92,8. Aynı yöntem ölçülmüş Prius
   motorunun verimini 200 Nm'nin üstünde 1,0, 40 Nm'ye kadar 6,5 puan fazla buluyor; eksik kalan, 3.900 d/dk'ya kadar her hızda 1,5 Nm,
   nedeni bilinmiyor. KIT'in ölçtüğü bir motorda aynı büyüklükte bir dalga 81 W yakmış, bizimkinde 94 W yakıyor.
-- **Yokuş, römorkla:** mıknatısların 291 W'ı rotordan zor çıkıyor. 80 km/sa ile 21 dakika, 2.800 metre tırmanış; sonra motor gücünü
-  kısar, araba 38 km/sa'e yumuşakça yavaşlar. Kısmasaydı mıknatıslar, belirsiz bütün ısı değerleri iyi uçlarında alınsa bile 180 °C'ye
-  giderdi, sınır 162; 16 kHz'le bu süre yaklaşık 1,4 kat uzardı. Şehir ve otoyol sınırdan çok uzak (mıknatıslar 81 ve 115 °C).
+- **Yokuş, römorkla** (bizim seçtiğimiz sınama yükü; %10 eğimli 28 km'lik gerçek bir yol değil)**:** mıknatısların 291 W'ı
+  rotordan zor çıkıyor. 80 km/sa ile 21 dakika, 2.800 metre tırmanış; sonra motorun elektroniği gücü kısar, araba 38 km/sa'e
+  yumuşakça yavaşlar. Kısmasaydı mıknatıslar, belirsiz bütün ısı değerleri iyi uçlarında alınsa bile 180 °C'ye giderdi, sınır
+  162; 16 kHz'le bu süre yaklaşık 1,4 kat uzardı. Şehir ve otoyol sınırdan çok uzak (mıknatıslar 81 ve 115 °C).
 
 ## Sıfırdan kurmak
 

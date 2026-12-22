@@ -24,7 +24,7 @@ scenes read them. What is committed is marked so.
 | 11 · Rainforest | `assets/orman/fetch.py` | Poly Haven, ambientCG (`docs/orman/VARLIK.md`, `assets/orman/manifest.json`) | CC0 |
 | 12 · Fire | `assets/ates/fetch.py` | Poly Haven (`docs/ates/VARLIK.md`, `assets/ates/manifest.json`) | CC0 |
 | 13 · Mountain | `tools/dag_veri.py` | Copernicus DEM GLO-30, Mapzen Terrain Tiles, EOX Sentinel-2 cloudless 2016, Poly Haven (`assets/dag/KAYNAKLAR.md`) | Copernicus DEM licence, CC BY 4.0, CC0 |
-| 14 · Motor | none: `tools/motor/build.py` makes the parts and solves the fields | Published figures used as inputs or comparisons, cited where they stand: thyssenkrupp powercore traction 027-140Y420 (typical magnetisation curve and losses), Oak Ridge National Laboratory's measurements of the 2004 Prius motor (ORNL/TM-2004/185, ORNL/TM-2004/247). Photographs studied are listed in `docs/motor/REFERANS.md` and not included | figures only |
+| 14 · Motor | none: `tools/motor/build.py` makes the parts and solves the fields | Published figures used as inputs or comparisons, cited where they stand: thyssenkrupp powercore traction 027-140Y420 (typical magnetisation curve and losses), Oak Ridge National Laboratory's measurements of the 2004 Prius motor (ORNL/TM-2004/185 as revised in 2007, ORNL/TM-2004/247, ORNL/TM-2006/423) and, with NREL, of the 2012 Leaf motor. Photographs studied are listed in `docs/motor/REFERANS.md` and not included | figures only |
 | all | `third_party/fetch.sh` | NVIDIA CUDA redistributables, OptiX SDK headers, DLSS SDK; GLFW; stb; tinyexr; cgltf; Khronos GL headers | NVIDIA's licences, zlib, public domain, BSD, MIT, MIT |
 
 ## Credits that pictures in this repository carry

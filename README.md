@@ -52,8 +52,8 @@ deterministic spectral ray tracer under water (5), distance estimation into a fr
 a camera that crosses 62 orders of magnitude on real data (7), light baked beforehand and drawn through tessellation
 (8), analytic tracers for a mirror labyrinth and an endless lattice (9, 10), OptiX with DLSS Ray Reconstruction for a
 dense forest (11), a fire on its own gas and wood physics (12), terrain drawn to 387 km with no level of detail (13), and
-an electric car's motor built from its dimensions and solved with our own finite elements (14). The OptiX programs are compiled at run time with
-NVRTC, and in the scenes that allow it F5 reloads them after an edit, without a rebuild.
+an electric car's motor of our own design, modelled from its dimensions and solved with our own finite elements (14). The OptiX programs
+are compiled at run time with NVRTC, and in the scenes that allow it F5 reloads them after an edit, without a rebuild.
 
 The scenes were made one after another, and the later ones follow rules the earlier ones taught. The picture must be
 clean in motion: no grain and no shimmer, so live views give every pixel the same fixed samples every frame instead
@@ -633,21 +633,21 @@ data 2016), CC BY 4.0.
 | | |
 |:---:|:---:|
 | ![The motor running shut, a quarter of its housing and stator opened: the rotor whole inside it glowing red with heat, the copper blue where current runs](docs/images/motor-calisirken.jpg) | ![Close at the drive end while it runs: the ceramic balls in their cage between the rotor's end plate and the splined shaft](docs/images/motor-bilya.jpg) |
-| ![The running motor cut across its axis, arrows for the magnets' pull on every tooth, orange where the iron moves outwards and blue where it moves inwards](docs/images/motor-titresim.jpg) | ![The motor laid out in pieces at full load, coloured by computed temperature: the winding yellow near its 180 °C limit, housing and rotor still dark](docs/images/motor-sicaklik.jpg) |
+| ![The running motor cut across its axis, arrows for the rotor's pull on every tooth, orange where the iron moves outwards and blue where it moves inwards](docs/images/motor-titresim.jpg) | ![The motor laid out in pieces at full load, coloured by computed temperature: the winding yellow near its 180 °C limit, housing and rotor still dark](docs/images/motor-sicaklik.jpg) |
 | ![An electric traction motor on a black granite plinth, the outline of the car it drives drawn in light on the floor around it](docs/images/motor-araba.jpg) | ![The running motor cut open across its axis: the computed flux density in colour, flux lines through stator, rotor and magnets](docs/images/motor-alan.jpg) |
 | ![The whole motor laid out in three rows: hairpin winding, slot liners, stator core and sheets above, housing, sleeve and shields in the middle, rotor and shaft below](docs/images/motor-sokum.jpg) | ![The rotor drawn apart, the computed von Mises stress on the faces of its four lamination packs](docs/images/motor-gerilme.jpg) |
 | ![The weld end of the hairpin winding with the rear shield off: rows of laser-welded copper ends round the bearing and the balancing disc](docs/images/motor-sargi.jpg) | ![The motor cut along its axis: housing, water jacket, winding, magnets, bored shaft and hybrid bearings, the field in the four skewed packs](docs/images/motor-kesit.jpg) |
 
-One narrow goal: **an engineer's look at a real machine.** The traction motor of an electric car, of our own design and nobody's product:
-48 slots, 8 poles, a six-layer hairpin winding, a water jacket, 800 V, 18,000 rpm. The mouse wheel takes it apart in the order a mechanic
-would; turned further, it runs the factory line backwards: the welds part, the wire ends untwist, the hairpins slide out, the stack opens
-into its sheets. Turned back, the motor goes together and runs again.
+One narrow goal: **an engineer's look at a real machine.** The traction motor of an electric car, our own design, never built and
+nobody's product: 48 slots, 8 poles, a six-layer hairpin winding, a water jacket, 800 V, 18,000 rpm. The mouse wheel takes it
+apart in the order a mechanic would; turned further, it runs the factory line backwards: the welds part, the wire ends untwist,
+the hairpins slide out, the stack opens into its sheets. Turned back, the motor goes together and runs again.
 
 ![The scene on the screen: at the left the motor's efficiency map, speed along, torque up for driving and down for braking, the running motor's own point walking over it from full load down into braking; at the right the motor itself, a quarter of it cut open](docs/images/motor-verim.jpg)
 
-- **Built from its dimensions.** 611 pieces of 80 kinds, all made by script from one table of dimensions, with real threads, a real
-  spline, press fits and clearances. No model file, nothing downloaded. Every piece says what it is made of, how it is made and how it
-  sits, and each number on its card is marked as standard, published, assumed or computed by us.
+- **Built from its dimensions.** 446 parts and 1,000 steel sheets, all made by script from one table of dimensions, with real
+  threads, a real spline, press fits and clearances. No model file, nothing downloaded. Every piece says what it is made of, how
+  it is made and how it sits, and each number on its card is marked as standard, published, assumed or computed by us.
 - **Processes instead of textures.** Every triangle knows how its surface was made (turned, milled, ground, die cast and blasted,
   punched, drawn). The tool's marks are computed where the ray lands, so they hold at any distance.
 - **Path traced live.** Nothing is baked, because the parts move: three paths a pixel, four bounces, joined by DLSS Ray
@@ -657,42 +657,49 @@ into its sheets. Turned back, the motor goes together and runs again.
 - **Opened and bent without touching a mesh.** A section is a set of planes the rays step over, and the turning parts are let whole
   through them. For the trembling it is the eye's ray that is moved back by the displacement of what it meets, so 13.7 million
   triangles sway without one vertex being written.
-- **The magnetic field, solved.** Nonlinear finite elements of our own: 350 Nm at 500 A, up to 230 kW at the air gap (losses not taken
-  off). The section shows flux density and flux lines turning with the rotor at eight computed loads.
-- **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm, the steel yields at 420; at 1.2 times
-  that speed the sheet just reaches it, with no margin left. The field wants
-  that bridge gone and the centrifugal force wants it thick; the design is decided in those 1.8 mm.
-- **It runs, in whatever state you left it.** One key and a car pulls away on the road you choose, with the motor shut, half open or
-  laid out in pieces; every piece answers where it lies, and the wheel goes on taking it apart meanwhile. Shut, a quarter of all that
-  stands still opens by itself, so that the rotor is seen turning whole inside it. The three phase currents light the copper blue, a red
-  light grows where it warms, rotor, cages and balls turn at their own ratios, and the stator trembles under the pull of the magnets:
-  a fifth of a micrometre on a hill, shown enlarged with the factor on the screen. Slow motion for what is fast, a hurried clock for the
-  heat, both said in one sentence. Each piece's card answers one question, what happens to it at work, with live numbers.
-- **Losses, heat and trembling, computed.** Every loss by its place, those of the inverter's ripple among them, a heat network of some
-  900 nodes stepped with every frame, the magnets' pull on each tooth and the ring's elastic answer. At full load the winding nears its
-  180 °C within twenty seconds and the drive cuts the power back, as it would in the car. On a 10 % grade with a trailer it is the
-  magnets: after 21 minutes and 2,800 metres of climb the motor cuts its power to protect them and the car slows from 80 to 38 km/h,
-  because this rotor has no cooling of its own. The scene says so in one sentence. Put to the 2012 Nissan Leaf's motor, with the losses
-  its measured efficiency gives, the same method finds 130 °C at the hottest place after an hour at 80 kW; Oak Ridge measured 136.
-- **A weak place of our own, mended in plain sight.** Working out the trembling showed that our stator was held by the tips of two
-  screws with 0.19 mm of play: each time the torque turned from driving to braking it crossed that play and struck each screw with some
-  400 kilograms. A flange on its sleeve holds it now, clamped between housing and front shield by ten bolts. One key cuts the motor
-  across and puts the two side by side, before at the left, after at the right, the movement 150 times slower and 50 times larger. While
-  the car pulls away the stator swings 1.9 micrometres at worst instead of 4.5. Computed, not measured; what it rests on is on the
-  fifth page of the checks.
-- **The efficiency map, with the motor on it.** One key opens what a motor engineer asks for first: how much of the electricity becomes
-  motion at every speed and torque, driving in the upper half and braking in the lower, inside the limits that the current, the voltage
-  and (dashed) the heat set. The running motor's own point walks over it: along the current's limit as the car pulls away, straight down
-  at full load as the winding warms, into the lower half under the brake. Put to the 428 points Oak Ridge measured on the 2004 Prius
-  motor, the same method gives its efficiency 1.0 points too high at heavy load and 6.5 at light load. What is missing there acts like a
-  drag of 1.5 Nm, much the same at every speed up to 3,900 rpm, and we do not know its cause; the map says so itself, and a page of the
-  checks shows every measured point beside ours.
-- **How far off it is, on the screen.** Held against Oak Ridge National Laboratory's measurements of the 2004 Prius motor with nothing
-  adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage
-  alone, the average difference, up or down, falls to 1.7 %.
-  An independent solver (NGSolve) gives the same torque as ours to 0.01 Nm. One key opens the whole list, with what we assumed.
+- **The magnetic field, solved.** Nonlinear finite elements of our own: at the peak, held for seconds, 350 Nm at 500 A rms and
+  229 kW at the shaft. Without end the motor can give 98 kW at most, by our heat network with coolant at 65 °C. The section shows
+  flux density and flux lines turning with the rotor at eight computed loads.
+- **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm. At 420 the steel starts to stretch
+  for good (it breaks at 572); at 1.2 times that speed the bridge just reaches it, with no margin left. That limit is the one at
+  room temperature: sheets of the kind lose 7 to 17 % of it by 120 °C, and the rotor's heat is not in this calculation. The field
+  wants that bridge gone and the centrifugal force wants it thick; the design is decided in those 1.8 mm.
+- **It runs, in whatever state you left it.** One key and a car pulls away on the road you choose, with the motor shut, half open
+  or laid out in pieces; every piece answers where it lies, and the wheel goes on taking it apart meanwhile. Shut, a quarter of
+  all that stands still opens by itself, so that the rotor is seen turning whole inside it. The three phase currents light the
+  copper blue, a red light grows where it warms, rotor, cages and balls turn at their own ratios, and the stator trembles under
+  the pull of the rotor: a fifth of a micrometre on a hill, shown enlarged with the factor on the screen. Slow motion for what is
+  fast, a hurried clock for the heat, both said in one sentence. Each piece's card answers one question, what happens to it at
+  work, with live numbers.
+- **Losses, heat and trembling, computed.** Every loss by its place, those of the inverter's ripple among them, a heat network of
+  some 900 nodes stepped with every frame, the rotor's pull on each tooth and the ring's elastic answer. At full load the winding
+  nears its 180 °C within twenty seconds and the motor's electronics cut the power back, as they would in the car. On a 10 %
+  grade with a trailer, a test load we chose and no real road, it is the magnets: after 21 minutes and 2,800 metres of climb the
+  electronics cut the power to protect them and the car slows from 80 to 38 km/h, because this rotor has no cooling of its own.
+  The scene says so in one sentence. Put to the 2012 Nissan Leaf's motor, with the losses its measured efficiency gives, the same
+  method finds 130 °C at the hottest place after an hour at 80 kW; Oak Ridge measured 136.
+- **A weak place of our own, mended in plain sight.** Our stator is shrunk into its cooling sleeve, but working out the trembling
+  showed that only the tips of two screws, with 0.19 mm of play, kept that sleeve from turning. Were full driving to turn to full
+  braking within 20 milliseconds (assumed), the sleeve would cross that play and strike each screw like a weight of 400 kilograms
+  (3.9 kN); a slower change strikes less. A flange on the sleeve holds it now, clamped between housing and front shield by ten
+  bolts. One key cuts the motor across and puts the two side by side, before at the left, after at the right, the movement 150
+  times slower and 50 times larger. While the car pulls away the stator swings 1.9 micrometres at worst instead of 4.5, the
+  damping assumed. Computed, not measured; what it rests on is on the fifth page of the checks.
+- **The efficiency map, with the motor on it.** One key opens what a motor engineer asks for first: how much of the electricity
+  becomes motion in the motor alone, at every speed and torque, driving in the upper half and braking in the lower, inside the
+  limits that the current, the voltage and (dashed) the heat set. The running motor's own point walks over it: along the
+  current's limit as the car pulls away, straight down at full load as the winding warms, into the lower half under the brake.
+  Put to the 428 points Oak Ridge measured on the 2004 Prius motor, the same method gives its efficiency 1.0 points too high at
+  heavy load and 6.5 at light load. What is missing there acts like a drag of 1.5 Nm, much the same at every speed up to 3,900
+  rpm, and we do not know its cause; the map says so itself, and a page of the checks shows every measured point beside ours.
+- **How far off it is, on the screen.** Our own motor was never built, so the method is held against one that was measured: the
+  2004 Prius motor at Oak Ridge National Laboratory (ORNL/TM-2004/185, 2007 revision), its rotor locked. With nothing adjusted
+  our peak torque is 8.9 % too high on average over seven currents; with the magnets' strength taken from the measured voltage,
+  and nothing from the torque, the average difference, up or down, falls to 1.7 %. If our own motor errs like the first, its 350
+  Nm would be about 320 in metal. An independent solver (NGSolve) finds the same torque as ours on the same drawing and
+  materials: that tests our solver, not the motor. One key opens the whole list, with what we assumed.
 
-![Before and after in one divided view, the motor cut across: at the left the stator held by the tips of two screws has slipped and strikes them, the yellow line over the joint broken; at the right, held by a clamped flange, it has not moved](docs/images/motor-tutus.jpg)
+![Before and after in one divided view, the motor cut across: at the left the stator's sleeve, kept from turning by the tips of two screws, has slipped and strikes them, the yellow line over the joint broken; at the right, held by a clamped flange, it has not moved](docs/images/motor-tutus.jpg)
 
 Plan, measurements, photographs studied and what is not verified in `docs/motor/` (Turkish); the scripts that build the parts and solve
 the fields in `tools/motor/`.
