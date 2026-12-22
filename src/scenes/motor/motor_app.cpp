@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 
 namespace {
 
@@ -158,6 +159,14 @@ bool MotorApp::loadParts(std::string& err) {
     }
     parts = std::move(good);
     seq.link(parts);
+    // the motor's own pieces: not the plinth, nor the copies that take a piece's place while it is taken apart
+    pieces = 0;
+    for (const MotorPartInfo& q : parts)
+        for (size_t c = 0; c < q.places.size() && !q.world; ++c) {
+            bool hidden = false;
+            seq.place(q, int(c), 0.0f, 0.0, hidden);
+            pieces += hidden ? 0 : 1;
+        }
     return !parts.empty();
 }
 
@@ -590,13 +599,16 @@ void MotorApp::pose(float u, double angle, bool jump) {
     // the square of the current beats eight times a turn; past five beats a second of watching only its mean is shown
     const double beats = live ? 8.0 * run.rpm() / 60.0 / run.slowNow() : 0.0;
     p.phaseSteady = float(std::clamp((beats - 4.0) / 3.0, 0.0, 1.0));
-    // the temperature's colours narrow to the state: from under the coolant to a round step over the hottest of the winding
-    // and the magnets, so that a motor at its ease is no less readable than one at its limit; the scale carries the range
+    // the temperature's colours: from under the coolant to a top that belongs to the road, so that a motor at its ease is no less
+    // readable than one at its limit, and on the same road a part's colour only ever tells its own warming (a top that followed
+    // the hottest made the rest turn colder colours while the copper warmed). A motor still hotter than its road's top keeps it up
     p.heatLo = cfg.f("heat.lo", 50.0f);
     const double hot = std::max(run.value("T.winding_hot"), run.value("T.magnet_hot"));
     if (std::isfinite(hot)) {
+        const float least = run.duty >= 0 && run.duty < int(run.duties.size()) ? float(run.duties[size_t(run.duty)].scaleTop) : 180.0f;
+        heatTop_ = std::max(heatTop_, least);
         while (hot > heatTop_ - 1.0f && heatTop_ < 200.0f) heatTop_ += 20.0f;
-        while (hot < heatTop_ - 25.0f && heatTop_ > 100.0f) heatTop_ -= 20.0f;
+        while (heatTop_ > least && hot < heatTop_ - 45.0f) heatTop_ -= 20.0f;
     }
     p.heatHi += ((cfg.f("heat.hi", 0.0f) > 0.0f ? cfg.f("heat.hi", 0.0f) : heatTop_) - p.heatHi) * (jump || p.heatHi <= 0.0f ? 1.0f : 0.05f);
     p.warmLo = cfg.f("warm.lo", 68.0f);
@@ -731,8 +743,9 @@ void MotorApp::release() {
 
 // --------------------------------------------------------------------------------------------------- command line
 // a film from the live path: shots in a JSON file, each with where the wheel, the eye and the rotor go; frames as PNG.
-// DUR (a file beside the frames) stops it between two of them; frames already there are kept
-static int film(MotorApp& a, const std::string& file, const std::string& out) {
+// DUR (a file beside the frames) stops it between two of them; frames already there are kept. every > 1: a look at it, only
+// each so many-th frame drawn (from a history of its own) while time goes on in the others
+static int film(MotorApp& a, const std::string& file, const std::string& out, int every) {
     Json j;
     std::string err;
     if (!Json::load(file, j, &err)) {
@@ -746,9 +759,36 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
     auto soft = [](float x) { return x * x * (3.0f - 2.0f * x); };
     if (!a.setDlss(true)) return 1;
     a.R.params.spp = j["spp"].type == Json::Type::Number ? int(j["spp"].number()) : 16;
-    int frame = 0;
+    int frame = 0, shot = 0;
     double angle = 0.0;
+    std::ofstream told(out + "/sayilar.jsonl");   // what the motor does in each frame, for the words under the picture
     for (const Json& s : j["shots"].items) {
+        // the motor at work in a shot: `duty` its road; `since` the seconds of watching already behind it, from cold; `press`
+        // the moments, seconds into the shot, at which the button is pressed; `slow` how many times slowed, one number or two.
+        // Without `duty` and `since` it goes on from the shot before
+        for (size_t k = 0; k < a.run.duties.size(); ++k)
+            if (a.run.duties[k].id == s["duty"].text()) a.run.duty = int(k);
+        const auto pair = [&](const char* k, double none, double& v0, double& v1) {
+            const Json& v = s[k];
+            v0 = v.type == Json::Type::Array ? v[size_t(0)].number(none) : v.number(none);
+            v1 = v.type == Json::Type::Array ? v[size_t(1)].number(v0) : v0;
+        };
+        double slow0, slow1, open0, open1, in0, in1;
+        pair("slow", a.run.slow, slow0, slow1);
+        pair("quarter", 1.0, open0, open1);         // how far the quarter stands open, and between which seconds it moves
+        pair("quarter_in", 0.0, in0, in1);
+        if (s.has("since")) {
+            a.run.stop();
+            a.run.reset();
+            a.run.slow = slow0;
+            a.runShown = 0.0f;
+            const int before = int(s["since"].number(0.0) * 60.0);
+            if (before > 0) a.run.start();
+            for (int k = 0; k < before; ++k) a.work(1.0f / 60.0f);
+        }
+        std::vector<double> presses;
+        if (s["press"].type == Json::Type::Number) presses.push_back(s["press"].number());
+        for (const Json& v : s["press"].items) presses.push_back(v.number());
         const int n = std::max(1, int(s["seconds"].number(4.0) * fps + 0.5));
         const auto& eyes = s["eye"].items;
         const auto& ats = s["at"].items;
@@ -757,6 +797,7 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
         const float run = float(s["run"].number(0.0));
         a.R.params.view = int(s["view"].number(0));
         a.cut = int(s["cut"].number(0));
+        const bool want3 = a.cut == 3;
         const float c0 = float(s["cut_at"][size_t(0)].number(17.5)), c1 = float(s["cut_at"][size_t(1)].number(c0));
         a.R.dlssFrame.reset = true;
         a.restartHistory();
@@ -766,21 +807,63 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
             const float at = e * float(eyes.size() - 1);
             const size_t i = std::min(size_t(at), eyes.size() > 1 ? eyes.size() - 2 : 0), i2 = std::min(i + 1, eyes.size() - 1);
             const float t = at - float(i);
-            a.cam.eye = v3(eyes[i]) + (v3(eyes[i2]) - v3(eyes[i])) * t;
-            const float3 l0 = v3(ats[std::min(i, ats.size() - 1)]), l1 = v3(ats[std::min(i2, ats.size() - 1)]);
-            a.cam.lookAt(l0 + (l1 - l0) * t);
+            // through its stations on one smooth curve (Catmull and Rom's): no kink at a station
+            const auto along = [&](const std::vector<Json>& p) {
+                const auto q = [&](int m) { return v3(p[size_t(std::clamp(m, 0, int(p.size()) - 1))]); };
+                const float3 p0 = q(int(i) - 1), p1 = q(int(i)), p2 = q(int(i2)), p3 = q(int(i2) + 1);
+                return (p1 * 2.0f + (p2 - p0) * t + (p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3) * (t * t) + (p1 * 3.0f - p0 - p2 * 3.0f + p3) * (t * t * t)) * 0.5f;
+            };
+            a.cam.eye = along(eyes);
+            a.cam.lookAt(along(ats));
             a.cam.fovY = f0 + (f1 - f0) * e;
             a.cutAt = c0 + (c1 - c0) * e;
             const float u = u0 + (u1 - u0) * e;
-            if (k > 0) angle += run / float(fps);
+            if (s["guided"].flag) {   // the take-apart's own eye at this place in it
+                float3 ge, gl;
+                a.seq.view(u, ge, gl);
+                a.cam.eye = ge;
+                a.cam.lookAt(gl);
+            }
+            const double now = std::max(k, 0) / fps;
+            if (k >= 0) {
+                for (double& p : presses)
+                    if (now >= p) {
+                        if (a.run.on()) a.run.stop();
+                        else a.run.start();
+                        p = 1e9;
+                    }
+                a.run.slow = slow0 * std::pow(slow1 / slow0, double(e));
+                const double was = a.run.angle();
+                a.work(1.0f / float(fps));
+                angle += run / fps + std::max(0.0, a.run.angle() - was);
+            }
+            if (want3) {
+                const double w = in1 > in0 ? std::clamp((now - in0) / (in1 - in0), 0.0, 1.0) : 1.0;
+                a.quarter = float(open0 + (open1 - open0) * w * w * (3.0 - 2.0 * w));
+                a.cut = a.quarter > 0.002f ? 3 : 0;
+            }
             a.wheelAngle = float(angle / 9.0);
             a.carShown = std::clamp(1.0f - u * 0.8f, 0.0f, 1.0f);
             a.pose(u, angle, k == -warm);
             char b[32];
             std::snprintf(b, sizeof(b), "/kare_%05d", frame);
+            if (every > 1) {
+                if (k < 0) continue;
+                if (frame % every) {
+                    ++frame;
+                    continue;
+                }
+                a.pose(u, angle, true);
+                a.R.dlssFrame.reset = true;
+                a.restartHistory();
+                for (int h = 0; h < warm; ++h) a.render(1.0f / float(fps));
+            }
             a.render(1.0f / float(fps));
             if (k < 0) continue;
             a.save(out + b);
+            told << "{\"frame\": " << frame << ", \"shot\": " << shot << ", \"t\": " << now << ", \"u\": " << u << ", \"kmh\": " << a.run.kmh() << ", \"rpm\": " << a.run.rpm() << ", \"torque\": " << a.run.torque()
+                 << ", \"kW\": " << a.run.value("kW") << ", \"loss\": " << a.run.value("loss") << ", \"amps\": " << a.run.amps() << ", \"winding\": " << a.run.value("T.winding_hot") << ", \"magnet\": " << a.run.value("T.magnet_hot")
+                 << ", \"slow\": " << a.run.slowNow() << ", \"rate\": " << a.run.rate() << ", \"cut_back\": " << (a.run.cutBack() ? 1 : 0) << ", \"on\": " << (a.run.on() ? 1 : 0) << ", \"enlarged\": " << a.enlarged << ", \"swing\": " << a.swing << "}\n";
             ++frame;
             if (fs::exists(out + "/DUR")) {
                 std::printf("durduruldu: %d kare\n", frame);
@@ -788,6 +871,7 @@ static int film(MotorApp& a, const std::string& file, const std::string& out) {
             }
         }
         std::printf("cekim bitti: %d kare\n", frame);
+        ++shot;
     }
     return 0;
 }
@@ -861,6 +945,7 @@ int runMotorCli(int argc, char** argv) {
     bool guided = false;
     int view = 0;
     std::string filmFile;
+    int filmEvery = 1;
     auto vec = [](const char* t) {
         float3 v{0, 0, 0};
         std::sscanf(t, "%f,%f,%f", &v.x, &v.y, &v.z);
@@ -883,6 +968,7 @@ int runMotorCli(int argc, char** argv) {
         else if (k == "--da") da = float(std::atof(arg())) * 0.0174533f;
         else if (k == "--view") view = std::atoi(arg());   // 1 the field, 2 the stress
         else if (k == "--film") filmFile = arg();
+        else if (k == "--film-every") filmEvery = std::max(1, std::atoi(arg()));
         else if (k == "--run") {
             // the motor at work: a duty, seconds of watching before the picture, how slow the turning is seen
             char id[64] = "";
@@ -931,7 +1017,7 @@ int runMotorCli(int argc, char** argv) {
     a.carShown = std::clamp(1.0f - s, 0.0f, 1.0f);
     if (!filmFile.empty()) {
         setPNGCompression(1);
-        const int r = film(a, filmFile, out);
+        const int r = film(a, filmFile, out, filmEvery);
         a.release();
         return r;
     }

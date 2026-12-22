@@ -28,6 +28,7 @@ public:
     MotorRenderer R;
     std::vector<MotorPartInfo> parts;
     std::vector<MotorInstance> insts;
+    int pieces = 0;                        // the motor's own, put together
     // the computed field: one entry an operating point (assets/motor/gen/field.json)
     struct Load {
         std::string name;
