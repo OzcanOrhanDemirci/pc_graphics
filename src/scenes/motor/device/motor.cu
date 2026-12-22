@@ -817,7 +817,8 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
         const float2 u = tremble(p, params.bend, (I.flags & MI_OUTER) != 0u);
         value = sqrtf(u.x * u.x + u.y * u.y);
         const float k = clampf(u.x / params.bendTop, -1.0f, 1.0f), a = powf(fabsf(k), 0.7f);
-        s.glow = lerp3(make_float3(0.045f, 0.047f, 0.052f), k > 0.0f ? make_float3(1.0f, 0.36f, 0.05f) : make_float3(0.06f, 0.36f, 1.0f), a) * 0.75f;
+        s.glow = lerp3(make_float3(0.045f, 0.047f, 0.052f), k > 0.0f ? make_float3(1.0f, 0.36f, 0.05f) : make_float3(0.06f, 0.36f, 1.0f), a) * (I.role >= 4 ? 0.34f : 0.75f);
+        // (the wires darker than the iron they lie in: without the teeth's outlines there is nothing to be seen moving)
         return;
     }
     if (params.view != 0 || params.running <= 0.001f) return;

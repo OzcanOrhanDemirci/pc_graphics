@@ -482,12 +482,12 @@ there the wheel is yours.
 | *Apart and together* | |
 | **Wheel** | take apart, put back |
 | **← / →** | previous, next step (14 of them) |
-| **Space** | run the motor, stop it, wherever its pieces are |
+| **Space** | run the motor, stop it, wherever its pieces are. Shut, a quarter of what stands still opens by itself |
 | **Y** | road: town, motorway, hill, top speed, full load |
 | **PgUp / PgDn** | slow motion: slower, faster |
 | **1 2 3 4 5** | metal, magnetic field, stress, temperature, trembling |
 | **0** | how right the computation is, and what it assumes (three pages) |
-| **X** | section: across the axis, along it, none |
+| **X** | section: across the axis, along it, a quarter, none |
 | **R** | back to the start |
 | *Looking* | |
 | **Mouse** | look around |
@@ -503,12 +503,17 @@ The piece in the middle of the view opens its card: material, how it is made, ho
 their sources.
 
 **Try:**
+- **Space**: the car pulls away uphill with a trailer. Blue light is current, red light is where it warms. Turn the wheel while it
+  runs: it comes apart without stopping, and at step 14 every piece goes on working where it lies.
+- **Y** to full load, then **4**: the copper warms first, and as the winding nears 180 °C the drive cuts the torque back.
+- **5**: the arrows are the magnets' pull on each tooth, the colours which way the iron moves. How many times it is enlarged stands on
+  the left.
 - **2** while it runs: the motor opens and the field turns with the rotor. Change the current on the panel from 0 to 500 A
   and watch the teeth saturate. **X** for the section along the axis.
 - The wheel to step 7, then **3**: the stress of the spinning rotor. Drag the speed past 18,000 rpm and look at the thin
   bridges over the magnets.
 - Left click on the winding, go close, and turn the wheel on from step 9: the welds part and the ends untwist.
-- **4**: our numbers beside a measured motor's, the differences in the open.
+- **0**: our numbers beside a measured motor's, the differences in the open.
 
 Plan, measurements and status in `docs/motor/` (Turkish). Settings in `scenes/motor.cfg`, the take-apart's order in
 `scenes/motor_sequence.json` (**F5** reads both again).

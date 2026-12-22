@@ -464,12 +464,12 @@ tekerlekle senin.
 | *Sökme ve takma* | |
 | **Tekerlek** | parçalarına ayır, geri topla |
 | **← / →** | önceki, sonraki adım (14 adım) |
-| **Boşluk** | motoru çalıştır, durdur; parçalar nerede olursa olsun |
+| **Boşluk** | motoru çalıştır, durdur; parçalar nerede olursa olsun. Kapalıyken duran parçaların bir çeyreği kendiliğinden açılır |
 | **Y** | yol: şehir, otoyol, yokuş, son hız, tam yük |
 | **PgUp / PgDn** | ağır çekim: daha yavaş, daha hızlı |
 | **1 2 3 4 5** | metal, manyetik alan, gerilme, sıcaklık, titreşim |
 | **0** | hesap ne kadar doğru, ne varsayıldı (üç sayfa) |
-| **X** | kesit: eksene dik, eksen boyunca, yok |
+| **X** | kesit: eksene dik, eksen boyunca, çeyrek, yok |
 | **R** | başa dön |
 | *Bakış* | |
 | **Fare** | etrafa bak |
@@ -484,12 +484,16 @@ tekerlekle senin.
 Görüşün ortasındaki parçanın kartı açılır: malzemesi, yapılışı, oturuşu, kütlesi ve kaynağıyla birlikte sayıları.
 
 **Dene:**
+- **Boşluk**: araba römorkla yokuşa kalkar. Mavi ışık akım, kızıl ışık ısınan yer. O çalışırken tekerleği çevir: motor durmadan
+  sökülür, 14. adımda her parça kendi yerinde çalışmayı sürdürür.
+- **Y** ile tam yüke geç, **4**'e bas: önce bakır ısınır, sargı 180 °C'ye yaklaşınca sürücü torku kısar.
+- **5**: oklar mıknatısların her dişi çekişi, renkler demirin nereye kaydığı. Kaç kat büyütüldüğü solda yazar.
 - Motor çalışırken **2**: motor kesilir, alan rotorla birlikte döner. Panelden akımı 0'dan 500 A'e çıkar, dişlerin
   doyduğunu gör. **X** ile eksen boyunca kesit.
 - Tekerlekle 7. adıma gel, **3**'e bas: dönen rotorun gerilmesi. Devri 18.000'in üstüne sür, mıknatısların üstündeki ince
   köprülere bak.
 - Sargıya sol tıkla, yaklaş, tekerleği 9. adımdan öteye çevir: kaynaklar ayrılır, tel uçlarının bükümü açılır.
-- **4**: sayılarımız ölçülmüş bir motorunkilerin yanında, aradaki farklar açıkta.
+- **0**: sayılarımız ölçülmüş bir motorunkilerin yanında, aradaki farklar açıkta.
 
 Plan, ölçümler ve durum `docs/motor/`'da. Ayarlar `scenes/motor.cfg`'de, söküm sırası `scenes/motor_sequence.json`'da
 (**F5** ikisini de yeniden okur).

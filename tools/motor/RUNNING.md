@@ -22,8 +22,8 @@ game panel: numbers live in plain sentences, on the cards, and in the scales bes
   belongs to the load shown. It runs at 1x while the speed changes; once the speed is steady it hurries, up to 60x, held
   back so that nothing warms faster than about 6 K a second of watching. The rate in force stands on the screen.
 - **Slow motion** (`N`): what is fast (turning, currents, trembling) is looked at N times slower, as under a stroboscope:
-  the shown angle advances by w dt / N. N from 100 to 20,000, his to change; 500 to begin with, more in the trembling
-  view, whose orders are 8 to 48 a turn. One plain sentence says both: "Dönüşü 500 kat yavaş, ısınmayı 60 kat hızlı izliyorsun."
+  the shown angle advances by w dt / N. N from 100 to 20,000, his to change; 500 to begin with, 1,000 in the trembling
+  view, whose orders are 8 to 48 a turn (at 6,000 it stood still to the eye, at 2,000 it breathed). One plain sentence says both: "Dönüşü 500 kat yavaş, ısınmayı 60 kat hızlı izliyorsun."
 
 ## The load: a car on a road
 
@@ -131,16 +131,20 @@ stack's length the shapes fade towards the end shields; the scene does that.
 
 Shown enlarged, the factor standing on the screen. The true amplitudes came out far apart: thousandths of a micrometre on the
 housing in town, a tenth on the teeth on a hill, three when the whole stator turns on its two dog screws. So the factor follows
-the swing (the picture's own swing grows with its power of 0.4), at most 20,000, and in a section nothing crosses the 0.8 mm
-air gap. The meshes stay as they are: the eye's rays are moved back by the displacement of what they meet, so bolts, wires and
+the swing (the picture's own swing grows with its power of 0.4), at most 20,000, and in a section the teeth come up to the rotor
+in the picture and not into it: 0.8 mm, the air gap, is the most they move. The meshes stay as they are: the eye's rays are moved back by the displacement of what they meet, so bolts, wires and
 ribs sway with the ring they sit on. The rotor's orbit is a number on the cards and not drawn, because it would need another
 factor in the same picture. In a section across the axis every tooth carries the pull on it as a needle.
 
 ## What is shown
 
 - **Any state.** The rotor's parts turn about their own (displaced) axis, cage and balls at their true ratios, each ball
-  also about itself. In the metal view copper carries its phase current as light and what is warm takes on a tint that a
-  cold part does not have; parts are bent by the trembling.
-- **Göster:** Metal, Manyetik alan, Gerilme, and new: Sıcaklık, Titreşim. A coloured view has its scale and says its source.
+  also about itself. In the metal view copper carries its phase current as blue light and red light grows where it warms, in
+  metal that keeps its own grey (amber made bronze of the steel); parts are bent by the trembling.
+- **Shut**, almost nothing of it would be seen to move, so a quarter of all that stands still is cut away while it runs, as on a
+  showroom's cutaway, the turning parts whole in it. It opens with the button and closes when the wheel opens the motor.
+- **Göster:** Metal, Manyetik alan, Gerilme, and new: Sıcaklık, Titreşim. A coloured view has its scale and says its source. The
+  temperature's scale belongs to the road (100, 120 or 180 °C at the top) and not to the state: a top that followed the hottest
+  part turned all the others colder colours while the copper warmed.
 - **The card** answers "çalışırken buna ne oluyor?" first, with live numbers, while the motor runs. A still part is shown still.
 - **What suffers most** right now, by its share of its own limit, stands in the sentence at the bottom.

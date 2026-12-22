@@ -648,16 +648,20 @@ into its sheets. Turned back, the motor goes together and runs again.
   punched, drawn). The tool's marks are computed where the ray lands, so they hold at any distance.
 - **Path traced live.** Nothing is baked, because the parts move: three paths a pixel, four bounces, joined by DLSS Ray
   Reconstruction. 40 to 60 frames a second at 2560×1440, a little over 20 with the motor cut open.
+- **Opened and bent without touching a mesh.** A section is a set of planes the rays step over, and the turning parts are let whole
+  through them. For the trembling it is the eye's ray that is moved back by the displacement of what it meets, so 13.8 million
+  triangles sway without one vertex being written.
 - **The magnetic field, solved.** Nonlinear finite elements of our own: 350 Nm at 500 A, up to 230 kW at the air gap (losses not taken
   off). The section shows flux density and flux lines turning with the rotor at eight computed loads.
 - **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm, the steel yields at 420; at 1.2 times
   that speed the sheet just reaches it, with no margin left. The field wants
   that bridge gone and the centrifugal force wants it thick; the design is decided in those 1.8 mm.
 - **It runs, in whatever state you left it.** One key and a car pulls away on the road you choose, with the motor shut, half open or
-  laid out in pieces; every piece answers where it lies. The three phase currents light the copper, what warms turns amber, rotor,
-  cages and balls turn at their own ratios, and the stator sways under the pull of the magnets: less than a tenth of a micrometre on a
-  hill, shown enlarged with the factor on the screen. Slow motion for what is fast, a hurried clock for the heat, both said in one
-  sentence. Each piece's card answers one question, what happens to it at work, with live numbers.
+  laid out in pieces; every piece answers where it lies, and the wheel goes on taking it apart meanwhile. Shut, a quarter of all that
+  stands still opens by itself, so that the rotor is seen turning whole inside it. The three phase currents light the copper blue, a red
+  light grows where it warms, rotor, cages and balls turn at their own ratios, and the stator trembles under the pull of the magnets:
+  a fifth of a micrometre on a hill, shown enlarged with the factor on the screen. Slow motion for what is fast, a hurried clock for the
+  heat, both said in one sentence. Each piece's card answers one question, what happens to it at work, with live numbers.
 - **Losses, heat and trembling, computed.** Every loss by its place, a heat network of some 900 nodes stepped with every frame, the
   magnets' pull on each tooth and the ring's elastic answer. At full load the winding nears its 180 °C within twenty seconds and the
   drive cuts the torque back, as it would in the car. Put to the 2012 Nissan Leaf's motor, with the losses its

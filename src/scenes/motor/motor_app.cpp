@@ -489,10 +489,12 @@ void MotorApp::bakeRoom() { R.bakeRoom(cfg.i("room.passes", 5)); }
 
 float MotorApp::enlargement() const {
     if (enlarge > 0.0f) return enlarge;
-    // millimetres seen for a swing of 0.05 um; in a section the eye is near and nothing may cross the 0.8 mm air gap
-    const float seen = cut ? cfg.f("tremble.cut", 0.20f) : apart_ ? cfg.f("tremble.apart", 0.55f) : cfg.f("tremble.closed", 0.60f);
+    // millimetres seen for a swing of 0.05 um; in a section the teeth may come up to the rotor in the picture, not into it: the
+    // 0.8 mm air gap is the most they move
+    const float seen = cut ? cfg.f("tremble.cut", 0.46f) : apart_ ? cfg.f("tremble.apart", 0.55f) : cfg.f("tremble.closed", 0.60f);
     const float a = std::max(swing, 1e-5f), most = cfg.f("tremble.most", 20000.0f);
-    return std::min(most, seen * std::pow(a / 0.05f, 0.4f) / (a * 1e-3f));
+    const float mm = seen * std::pow(a / 0.05f, 0.4f);
+    return std::min(most, (cut ? std::min(mm, 0.8f) : mm) / (a * 1e-3f));
 }
 
 // how far every cell of the ring stands off its place at this instant, and the bodies the eye may just miss

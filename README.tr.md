@@ -636,16 +636,20 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   kesme, çekme). Takımın izi ışının düştüğü yerde hesaplanır, bu yüzden her uzaklıkta yerindedir.
 - **Işık yolları canlı izlenir.** Parçalar hareket ettiği için hiçbir şey önceden pişmez: pikselde üç yol, dört sekme, DLSS Ray
   Reconstruction ile birleşir. 2560×1440'ta saniyede 40-60 kare, motor kesilmişken 20'nin biraz üstü.
+- **Ağa dokunmadan açılır ve esner.** Kesit, ışınların üstünden atladığı düzlemlerdir; dönen parçalar bu düzlemlerden bütün geçer.
+  Titreşimde gözün ışını, değdiği parçanın yer değiştirmesi kadar geri kaydırılır: 13,8 milyon üçgen, tek bir köşesi yazılmadan
+  salınır.
 - **Manyetik alan çözüldü.** Kendi yazdığımız doğrusal olmayan sonlu elemanlar: 500 A'de 350 Nm, hava aralığında en çok 230 kW (kayıplar
   düşülmedi). Kesitte akı yoğunluğu ve akı çizgileri, hesaplanmış sekiz yükte rotorla birlikte döner.
 - **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa; çelik 420'de akar, 1,2 kat hızda sac
   tam o sınıra varır, pay kalmaz. Manyetik alan o köprüyü
   istemez, merkezkaç kuvveti kalın ister; tasarım o 1,8 mm'de belirlenir.
 - **Çalışır, onu hangi hâlde bıraktıysan.** Tek tuşla araba seçtiğin yolda kalkar; motor kapalı, yarı açık ya da parçalara ayrılmış
-  olabilir, her parça durduğu yerde tepki verir. Üç fazın akımı bakırda ışık olur, ısınan yer kehribara döner, rotor, kafesler ve
-  bilyeler kendi oranlarıyla döner, stator mıknatısların çekişiyle esner: yokuşta mikrometrenin onda birinden az; resimde büyütülür,
-  kaç kat olduğu ekranda yazar. Hızlı olana ağır çekim, ısıya hızlanan bir saat; ikisi tek cümlede söylenir. Her parçanın kartı tek
-  soruyu canlı sayılarla yanıtlar: çalışırken buna ne oluyor?
+  olabilir, her parça durduğu yerde tepki verir ve tekerlek o sırada da sökmeyi sürdürür. Kapalıyken duran parçaların bir çeyreği
+  kendiliğinden açılır: rotor içinde bütün hâliyle dönerken görünür. Üç fazın akımı bakırda mavi ışık olur, ısınan yerde kızıl bir
+  ışık büyür, rotor, kafesler ve bilyeler kendi oranlarıyla döner, stator mıknatısların çekişiyle titrer: yokuşta mikrometrenin beşte
+  biri; resimde büyütülür, kaç kat olduğu ekranda yazar. Hızlı olana ağır çekim, ısıya hızlanan bir saat; ikisi tek cümlede söylenir.
+  Her parçanın kartı tek soruyu canlı sayılarla yanıtlar: çalışırken buna ne oluyor?
 - **Kayıplar, ısı ve titreşim hesaplandı.** Her kayıp yeriyle, her karede ilerleyen yaklaşık 900 düğümlü bir ısı ağı, mıknatısların
   her dişi çekişi ve halkanın esnek yanıtı. Tam yükte sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve sürücü, arabada olacağı
   gibi, torku kısar. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla uygulandığında

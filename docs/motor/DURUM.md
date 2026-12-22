@@ -11,10 +11,12 @@
 - **Fare ve W A S D:** etrafında yürünür, yaklaştıkça yavaşlar. E yükselir, Q alçalır, Shift hızlandırır, sağ tık dürbün.
 - **Sol tık:** ortadaki parçaya gidilir. Yakından bakılan parça tekerlekle kayarsa göz onunla gider.
 - **Boşluk (ya da paneldeki Çalıştır):** motor tekerlek onu hangi hâlde bıraktıysa öyle çalışır; tekerlek o sırada da işler.
+  Kapalıyken duran parçaların önden bir çeyreği kendiliğinden açılır, rotor içinde bütün döner (**X** ya da Kesit > Yok kapatır).
+  Mavi ışık akım, kızıl ışık ısınan yer.
   Araba kalkar, seçilen yolda (**Y**: şehir, otoyol, yokuş, son hız, tam yük) gider; yine Boşluk frenler, motor üreteç olur,
-  durunca soğur. **PgUp / PgDn:** ağır çekim.
+  durunca soğur. **PgUp / PgDn:** ağır çekim (dönüş 500, titreşim 1.000 kat yavaş açılır).
 - **1 2 3 4 5:** metal, manyetik alan, gerilme, sıcaklık, titreşim; kapalı motor kendiliğinden kesilir. **0:** hesapların
-  doğrulaması ve varsayımları, üç sayfa. **X:** kesit; yeri panelden sürülür.
+  doğrulaması ve varsayımları, üç sayfa. **X:** kesit (eksene dik, eksen boyunca, çeyrek, yok); yeri panelden sürülür.
 - Kartlar çalışırken "Çalışırken buna ne oluyor?" sorusunu bir cümle ve canlı sayılarla yanıtlar. **R:** başa döner.
 
 ## Nasıl çalışıyor
@@ -24,7 +26,10 @@
 - Söküm sırası veri: `scenes/motor_sequence.json`. Işık, malzeme, görüntü: `scenes/motor.cfg` (F5 yeniden okur).
 - Çalışan motor `tools/motor/RUNNING.md`'de anlatılır: araba, kayıplar ve ısı ağı `motor_run.cpp`'de (kartsız sınama
   `--scene motor --headless --run-test`), kart cümleleri `scenes/motor_running.json`'da. Titreşim için ağlar bükülmez,
-  gözün ışınları parçanın kaymasına göre kaydırılır. Penceresiz arayüz sınaması: `--autotest-only motor/calis --hidden`.
+  gözün ışınları parçanın kaymasına göre kaydırılır. Penceresiz arayüz sınaması: `--autotest-only motor/calis --hidden`;
+  hareket hâlinde bakmak için `--autotest-only motor/izle --hidden --step 60` (her durum bir film, `captures/film`).
+- Tanıtım filmleri çekim listesinden: `--scene motor --headless --film scenes/motor_running_film.json --size 1920x1080 --out <klasör>`
+  (`--film-every 60` hızlı önizleme; karelerin sayıları `sayilar.jsonl`'de).
 - Işık yolları her karede izlenir (3 örnek, 4 sekme), DLSS Ray Reconstruction birleştirir. Bükümü açılan teller iki
   anahtar biçim arasında yeniden oturtulur.
 
@@ -64,5 +69,5 @@ boşluk duvarlarına da sürülüyordu. Kartların metin ve sayıları da düzel
   değil.
 - Titreşim düzlemde çözüldü: gövdenin kendi biçimleri (ayaklar, kaburgalar, kapaklar) modelde yok, uçlara doğru sönümü
   sahnenin varsayımıdır. Statorun iki tespit vidası üstünde dönmesi (yaklaşık 610 Hz, tam torkla kalkışta 1.500 d/dk
-  dolayında geçilir, 3 µm) tasarımın bir mühendisin adını koyacağı zayıf yeridir; seri motor flanş ya da kama kullanır.
+  dolayında geçilir, 4 µm) tasarımın bir mühendisin adını koyacağı zayıf yeridir; seri motor flanş ya da kama kullanır.
 - Rotorun kendi soğutması yok: son hızda mıknatıslar sınırına varır, tork kısılır. Bu tasarımın sonucudur, sahnede söylenir.
