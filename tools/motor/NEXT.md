@@ -23,6 +23,27 @@ says, and the panel says that.
 
 ## 2. The stator's hold, before and after
 
+**Computed on 22 December (`hold.py`, `run_hold.json`, `docs/motor/dogrulama_tutus.json`); where the text below estimates otherwise, this holds.**
+
+| 350 Nm, the motor bolted to its gearbox | two set screws | the flange |
+|---|---|---|
+| stiffness, own frequency | 2.3e6 Nm/rad, 497 Hz | 1.8e7, 1,338 Hz |
+| orders 24 and 48 meet it at | 1,244 and 622 rpm | 3,345 and 1,672 |
+| swing of the sleeve at 1,250 rpm | 4.5 um | 0.08 |
+| its worst | 4.5 um at 1,250 | 1.9 at 3,350 |
+| when driving turns to braking (20 ms) | jumps 0.19 mm, strikes both dogs with 3.9 kN, as if dropped from 1 mm; 139 of the 364 MPa the hole bears | moves 3 um |
+| safety against slipping, friction 0.12 / 0.05 | - | 3.8 / 1.6 at peak torque and its swing |
+
+The flange fits (r 110 to 120 as the sleeve is, 14.8 mm of air to the winding, 5.5 to 8.1 needed). The strike rattles and marks the hole's rim, it does not
+break it: no card may say it does. The flange has a peak of its own at 3,350 rpm, and that is said. A dead short near 10,000 rpm rings the joint to 1,600 Nm (two
+phases 2,400): with the weakest clamping the faces may slide 14 um, harmless in a motor that stops then, so no dowels; two of the ten holes are made close and
+give the angle.
+
+**What is shown, decided on it.** The scene's motor is the mended one, everywhere; the old hold lives in a view of its own, "Tutuş: önce / sonra" (one button), and not as parts: at the section across the axis where the
+teeth are seen, one motor divided by an upright line through its axis, left the old hold, right the new, at the same moment and enlarged by the same factor. **The strike comes first**: driving turns to braking again and again, slowed about 200 times, enlarged about 50: the left half jumps by a centimetre and rattles, the right half stands. A painted
+line across the joint of housing and stator, on both halves: left it breaks, right it stays whole. Then "kalkarken", 1,250 rpm at full torque, 4.5 um against 0.08, enlarged some 2,000 times. Under each half its name, a small drawing in lines of how it is held (tube and dog in its hole; flange between two faces with a bolt), and one number in plain words
+("400 kilogramlık bir darbe" / "kımıldamıyor"). `run_hold.json` has the strike in time for both (`strike.angle_um`, `after_angle_um`, `force_N`) and the swings by speed and torque; only the turning of the whole stator is drawn there, not the iron's own bending. One line says the source (BMW i3, Oak Ridge) and that the motor is taken as bolted to its gearbox.
+
 *The fault:* the sleeve with the stator is held against the torque by the tips of two M10 set screws (r 117, z 78.5). Three things are
 wrong with that, and all three are to be computed, not said:
 
