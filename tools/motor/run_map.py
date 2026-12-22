@@ -718,6 +718,30 @@ def check_iron():
                   curve=dict(rpm=PRIUS_RPM, measured_W=PRIUS_W, ours_W=v, ours_catalogue_magnets_W=out["magnets as catalogued"]), sheet_fit=k, build_factor=EL.BUILD)]
 
 
+def check_magnets():
+    """The closed form of magnet_eddy on one piece in a uniform field, against the same plate on a fine grid; and whether the
+    magnets' eddy currents are limited by resistance alone."""
+    import scipy.sparse as sp
+    import scipy.sparse.linalg as spl
+    from verify import entry
+    a, l, t, f, B = L.ROTOR["mag_w"] * 1e-3, (D.PACK_L / D.MAGNETS_PER_POCKET_PACK - 0.1) * 1e-3, L.ROTOR["mag_t"] * 1e-3, 7200.0, 0.01
+    m, w = np.arange(1, 25), 2 * pi * f
+    spec = np.zeros((2, 1, 24))
+    spec[0, 0] = np.where(m % 2 == 1, 4 * B / (m * pi), 0) ** 2
+    v = float(magnet_eddy(spec, f / 6)) / 128
+    n1, n2 = 131, 175
+    h1, h2 = a / (n1 + 1), l / (n2 + 1)
+    d = lambda n, h: sp.diags([np.ones(n - 1), -2 * np.ones(n), np.ones(n - 1)], [-1, 0, 1]) / h ** 2
+    lap = sp.kron(sp.eye(n2), d(n1, h1)) + sp.kron(d(n2, h2), sp.eye(n1))
+    psi = spl.spsolve((lap - 1j * w * MU0 * F.MAGNET_MUR / RHO_MAGNET * sp.eye(n1 * n2)).tocsc(), np.full(n1 * n2, 1j * w * B / RHO_MAGNET))
+    ref = float(-0.5 * RHO_MAGNET * t * (psi.conj() * (lap @ psi)).real.sum() * h1 * h2)
+    s = drawn()["magnets"][2, 8]                                               # 200 A at 70 degrees, 18,000 rpm
+    free, held, long_ = (float(magnet_eddy(s, 1200.0, r, length=x)) for r, x in ((True, None), (False, None), (True, 139.0)))
+    return [entry("magnet_eddy", "Mıknatısta girdap kaybı", "Eddy current loss in a magnet", v, ref, "W", 100 * (v / ref - 1), "computed another way", "aynı levha ince bir ızgarada",
+                  f"13 x 17,4 mm'lik tek parça, 7200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da akımların kendi alanı kaybı %{100 * (1 - free / held):.0f} azaltır; bütün mıknatıslar {free:.0f} W, eksen boyunca bölünmeseler {long_:.0f} W olurdu",
+                  f"One piece of 13 x 17.4 mm, 10 mT at 7200 Hz: our closed form against a solution on a grid. At 18,000 rpm the currents' own field takes {100 * (1 - free / held):.0f} % off; all magnets lose {free:.0f} W, undivided along the axis they would lose {long_:.0f} W")]
+
+
 def check_seal():
     from verify import entry
     v = 3.737e-3 * (90 + 55)
@@ -745,7 +769,7 @@ def check_efficiency():
                   f"Ours at {n[j]:.0f} rpm and {t[i, 0]:.0f} Nm; the best region measured on the Leaf's motor is a little over 97 % between 5000 and 9000 rpm. Not the same machine: it only shows we stand in the right place; both hold the inverter's ripple")]
 
 
-ORDER = ["leaf_80kW", "leaf_50kW", "leaf_warming", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "section", "rotor_sheet", "launch", "balance", "cylinder", "cooling"]
+ORDER = ["leaf_80kW", "leaf_50kW", "leaf_warming", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "magnet_eddy", "section", "rotor_sheet", "launch", "balance", "cylinder", "cooling"]
 
 
 def store(entries, log=print):
@@ -786,7 +810,7 @@ if __name__ == "__main__":
     if "--show" in sys.argv:
         show()
     elif "--check" in sys.argv:
-        for c in (check_slot, check_iron, check_seal, check_efficiency):
+        for c in (check_slot, check_iron, check_magnets, check_seal, check_efficiency):
             store(c())
     else:
         write()

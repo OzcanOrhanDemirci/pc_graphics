@@ -547,6 +547,24 @@
    ]
   },
   {
+   "id": "magnet_eddy",
+   "name": {
+    "tr": "Mıknatısta girdap kaybı",
+    "en": "Eddy current loss in a magnet"
+   },
+   "value": 0.500223,
+   "value_kind": "computed",
+   "reference": 0.500155,
+   "reference_kind": "computed another way",
+   "unit": "W",
+   "error_pct": 0.0135893,
+   "source": "aynı levha ince bir ızgarada",
+   "text": {
+    "tr": "13 x 17,4 mm'lik tek parça, 7200 Hz'de 10 mT; kapalı formülümüz ile ızgarada çözümü. 18.000 d/dk'da akımların kendi alanı kaybı %18 azaltır; bütün mıknatıslar 8 W, eksen boyunca bölünmeseler 11 W olurdu",
+    "en": "One piece of 13 x 17.4 mm, 10 mT at 7200 Hz: our closed form against a solution on a grid. At 18,000 rpm the currents' own field takes 18 % off; all magnets lose 8 W, undivided along the axis they would lose 11 W"
+   }
+  },
+  {
    "id": "section",
    "name": {
     "tr": "Olukta en sıcak bakır, kesitte",
