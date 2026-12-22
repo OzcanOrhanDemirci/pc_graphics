@@ -53,8 +53,9 @@ Tek bir Windows programında on dört sahne; C++20, CUDA ve OptiX 9.1 ile yazıl
 kestirimi (6), gerçek veriyle 62 büyüklük mertebesini geçen bir kamera (7), önceden pişirilip tessellation ile çizilen
 ışık (8), bir ayna labirenti ve sonsuz bir kafes için analitik izleyiciler (9, 10), sık bir orman için OptiX ve DLSS Ray
 Reconstruction (11), kendi gaz ve odun fiziğiyle yanan bir ateş (12), ayrıntı seviyesi kullanmadan 387 km'ye kadar
-çizilen bir arazi (13) ve ölçülerinden kurulup kendi sonlu elemanlarımızla çözülen bir elektrikli araba motoru (14). OptiX programları çalışma anında NVRTC ile derlenir; buna izin veren sahnelerde bir
-değişiklikten sonra F5 onları yeniden derlemeye gerek kalmadan yeniden yükler.
+çizilen bir arazi (13) ve ölçülerinden kurulup kendi sonlu elemanlarımızla çözülen, kendi tasarımımız bir elektrikli araba motoru (14). OptiX
+programları çalışma anında NVRTC ile derlenir; buna izin veren sahnelerde bir değişiklikten sonra F5 onları yeniden derlemeye
+gerek kalmadan yeniden yükler.
 
 Sahneler birbiri ardına yapıldı; sonrakiler, öncekilerin öğrettiği kurallara uyuyor. Görüntü hareket hâlinde de temiz
 olmalı: gren yok, kıpırtı yok. Bu yüzden canlı görüntülerde her piksel, zamansal bir süzgecin yumuşattığı gürültü
@@ -621,21 +622,22 @@ Tiles, SRTM terrain data courtesy of the U.S. Geological Survey. Renk: Sentinel-
 | | |
 |:---:|:---:|
 | ![Kapalı çalışan motor, gövdesinin ve statorunun bir çeyreği açılmış: içinde bütün dönen rotor ısınıp kızarmış, akım geçen bakır mavi](docs/images/motor-calisirken.jpg) | ![Çalışırken tahrik ucundan yakın görünüş: rotorun uç diski ile kama dişli milin arasında, kafesindeki seramik bilyeler](docs/images/motor-bilya.jpg) |
-| ![Eksene dik kesilmiş çalışan motor: oklar mıknatısların her dişi ne kadar çektiği, turuncu demirin dışarı, mavi içeri kaydığı yer](docs/images/motor-titresim.jpg) | ![Tam yükte, parçalarına ayrılmış motor hesaplanan sıcaklık renkleriyle: sargı 180 °C'lik sınırına yakın sarı, gövde ve rotor hâlâ koyu](docs/images/motor-sicaklik.jpg) |
+| ![Eksene dik kesilmiş çalışan motor: oklar rotorun her dişi ne kadar çektiği, turuncu demirin dışarı, mavi içeri kaydığı yer](docs/images/motor-titresim.jpg) | ![Tam yükte, parçalarına ayrılmış motor hesaplanan sıcaklık renkleriyle: sargı 180 °C'lik sınırına yakın sarı, gövde ve rotor hâlâ koyu](docs/images/motor-sicaklik.jpg) |
 | ![Siyah granit kaidede bir elektrikli araba motoru; çevresinde, sürdüğü arabanın ışıktan çizilmiş hatları](docs/images/motor-araba.jpg) | ![Çalışırken eksenine dik kesilmiş motor: hesaplanan akı yoğunluğu renkle, akı çizgileri stator, rotor ve mıknatıslardan geçiyor](docs/images/motor-alan.jpg) |
 | ![Bütün motor üç sıra hâlinde ortada: üstte saç tokası sargı, oluk yalıtımları, stator paketi ve saclar, ortada gövde, gömlek ve kapaklar, altta rotor ve mil](docs/images/motor-sokum.jpg) | ![Açılmış rotor: dört sac paketinin yüzünde hesaplanan von Mises gerilmesi](docs/images/motor-gerilme.jpg) |
 | ![Arka kapağı sökülmüş motorda sargının kaynak tarafı: rulmanın ve dengeleme diskinin çevresinde lazerle kaynaklı bakır uçlar](docs/images/motor-sargi.jpg) | ![Ekseni boyunca kesilmiş motor: gövde, su gömleği, sargı, mıknatıslar, delikli mil, hibrit rulmanlar ve dört pakette alan](docs/images/motor-kesit.jpg) |
 
-Tek dar hedef: **gerçek bir makineye mühendis gözüyle bakmak.** Elektrikli bir arabanın çekiş motoru; tasarımı bizim, hiçbir markanın
-ürünü değil: 48 oluk, 8 kutup, altı katmanlı saç tokası (hairpin) sargı, su gömleği, 800 V, 18.000 d/dk. Fare tekerleği onu bir ustanın
-sırasıyla söker; çevirmeye devam edince fabrika hattı tersine işler: kaynaklar ayrılır, tel uçlarının bükümü açılır, saç tokaları
-oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplanır ve yeniden döner.
+Tek dar hedef: **gerçek bir makineye mühendis gözüyle bakmak.** Elektrikli bir arabanın çekiş motoru; tasarımı bizim, hiç
+üretilmedi, hiçbir markanın ürünü değil: 48 oluk, 8 kutup, altı katmanlı saç tokası (hairpin) sargı, su gömleği, 800 V, 18.000
+d/dk. Fare tekerleği onu bir ustanın sırasıyla söker; çevirmeye devam edince fabrika hattı tersine işler: kaynaklar ayrılır, tel
+uçlarının bükümü açılır, saç tokaları oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplanır ve yeniden
+döner.
 
 ![Sahne ekranda: solda motorun verim haritası, yatayda hız, yukarı çekiş, aşağı fren; çalışan motorun noktası tam yükten frene iniyor; sağda bir çeyreği kesilmiş motorun kendisi](docs/images/motor-verim-tr.jpg)
 
-- **Ölçülerinden kuruldu.** 80 çeşitten 611 parça, hepsi tek bir ölçü tablosundan betikle yapıldı; dişleri, kama dişi, sıkı geçmeleri
-  ve boşlukları gerçek. Model dosyası yok, indirilen bir şey yok. Her parça neden, nasıl yapıldığını ve nasıl oturduğunu söyler;
-  kartındaki her sayı standart, yayımlanmış, varsayım ya da bizim hesabımız diye işaretlidir.
+- **Ölçülerinden kuruldu.** 446 parça ve 1.000 sac, hepsi tek bir ölçü tablosundan betikle yapıldı; dişleri, kama dişi, sıkı
+  geçmeleri ve boşlukları gerçek. Model dosyası yok, indirilen bir şey yok. Her parça neden, nasıl yapıldığını ve nasıl
+  oturduğunu söyler; kartındaki her sayı standart, yayımlanmış, varsayım ya da bizim hesabımız diye işaretlidir.
 - **Doku yerine işlem.** Her üçgen yüzeyinin nasıl yapıldığını bilir (tornalama, frezeleme, taşlama, basınçlı döküm ve kumlama, kalıpta
   kesme, çekme). Takımın izi ışının düştüğü yerde hesaplanır, bu yüzden her uzaklıkta yerindedir.
 - **Işık yolları canlı izlenir.** Parçalar hareket ettiği için hiçbir şey önceden pişmez: pikselde üç yol, dört sekme, DLSS Ray
@@ -645,40 +647,48 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
 - **Ağa dokunmadan açılır ve esner.** Kesit, ışınların üstünden atladığı düzlemlerdir; dönen parçalar bu düzlemlerden bütün geçer.
   Titreşimde gözün ışını, değdiği parçanın yer değiştirmesi kadar geri kaydırılır: 13,7 milyon üçgen, tek bir köşesi yazılmadan
   salınır.
-- **Manyetik alan çözüldü.** Kendi yazdığımız doğrusal olmayan sonlu elemanlar: 500 A'de 350 Nm, hava aralığında en çok 230 kW (kayıplar
-  düşülmedi). Kesitte akı yoğunluğu ve akı çizgileri, hesaplanmış sekiz yükte rotorla birlikte döner.
-- **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa; çelik 420'de akar, 1,2 kat hızda sac
-  tam o sınıra varır, pay kalmaz. Manyetik alan o köprüyü
-  istemez, merkezkaç kuvveti kalın ister; tasarım o 1,8 mm'de belirlenir.
-- **Çalışır, onu hangi hâlde bıraktıysan.** Tek tuşla araba seçtiğin yolda kalkar; motor kapalı, yarı açık ya da parçalara ayrılmış
-  olabilir, her parça durduğu yerde tepki verir ve tekerlek o sırada da sökmeyi sürdürür. Kapalıyken duran parçaların bir çeyreği
-  kendiliğinden açılır: rotor içinde bütün hâliyle dönerken görünür. Üç fazın akımı bakırda mavi ışık olur, ısınan yerde kızıl bir
-  ışık büyür, rotor, kafesler ve bilyeler kendi oranlarıyla döner, stator mıknatısların çekişiyle titrer: yokuşta mikrometrenin beşte
-  biri; resimde büyütülür, kaç kat olduğu ekranda yazar. Hızlı olana ağır çekim, ısıya hızlanan bir saat; ikisi tek cümlede söylenir.
-  Her parçanın kartı tek soruyu canlı sayılarla yanıtlar: çalışırken buna ne oluyor?
-- **Kayıplar, ısı ve titreşim hesaplandı.** Her kayıp yeriyle, motorun elektroniğinin akıma kattığı dalganın yaktığı da içinde; her
-  karede ilerleyen yaklaşık 900 düğümlü bir ısı ağı, mıknatısların her dişi ne kadar çektiği ve halkanın esnek yanıtı. Tam yükte sargı
-  yirmi saniyede 180 °C'lik sınırına yaklaşır ve motorun elektroniği, arabada olacağı gibi, gücü kısar. Römorkla %10 yokuşta sınıra
-  varan mıknatıslardır: 21 dakika ve 2.800 metre tırmanıştan sonra motor onları korumak için gücünü kısar, araba 80'den 38 km/sa'e
-  yavaşlar, çünkü bu rotorun kendi soğutması yok. Sahne bunu tek cümleyle söyler. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş
-  veriminin gösterdiği kayıplarla uygulandığında 80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
-- **Kendi zayıf yerimiz, göz önünde onarıldı.** Titreşimi hesaplarken statorumuzu iki vidanın ucunun, 0,19 mm boşlukla tuttuğu ortaya
-  çıktı: tork çekişten frene her döndüğünde stator o boşluğu geçip vidaların her birine 400 kilogramla vuruyordu. Şimdi onu kovanındaki
-  bir flanş tutuyor; on cıvata flanşı gövdeyle ön kapağın arasında sıkıyor. Tek tuş motoru enine keser ve ikisini yan yana koyar: solda
-  önce, sağda sonra, hareket 150 kat yavaş ve 50 kat büyük. Araba kalkarken stator en çok 4,5 yerine 1,9 mikrometre sallanıyor. Hesap,
-  ölçüm değil; neye dayandığı doğrulamanın beşinci sayfasında.
-- **Verim haritası, motor üstünde yürürken.** Tek tuş, bir motor mühendisinin ilk soracağı şeyi açar: her hızda ve torkta elektriğin ne
-  kadarı harekete dönüşüyor. Üst yarı çekiş, alt yarı fren; çevresinde akımın, gerilimin ve kesik çizgiyle ısının sınırı. Çalışan motorun
-  noktası üstünde yürür: araba kalkarken akım sınırı boyunca, tam yükte sargı ısındıkça dümdüz aşağı, frende alt yarıya. Aynı yöntem, Oak
-  Ridge'in 2004 Prius motorunda ölçtüğü 428 noktada verimi ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyor. Hafif yükte eksik kalan,
-  1,5 Nm'lik bir sürtünme gibi, 3.900 d/dk'ya kadar her hızda hemen hemen aynı ve nedenini bilmiyoruz; haritanın kendisi bunu söyler,
-  doğrulama sayfası da ölçülen her noktayı bizimkinin yanında gösterir.
-- **Hatamız ekranda.** Oak Ridge Ulusal Laboratuvarı'nın 2004 Prius motorunda ölçtükleriyle, hiçbir şey ayarlanmadan kıyaslandı: tepe
-  torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark
-  %1,7'ye iner. Bağımsız bir çözücü (NGSolve)
-  bizimkiyle 0,01 Nm içinde aynı torku verir. Tek tuş bütün listeyi varsayımlarımızla birlikte açar.
+- **Manyetik alan çözüldü.** Kendi yazdığımız doğrusal olmayan sonlu elemanlar: yalnız saniyeler süren tepe yükte, 500 A etkin
+  akımla 350 Nm ve milde 226 kW. Motorun durmadan verebildiği, ısı ağımıza göre ve 65 °C suyla, en çok 98 kW. Kesitte akı
+  yoğunluğu ve akı çizgileri, hesaplanmış sekiz yükte rotorla birlikte döner.
+- **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa. Çelik 420'de kalıcı uzamaya başlar
+  (572'de kopar); 1,2 kat hızda köprü tam o sınıra varır, pay kalmaz. Bu, oda sıcaklığının sınırıdır: benzer saclar 120 °C'de
+  bunun %7-17'sini yitirir, rotorun ısısı bu hesapta yok. Manyetik alan o köprüyü istemez, merkezkaç kuvveti kalın ister; tasarım
+  o 1,8 mm'de belirlenir.
+- **Çalışır, onu hangi hâlde bıraktıysan.** Tek tuşla araba seçtiğin yolda kalkar; motor kapalı, yarı açık ya da parçalara
+  ayrılmış olabilir, her parça durduğu yerde tepki verir ve tekerlek o sırada da sökmeyi sürdürür. Kapalıyken duran parçaların
+  bir çeyreği kendiliğinden açılır: rotor içinde bütün hâliyle dönerken görünür. Üç fazın akımı bakırda mavi ışık olur, ısınan
+  yerde kızıl bir ışık büyür, rotor, kafesler ve bilyeler kendi oranlarıyla döner, stator rotorun çekişiyle titrer: yokuşta
+  mikrometrenin beşte biri; resimde büyütülür, kaç kat olduğu ekranda yazar. Hızlı olana ağır çekim, ısıya hızlanan bir saat;
+  ikisi tek cümlede söylenir. Her parçanın kartı tek soruyu canlı sayılarla yanıtlar: çalışırken buna ne oluyor?
+- **Kayıplar, ısı ve titreşim hesaplandı.** Her kayıp yeriyle, motorun elektroniğinin akıma kattığı dalganın yaktığı da içinde;
+  her karede ilerleyen yaklaşık 900 düğümlü bir ısı ağı, rotorun her dişi ne kadar çektiği ve halkanın esnek yanıtı. Tam yükte
+  sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve motorun elektroniği, arabada olacağı gibi, gücü kısar. Römorkla %10
+  yokuşta (gerçek bir yol değil, bizim seçtiğimiz bir sınama yükü) sınıra varan mıknatıslardır: 21 dakika ve 2.800 metre
+  tırmanıştan sonra motorun elektroniği onları korumak için gücü kısar, araba 80'den 38 km/sa'e yavaşlar, çünkü bu rotorun kendi
+  soğutması yok. Sahne bunu tek cümleyle söyler. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla
+  uygulandığında 80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
+- **Kendi zayıf yerimiz, göz önünde onarıldı.** Statorumuz soğutma gömleğine sıkı geçmiştir; ama titreşimi hesaplarken o gömleği
+  dönmekten yalnız iki vidanın ucunun, 0,19 mm boşlukla alıkoyduğu ortaya çıktı. Tam gazdan tam frene 20 milisaniyede (varsayım)
+  geçilse gömlek o boşluğu aşıp vidaların her birine 400 kilogramlık bir ağırlık gibi (3,9 kN) vururdu; yavaş geçişte darbe
+  küçülür. Şimdi gömleği kendi flanşı tutuyor; on cıvata flanşı gövdeyle ön kapağın arasında sıkıyor. Tek tuş motoru enine keser
+  ve ikisini yan yana koyar: solda önce, sağda sonra, hareket 150 kat yavaş ve 50 kat büyük. Araba kalkarken stator,
+  varsaydığımız sönümle, en çok 4,5 yerine 1,9 mikrometre sallanıyor. Hesap, ölçüm değil; neye dayandığı doğrulamanın beşinci
+  sayfasında.
+- **Verim haritası, motor üstünde yürürken.** Tek tuş, bir motor mühendisinin ilk soracağı şeyi açar: her hızda ve torkta
+  elektriğin ne kadarı harekete dönüşüyor (yalnız motorda, elektroniği hariç). Üst yarı çekiş, alt yarı fren; çevresinde akımın,
+  gerilimin ve kesik çizgiyle ısının sınırı. Çalışan motorun noktası üstünde yürür: araba kalkarken akım sınırı boyunca, tam
+  yükte sargı ısındıkça dümdüz aşağı, frende alt yarıya. Aynı yöntem, Oak Ridge'in 2004 Prius motorunda ölçtüğü 428 noktada
+  verimi ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyor. Hafif yükte eksik kalan, 1,5 Nm'lik bir sürtünme gibi, 3.900 d/dk'ya
+  kadar her hızda hemen hemen aynı ve nedenini bilmiyoruz; haritanın kendisi bunu söyler, doğrulama sayfası da ölçülen her
+  noktayı bizimkinin yanında gösterir.
+- **Hatamız ekranda.** Kendi motorumuz üretilmediği için yöntem, ölçülmüş bir motorla sınandı: Oak Ridge Ulusal Laboratuvarı'nın
+  2004 Prius motoru (ORNL/TM-2004/185, 2007 düzeltmesi), rotoru kilitli. Hiçbir şey ayarlanmadan tepe torkumuz yedi akımda
+  ortalama %8,9 yüksek; mıknatısın gücü ölçülen gerilimden alınınca (torktan hiçbir şey alınmadan) fark, artı eksi, ortalama
+  %1,7'ye iner. Kendi motorumuz da ilki gibi yanılıyorsa 350 Nm'si metalde yaklaşık 320 olur. Bağımsız bir çözücü (NGSolve) aynı
+  çizim ve malzemeyle bizimkiyle aynı torku bulur: bu, çözücümüzü sınar, motoru değil. Tek tuş bütün listeyi varsayımlarımızla
+  birlikte açar.
 
-![Önce ve sonra tek görüntüde, motor enine kesilmiş: solda iki vidanın ucunun tuttuğu stator kayıp vidalara vuruyor, ek yerindeki sarı çizgi kırılmış; sağda, sıkılan bir flanşla tutulan stator yerinden oynamamış](docs/images/motor-tutus-tr.jpg)
+![Önce ve sonra tek görüntüde, motor enine kesilmiş: solda dönmesini iki vidanın ucunun önlediği stator kayıp vidalara vuruyor, ek yerindeki sarı çizgi kırılmış; sağda, sıkılan bir flanşla tutulan stator yerinden oynamamış](docs/images/motor-tutus-tr.jpg)
 
 Plan, ölçümler, incelenen fotoğraflar ve doğrulanmayanlar `docs/motor/` içinde; parçaları kuran ve alanları çözen betikler
 `tools/motor/`'da.
