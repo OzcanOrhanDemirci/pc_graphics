@@ -36,7 +36,12 @@ gear 9:1 at 97 %: all assumed, of the class such a motor drives. Speed in rpm = 
 | `otoyol` | 130 km/h, flat | 9,405 | 24 |
 | `yokus` | 80 km/h, 10 % grade, a 1,500 kg trailer (its own drag area 0.9 m2) | 5,787 | 153 |
 | `sonhiz` | 249 km/h, the motor's speed limit | 18,000 | about 69 |
-| `tamyuk` | held at full power on a test bench | 6,300 | 348, until something reaches its limit and the torque is cut back |
+| `tamyuk` | held at full power on a test bench | 6,300 | 348, until something reaches its limit and the power is cut back |
+
+Near a limit the drive cuts **power**, not torque (`MotorRun::allowed`): all of the greatest power until ten kelvins before the limit, none at
+it. A hill asks nearly the same torque at every speed, so a car whose torque is cut only slows until it nearly stands (it fell from 80 to 16
+km/h and climbed back); one whose power is cut slides to the speed that power climbs at. `yokus` therefore ends: 21 minutes and 2,800 m of
+climb, then 38 km/h (`lasted()`, `climbed()`, and the scene's one sentence).
 
 Pressing the button pulls the car away at the torque limit to the duty's speed and holds it there; pressing it again
 brakes with the motor as a generator (at most 2.5 m/s2 of the car) to a stop, where the parts go on cooling. So the one
@@ -72,7 +77,8 @@ Generating at the same speed is the mirror picture: gamma' = 180 deg - gamma, B(
 tables [torque][rpm] with no gaps (outside the envelope: the envelope's own value): `I_rms`, `gamma_deg`, and `loss_W`, an
 object of tables, one for each electromagnetic loss, at the reference temperatures: `cu_slot_1` .. `cu_slot_6` (a layer
 each, 1 at the gap, with what alternating current adds), `cu_end_de`, `cu_end_nde`, `cu_leads`, `fe_teeth`, `fe_yoke`, `fe_rotor`,
-`magnets`, and `pwm` if it can be given a source; `loss_rpm_W`, per rpm: `bearing_de`, `bearing_nde`, `seal`, `gap_air`, `end_air`,
+`magnets`, and what the inverter's ripple adds (`em_ripple.py`): `pwm_teeth`, `pwm_yoke`, `pwm_rotor`, `pwm_magnets`, `pwm_copper` (its share by
+layer in `pwm_copper_by_layer`, the assumed frequency in `switching_Hz`); `loss_rpm_W`, per rpm: `bearing_de`, `bearing_nde`, `seal`, `gap_air`, `end_air`,
 `resolver`. `reference`: the copper's and magnets' temperatures the tables are at, and how each copper loss follows its
 temperature (the DC part grows with resistance, the eddy part falls with it).
 

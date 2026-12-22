@@ -456,7 +456,7 @@ bakılan yerin adını ve uzaklığını yazar.
 Plan, ölçümler ve durum `docs/dag/`'da. Ayarlar `scenes/dag.cfg`'de (**F5** ile).
 
 ## 14 · Motor — sökülen ve hesaplanan bir elektrikli araba motoru
-Karanlık bir salonun zemininde ışıktan çizilmiş bir araba, arka aksında onu yürüten motor. Göz motora iner; sonrası
+Karanlık bir salonun zemininde ışıktan çizilmiş bir araba, ön aksında onu yürüten motor. Göz motora iner; sonrası
 tekerlekle senin.
 
 | Tuş | Ne yapar |
@@ -468,7 +468,9 @@ tekerlekle senin.
 | **Y** | yol: şehir, otoyol, yokuş, son hız, tam yük |
 | **PgUp / PgDn** | ağır çekim: daha yavaş, daha hızlı |
 | **1 2 3 4 5** | metal, manyetik alan, gerilme, sıcaklık, titreşim |
-| **0** | hesap ne kadar doğru, ne varsayıldı (üç sayfa) |
+| **6** | statorun tutuluşu, önce ve sonra yan yana; yine 6 öbür anı gösterir |
+| **V** | verim haritası: hıza ve torka göre elektriğin yüzde kaçı harekete dönüşüyor |
+| **0** | hesap ne kadar doğru, ne varsayıldı (beş sayfa) |
 | **X** | kesit: eksene dik, eksen boyunca, çeyrek, yok |
 | **R** | başa dön |
 | *Bakış* | |
@@ -486,12 +488,15 @@ Görüşün ortasındaki parçanın kartı açılır: malzemesi, yapılışı, o
 **Dene:**
 - **Boşluk**: araba römorkla yokuşa kalkar. Mavi ışık akım, kızıl ışık ısınan yer. O çalışırken tekerleği çevir: motor durmadan
   sökülür, 14. adımda her parça kendi yerinde çalışmayı sürdürür.
-- **Y** ile tam yüke geç, **4**'e bas: önce bakır ısınır, sargı 180 °C'ye yaklaşınca sürücü torku kısar.
+- Yokuşta bir dakika bekle, **V**'ye bas: 21 dakikalık tırmanıştan sonra (ısınma 60 kat hızlı akar) rotordaki mıknatıslar çok ısınır,
+  motor gücünü kısar, araba 80'den 38 km/sa'e yavaşlar. Haritada bir ok yolun istediği yerden motorun durduğu yere gider.
+- **Y** ile tam yüke geç, **4**'e bas: önce bakır ısınır, sargı 180 °C'ye yaklaşınca motorun elektroniği gücü kısar.
 - **5**: oklar mıknatısların her dişi çekişi, renkler demirin nereye kaydığı. Kaç kat büyütüldüğü solda yazar.
 - Motor çalışırken **2**: motor kesilir, alan rotorla birlikte döner. Panelden akımı 0'dan 500 A'e çıkar, dişlerin
   doyduğunu gör. **X** ile eksen boyunca kesit.
 - Tekerlekle 7. adıma gel, **3**'e bas: dönen rotorun gerilmesi. Devri 18.000'in üstüne sür, mıknatısların üstündeki ince
   köprülere bak.
+- **6**: solda iki vidanın tuttuğu stator frene her geçişte vidalara vurur, sağda flanşla sıkılan yerinden oynamaz.
 - Sargıya sol tıkla, yaklaş, tekerleği 9. adımdan öteye çevir: kaynaklar ayrılır, tel uçlarının bükümü açılır.
 - **0**: sayılarımız ölçülmüş bir motorunkilerin yanında, aradaki farklar açıkta.
 

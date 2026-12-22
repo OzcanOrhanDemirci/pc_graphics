@@ -474,7 +474,7 @@ the panel names what you look at and how far it is.
 Plan, measurements and status in `docs/dag/` (Turkish). Settings in `scenes/dag.cfg` (**F5**).
 
 ## 14 · Motor — an electric car's motor, taken apart and computed
-A car drawn in light on a dark hall's floor, and on its rear axle the motor that drives it. The eye comes down to it; from
+A car drawn in light on a dark hall's floor, and on its front axle the motor that drives it. The eye comes down to it; from
 there the wheel is yours.
 
 | Key | What it does |
@@ -486,7 +486,9 @@ there the wheel is yours.
 | **Y** | road: town, motorway, hill, top speed, full load |
 | **PgUp / PgDn** | slow motion: slower, faster |
 | **1 2 3 4 5** | metal, magnetic field, stress, temperature, trembling |
-| **0** | how right the computation is, and what it assumes (three pages) |
+| **6** | how the stator is held, before and after side by side; 6 again shows the other moment |
+| **V** | the efficiency map: how many per cent of the electricity become motion at every speed and torque |
+| **0** | how right the computation is, and what it assumes (five pages) |
 | **X** | section: across the axis, along it, a quarter, none |
 | **R** | back to the start |
 | *Looking* | |
@@ -505,13 +507,18 @@ their sources.
 **Try:**
 - **Space**: the car pulls away uphill with a trailer. Blue light is current, red light is where it warms. Turn the wheel while it
   runs: it comes apart without stopping, and at step 14 every piece goes on working where it lies.
-- **Y** to full load, then **4**: the copper warms first, and as the winding nears 180 °C the drive cuts the torque back.
+- Wait a minute on the hill and press **V**: after a climb of 21 minutes (the warming runs 60 times hurried) the magnets in the rotor
+  are too hot, the motor cuts its power and the car slows from 80 to 38 km/h. On the map an arrow leads from the place the road asks
+  for to where the motor stands.
+- **Y** to full load, then **4**: the copper warms first, and as the winding nears 180 °C the drive cuts the power back.
 - **5**: the arrows are the magnets' pull on each tooth, the colours which way the iron moves. How many times it is enlarged stands on
   the left.
 - **2** while it runs: the motor opens and the field turns with the rotor. Change the current on the panel from 0 to 500 A
   and watch the teeth saturate. **X** for the section along the axis.
 - The wheel to step 7, then **3**: the stress of the spinning rotor. Drag the speed past 18,000 rpm and look at the thin
   bridges over the magnets.
+- **6**: at the left the stator, held by two screws, strikes them each time driving turns to braking; at the right, clamped by a flange,
+  it stays where it is.
 - Left click on the winding, go close, and turn the wheel on from step 9: the welds part and the ends untwist.
 - **0**: our numbers beside a measured motor's, the differences in the open.
 

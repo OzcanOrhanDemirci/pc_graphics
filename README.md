@@ -655,7 +655,7 @@ into its sheets. Turned back, the motor goes together and runs again.
   every ray is asked the same questions, an empty one where it has none: when each asked only its own, the groups in which the
   card runs its rays fell apart, and tracing the same picture took twice as long.
 - **Opened and bent without touching a mesh.** A section is a set of planes the rays step over, and the turning parts are let whole
-  through them. For the trembling it is the eye's ray that is moved back by the displacement of what it meets, so 13.8 million
+  through them. For the trembling it is the eye's ray that is moved back by the displacement of what it meets, so 13.7 million
   triangles sway without one vertex being written.
 - **The magnetic field, solved.** Nonlinear finite elements of our own: 350 Nm at 500 A, up to 230 kW at the air gap (losses not taken
   off). The section shows flux density and flux lines turning with the rotor at eight computed loads.
@@ -668,10 +668,12 @@ into its sheets. Turned back, the motor goes together and runs again.
   light grows where it warms, rotor, cages and balls turn at their own ratios, and the stator trembles under the pull of the magnets:
   a fifth of a micrometre on a hill, shown enlarged with the factor on the screen. Slow motion for what is fast, a hurried clock for the
   heat, both said in one sentence. Each piece's card answers one question, what happens to it at work, with live numbers.
-- **Losses, heat and trembling, computed.** Every loss by its place, a heat network of some 900 nodes stepped with every frame, the
-  magnets' pull on each tooth and the ring's elastic answer. At full load the winding nears its 180 °C within twenty seconds and the
-  drive cuts the torque back, as it would in the car. Put to the 2012 Nissan Leaf's motor, with the losses its
-  measured efficiency gives, the same method finds 130 °C at the hottest place after an hour at 80 kW; Oak Ridge measured 136.
+- **Losses, heat and trembling, computed.** Every loss by its place, those of the inverter's ripple among them, a heat network of some
+  900 nodes stepped with every frame, the magnets' pull on each tooth and the ring's elastic answer. At full load the winding nears its
+  180 °C within twenty seconds and the drive cuts the power back, as it would in the car. On a 10 % grade with a trailer it is the
+  magnets: after 21 minutes and 2,800 metres of climb the motor cuts its power to protect them and the car slows from 80 to 38 km/h,
+  because this rotor has no cooling of its own. The scene says so in one sentence. Put to the 2012 Nissan Leaf's motor, with the losses
+  its measured efficiency gives, the same method finds 130 °C at the hottest place after an hour at 80 kW; Oak Ridge measured 136.
 - **A weak place of our own, mended in plain sight.** Working out the trembling showed that our stator was held by the tips of two
   screws with 0.19 mm of play: each time the torque turned from driving to braking it crossed that play and struck each screw with some
   400 kilograms. A flange on its sleeve holds it now, clamped between housing and front shield by ten bolts. One key cuts the motor
@@ -682,8 +684,9 @@ into its sheets. Turned back, the motor goes together and runs again.
   motion at every speed and torque, driving in the upper half and braking in the lower, inside the limits that the current, the voltage
   and (dashed) the heat set. The running motor's own point walks over it: along the current's limit as the car pulls away, straight down
   at full load as the winding warms, into the lower half under the brake. Put to the 428 points Oak Ridge measured on the 2004 Prius
-  motor, the same method gives its efficiency 0.9 points too high at heavy load and 7.6 at light load; the map says so itself, and a page
-  of the checks shows every measured point beside ours.
+  motor, the same method gives its efficiency 1.0 points too high at heavy load and 6.5 at light load. What is missing there acts like a
+  drag of 1.5 Nm, much the same at every speed up to 3,900 rpm, and we do not know its cause; the map says so itself, and a page of the
+  checks shows every measured point beside ours.
 - **How far off it is, on the screen.** Held against Oak Ridge National Laboratory's measurements of the 2004 Prius motor with nothing
   adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage
   alone, the average difference, up or down, falls to 1.7 %.

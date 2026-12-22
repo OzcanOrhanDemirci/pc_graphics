@@ -643,7 +643,7 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   sorular sorulur, sorusu olmayana boş bir soru: her ışın yalnız kendininkini sorduğunda kartın birlikte yürüttüğü ışın grupları
   dağılıyor, aynı resmin ışınları iki kat uzun sürüyordu.
 - **Ağa dokunmadan açılır ve esner.** Kesit, ışınların üstünden atladığı düzlemlerdir; dönen parçalar bu düzlemlerden bütün geçer.
-  Titreşimde gözün ışını, değdiği parçanın yer değiştirmesi kadar geri kaydırılır: 13,8 milyon üçgen, tek bir köşesi yazılmadan
+  Titreşimde gözün ışını, değdiği parçanın yer değiştirmesi kadar geri kaydırılır: 13,7 milyon üçgen, tek bir köşesi yazılmadan
   salınır.
 - **Manyetik alan çözüldü.** Kendi yazdığımız doğrusal olmayan sonlu elemanlar: 500 A'de 350 Nm, hava aralığında en çok 230 kW (kayıplar
   düşülmedi). Kesitte akı yoğunluğu ve akı çizgileri, hesaplanmış sekiz yükte rotorla birlikte döner.
@@ -656,10 +656,12 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   ışık büyür, rotor, kafesler ve bilyeler kendi oranlarıyla döner, stator mıknatısların çekişiyle titrer: yokuşta mikrometrenin beşte
   biri; resimde büyütülür, kaç kat olduğu ekranda yazar. Hızlı olana ağır çekim, ısıya hızlanan bir saat; ikisi tek cümlede söylenir.
   Her parçanın kartı tek soruyu canlı sayılarla yanıtlar: çalışırken buna ne oluyor?
-- **Kayıplar, ısı ve titreşim hesaplandı.** Her kayıp yeriyle, her karede ilerleyen yaklaşık 900 düğümlü bir ısı ağı, mıknatısların
-  her dişi ne kadar çektiği ve halkanın esnek yanıtı. Tam yükte sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve motorun
-  elektroniği, arabada olacağı gibi, gücü kısar. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla uygulandığında
-  80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
+- **Kayıplar, ısı ve titreşim hesaplandı.** Her kayıp yeriyle, motorun elektroniğinin akıma kattığı dalganın yaktığı da içinde; her
+  karede ilerleyen yaklaşık 900 düğümlü bir ısı ağı, mıknatısların her dişi ne kadar çektiği ve halkanın esnek yanıtı. Tam yükte sargı
+  yirmi saniyede 180 °C'lik sınırına yaklaşır ve motorun elektroniği, arabada olacağı gibi, gücü kısar. Römorkla %10 yokuşta sınıra
+  varan mıknatıslardır: 21 dakika ve 2.800 metre tırmanıştan sonra motor onları korumak için gücünü kısar, araba 80'den 38 km/sa'e
+  yavaşlar, çünkü bu rotorun kendi soğutması yok. Sahne bunu tek cümleyle söyler. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş
+  veriminin gösterdiği kayıplarla uygulandığında 80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
 - **Kendi zayıf yerimiz, göz önünde onarıldı.** Titreşimi hesaplarken statorumuzu iki vidanın ucunun, 0,19 mm boşlukla tuttuğu ortaya
   çıktı: tork çekişten frene her döndüğünde stator o boşluğu geçip vidaların her birine 400 kilogramla vuruyordu. Şimdi onu kovanındaki
   bir flanş tutuyor; on cıvata flanşı gövdeyle ön kapağın arasında sıkıyor. Tek tuş motoru enine keser ve ikisini yan yana koyar: solda
@@ -668,8 +670,9 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
 - **Verim haritası, motor üstünde yürürken.** Tek tuş, bir motor mühendisinin ilk soracağı şeyi açar: her hızda ve torkta elektriğin ne
   kadarı harekete dönüşüyor. Üst yarı çekiş, alt yarı fren; çevresinde akımın, gerilimin ve kesik çizgiyle ısının sınırı. Çalışan motorun
   noktası üstünde yürür: araba kalkarken akım sınırı boyunca, tam yükte sargı ısındıkça dümdüz aşağı, frende alt yarıya. Aynı yöntem, Oak
-  Ridge'in 2004 Prius motorunda ölçtüğü 428 noktada verimi ağır yükte 0,9, hafif yükte 7,6 puan fazla buluyor; haritanın kendisi bunu
-  söyler, doğrulama sayfası da ölçülen her noktayı bizimkinin yanında gösterir.
+  Ridge'in 2004 Prius motorunda ölçtüğü 428 noktada verimi ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyor. Hafif yükte eksik kalan,
+  1,5 Nm'lik bir sürtünme gibi, 3.900 d/dk'ya kadar her hızda hemen hemen aynı ve nedenini bilmiyoruz; haritanın kendisi bunu söyler,
+  doğrulama sayfası da ölçülen her noktayı bizimkinin yanında gösterir.
 - **Hatamız ekranda.** Oak Ridge Ulusal Laboratuvarı'nın 2004 Prius motorunda ölçtükleriyle, hiçbir şey ayarlanmadan kıyaslandı: tepe
   torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark
   %1,7'ye iner. Bağımsız bir çözücü (NGSolve)

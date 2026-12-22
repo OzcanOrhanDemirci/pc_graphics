@@ -17,7 +17,8 @@
   durunca soğur. **PgUp / PgDn:** ağır çekim (dönüş 500, titreşim 1.000 kat yavaş açılır).
 - **V (ya da paneldeki Verim haritası):** hıza ve torka göre elektriğin yüzde kaçının harekete dönüştüğü; motorun noktası
   üstünde yürür, izi arkasında kalır. Düz çizgi akımın ve gerilimin sınırı, kesik çizgi ısının izin verdiği; beş yol üstünde
-  işaretli. İmleç serbestken (Tab) gösterdiği yerin verimi, gücü, ısısı yazılır.
+  işaretli. Motor gücünü kısınca yolun istediği yerden motorun durduğu yere bir ok gider. İmleç serbestken (Tab) gösterdiği yerin
+  verimi, gücü, ısısı yazılır.
 - **1 2 3 4 5:** metal, manyetik alan, gerilme, sıcaklık, titreşim; kapalı motor kendiliğinden kesilir. **0:** hesapların
   doğrulaması ve varsayımları, beş sayfa. **X:** kesit (eksene dik, eksen boyunca, çeyrek, yok); yeri panelden sürülür.
 - **6 (ya da Göster > Tutuş):** statoru torka karşı tutan şey, önce ve sonra: kesit ortasından ikiye bölünür, solda iki vidanın ucu, sağda
@@ -33,7 +34,8 @@
 - Söküm sırası veri: `scenes/motor_sequence.json`. Işık, malzeme, görüntü: `scenes/motor.cfg` (F5 yeniden okur).
 - Çalışan motor `tools/motor/RUNNING.md`'de anlatılır: araba, kayıplar ve ısı ağı `motor_run.cpp`'de (kartsız sınama
   `--scene motor --headless --run-test`, harita için `--map-test`), kart cümleleri `scenes/motor_running.json`'da. Titreşim için ağlar bükülmez,
-  gözün ışınları parçanın kaymasına göre kaydırılır. Penceresiz arayüz sınaması: `--autotest-only motor/calis --hidden`;
+  gözün ışınları parçanın kaymasına göre kaydırılır. Penceresiz arayüz sınaması: `--autotest-only motor/calis --hidden`,
+  römorklu yokuş sonuna kadar `motor/yokus`, harita `motor/harita`, tutuş `motor/tutus`;
   hareket hâlinde bakmak için `--autotest-only motor/izle --hidden --step 60` (her durum bir film, `captures/film`).
 - Tanıtım filmleri çekim listesinden: `--scene motor --headless --film scenes/motor_running_film.json --size 1920x1080 --out <klasör>`
   (`--film-every 60` hızlı önizleme; karelerin sayıları `sayilar.jsonl`'de).
@@ -58,6 +60,15 @@ Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` v
 - **Ölçülmüş motorla kıyas (2004 Prius, Oak Ridge):** hiçbir şey ayarlanmadan tepe tork yedi akımda ortalama %8,9
   yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark %1,7.
 - Bağımsız çözücü (NGSolve) aynı anda 356,61 Nm, bizimki 356,62. Malzeme ve çizim ikisinde de bizim: çözücüyü sınar.
+- **Tutuş:** iki vidanın ucuyla tutulan stator frene geçerken 0,19 mm boşluğu geçip vidaların her birine 400 kilogramla vuruyordu, kalkarken
+  4,5 µm sallanıyordu. Kovandaki flanş onu 1,9 µm'de tutuyor, sürtünmesi en kötü varsayımda bile tepe torkun 1,6 katını taşıyor.
+- **Hafif yük:** motorun elektroniği akıma dalga katar; o dalganın dişlerde, saclarda, mıknatıslarda ve bakırda yaktığı artık alandan
+  hesaplanıyor (10 kHz varsayıldı). Verim: şehir %92,3, otoyol 94,9, yokuş 95,8, son hız 92,9, tam yük 92,8. Aynı yöntem ölçülmüş Prius
+  motorunun verimini 200 Nm'nin üstünde 1,0, 40 Nm'ye kadar 6,5 puan fazla buluyor; eksik kalan, 3.900 d/dk'ya kadar her hızda 1,5 Nm,
+  nedeni bilinmiyor. KIT'in ölçtüğü bir motorda aynı büyüklükte bir dalga 81 W yakmış, bizimkinde 94 W yakıyor.
+- **Yokuş, römorkla:** mıknatısların 291 W'ı rotordan zor çıkıyor. 80 km/sa ile 21 dakika, 2.800 metre tırmanış; sonra motor gücünü
+  kısar, araba 38 km/sa'e yumuşakça yavaşlar. Kısmasaydı mıknatıslar, belirsiz bütün ısı değerleri iyi uçlarında alınsa bile 180 °C'ye
+  giderdi, sınır 162; 16 kHz'le bu süre yaklaşık 1,4 kat uzardı. Şehir ve otoyol sınırdan çok uzak (mıknatıslar 81 ve 115 °C).
 
 ## Sıfırdan kurmak
 
@@ -77,4 +88,6 @@ boşluk duvarlarına da sürülüyordu. Kartların metin ve sayıları da düzel
 - Titreşim düzlemde çözüldü: gövdenin kendi biçimleri (ayaklar, kaburgalar, kapaklar) modelde yok, uçlara doğru sönümü
   sahnenin varsayımıdır. Statorun flanşındaki dönmesi 1.340 Hz'dedir, tam torkla kalkışta 3.350 d/dk'da geçilir, 1,7-1,9 µm.
 - Tutuşun iki hâli de yalnız hesap (`tools/motor/hold.py`, 0 tuşunun beşinci sayfası): bu tutuşların ölçülmüşü bulunamadı.
-- Rotorun kendi soğutması yok: son hızda mıknatıslar sınırına varır, tork kısılır. Bu tasarımın sonucudur, sahnede söylenir.
+- Rotorun kendi soğutması yok: uzun yokuşta ve son hızda mıknatıslar sınırına varır, güç kısılır. Bu tasarımın sonucudur, sahnede
+  söylenir. Kısma kuralı bizim: sınıra on derece kala başlar, sınırda sıfıra iner; torku değil gücü keser.
+- Evirici frekansı (10 kHz) varsayımdır; hafif yükteki eksik 1,5 Nm'nin nedeni bulunamadı ve hiçbir şey ona uydurulmadı.
