@@ -1310,6 +1310,7 @@ extern "C" __global__ void __raygen__render() {
     if (h.hit && h.capT > 0.0f && h.t <= tr) t = h.capT;   // the cut face is what stands there
     float3 le = make_float3(0, 0, 0);
     const int seen = lightHit(params.eye, d, t, le);
+    if (seen >= 0) le = le * params.lampSeen;
 
     float3 c = le, albedo = make_float3(0.5f, 0.5f, 0.5f), spec = make_float3(0, 0, 0), n = make_float3(0, 0, 0);
     float rough = 1.0f, hitT = 65504.0f, depth = t * dot(d, params.W);

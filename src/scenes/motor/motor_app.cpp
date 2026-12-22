@@ -690,6 +690,9 @@ void MotorApp::render(float dt) {
     p.wheelAngle = wheelAngle;
     p.cut = cut;
     p.nCut = cut == 3 ? 2 : 1;
+    // (beside a section and its colours a lamp would be the brightest thing there is to look at)
+    const float lamp = p.view > 0 && (cut == 1 || cut == 2) ? cfg.f("lamp.section", 0.012f) : 1.0f;
+    p.lampSeen = havePrev_ ? p.lampSeen + (lamp - p.lampSeen) * (1.0f - std::exp(-dt * 5.0f)) : lamp;
     p.cutN[0] = cut == 1 ? make_float3(1, 0, 0) : make_float3(0, 0, 1);
     p.cutD[0] = cutAt;
     if (cut == 3) {
@@ -806,6 +809,12 @@ static int film(MotorApp& a, const std::string& file, const std::string& out, in
     const double fps = j["fps"].number(30.0);
     auto v3 = [](const Json& v) { return make_float3(float(v[size_t(0)].number()), float(v[size_t(1)].number()), float(v[size_t(2)].number())); };
     auto soft = [](float x) { return x * x * (3.0f - 2.0f * x); };
+    // an even pace, gathered over the first tenth of the way and lost over the last
+    auto even = [](float x) {
+        const float g = 0.1f, v = 1.0f / (1.0f - g);
+        return x < g ? 0.5f * v * x * x / g : x > 1.0f - g ? 1.0f - 0.5f * v * (1.0f - x) * (1.0f - x) / g : v * (x - 0.5f * g);
+    };
+    float3 follow[4] = {};   // the led eye and what it looks at, and how fast both move: a spring, for the sequence's own leaps are the wheel's
     if (!a.setDlss(true)) return 1;
     a.R.params.spp = j["spp"].type == Json::Type::Number ? int(j["spp"].number()) : 16;
     int frame = 0, shot = 0;
@@ -822,10 +831,11 @@ static int film(MotorApp& a, const std::string& file, const std::string& out, in
             v0 = v.type == Json::Type::Array ? v[size_t(0)].number(none) : v.number(none);
             v1 = v.type == Json::Type::Array ? v[size_t(1)].number(v0) : v0;
         };
-        double slow0, slow1, open0, open1, in0, in1;
+        double slow0, slow1, open0, open1, in0, in1, from, to;
         pair("slow", a.run.slow, slow0, slow1);
         pair("quarter", 1.0, open0, open1);         // how far the quarter stands open, and between which seconds it moves
         pair("quarter_in", 0.0, in0, in1);
+        pair("u_in", 0.0, from, to);                // between which seconds the parts move, at an even pace; without it over the whole shot
         if (s.has("since")) {
             a.run.stop();
             a.run.reset();
@@ -866,14 +876,20 @@ static int film(MotorApp& a, const std::string& file, const std::string& out, in
             a.cam.lookAt(along(ats));
             a.cam.fovY = f0 + (f1 - f0) * e;
             a.cutAt = c0 + (c1 - c0) * e;
-            const float u = u0 + (u1 - u0) * e;
-            if (s["guided"].flag) {   // the take-apart's own eye at this place in it
-                float3 ge, gl;
-                a.seq.view(u, ge, gl);
-                a.cam.eye = ge;
-                a.cam.lookAt(gl);
-            }
             const double now = std::max(k, 0) / fps;
+            const float u = u0 + (u1 - u0) * (to > from ? even(float(std::clamp((now - from) / (to - from), 0.0, 1.0))) : e);
+            if (s["guided"].flag) {   // the take-apart's own eye at this place in it
+                float3 want[2];
+                a.seq.view(u, want[0], want[1]);
+                for (int m = 0; m < 2; ++m) {
+                    if (k <= 0) follow[m] = want[m], follow[m + 2] = make_float3(0, 0, 0);
+                    const float w = 4.2f, h = 1.0f / float(fps);
+                    follow[m + 2] = follow[m + 2] + ((want[m] - follow[m]) * (w * w) - follow[m + 2] * (2.0f * w)) * h;
+                    follow[m] = follow[m] + follow[m + 2] * h;
+                }
+                a.cam.eye = follow[0];
+                a.cam.lookAt(follow[1]);
+            }
             if (k >= 0) {
                 for (double& p : presses)
                     if (now >= p) {
@@ -912,7 +928,7 @@ static int film(MotorApp& a, const std::string& file, const std::string& out, in
             a.save(out + b);
             told << "{\"frame\": " << frame << ", \"shot\": " << shot << ", \"t\": " << now << ", \"u\": " << u << ", \"kmh\": " << a.run.kmh() << ", \"rpm\": " << a.run.rpm() << ", \"torque\": " << a.run.torque()
                  << ", \"kW\": " << a.run.value("kW") << ", \"loss\": " << a.run.value("loss") << ", \"amps\": " << a.run.amps() << ", \"winding\": " << a.run.value("T.winding_hot") << ", \"magnet\": " << a.run.value("T.magnet_hot")
-                 << ", \"slow\": " << a.run.slowNow() << ", \"rate\": " << a.run.rate() << ", \"cut_back\": " << (a.run.cutBack() ? 1 : 0) << ", \"on\": " << (a.run.on() ? 1 : 0) << ", \"enlarged\": " << a.enlarged << ", \"swing\": " << a.swing << "}\n";
+                 << ", \"slow\": " << a.run.slowNow() << ", \"rate\": " << a.run.rate() << ", \"cut_back\": " << (a.run.cutBack() ? 1 : 0) << ", \"on\": " << (a.run.on() ? 1 : 0) << ", \"enlarged\": " << a.enlarged << ", \"swing\": " << a.swing << ", \"swing_of\": " << a.swingOf << ", \"heat_lo\": " << a.R.params.heatLo << ", \"heat_hi\": " << a.R.params.heatHi << "}\n";
             ++frame;
             if (fs::exists(out + "/DUR")) {
                 std::printf("durduruldu: %d kare\n", frame);

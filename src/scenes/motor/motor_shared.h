@@ -212,6 +212,7 @@ struct MotorParams {
     float* probe;             // MT_PROBE distances round the eye, for walking without entering anything
 
     float exposure, bloomStrength, vignette, saturation, contrast;
+    float lampSeen;           // how bright a lamp stands in the picture itself against the light it gives: less beside a section
     int debug;
     unsigned int* badCount;
     unsigned int layout;      // sizeof(MotorParams): the device program checks it agrees
