@@ -10,8 +10,9 @@ Lengths are millimetres. A shape lies in a plane of its own, x to the right, y u
 hall (3 x 4, rows, rigid; its third axis comes out of the surface). Every corner carries a number s in 0 .. 1, its place in the
 drawing: with the channel `reveal` at r only what has s below r is there, over a rim `soft` wide in s. A shape may have two
 sets of positions (`to`, morph()): the channel `key` goes from one to the other.
-A colour is what the screen is to show of it at full light ("#F2EFE9", or linear light 0 .. 1). Full light is the object's
-own (`light`, a share) and what the hall's lamps throw on it (about 0.7 on the plinth's front).
+A colour is what the screen is to show of it at full light ("#F2EFE9", or linear light 0 .. 1). Light counts as the screen shows it: half
+of it, half as bright. Of full light the hall's lamps make 0.7 while all of them shine and nothing is in their way, on whatever
+face; the object's own light makes the rest (`light`, 0.3, also a channel).
 """
 import json
 import struct
@@ -38,14 +39,16 @@ def linear(c):
 
 # ------------------------------------------------------------------ shapes
 class Shape:
-    """Triangles in a plane: xy (n, 2), tri (m, 3), s (n,), to: a second (n, 2) or None. cap: a text's cap height."""
+    """Triangles in a plane: xy (n, 2), tri (m, 3), s (n,), to: a second (n, 2) or None. cap: a text's cap height. shade: None, or how
+    dense the inlay is at each corner, 0 .. 1 (see photo())."""
 
-    def __init__(self, xy, tri, s=None, to=None, cap=None):
+    def __init__(self, xy, tri, s=None, to=None, cap=None, shade=None):
         self.xy = np.asarray(xy, float).reshape(-1, 2)
         self.tri = np.asarray(tri, int).reshape(-1, 3)
         self.s = np.zeros(len(self.xy)) if s is None else np.clip(np.broadcast_to(np.asarray(s, float), len(self.xy)).copy(), 0, 1)
         self.to = None if to is None else np.asarray(to, float).reshape(-1, 2)
         self.cap = cap
+        self.shade = None if shade is None else np.clip(np.asarray(shade, float).reshape(-1), 0, 1)
 
     @property
     def bounds(self):
@@ -62,7 +65,7 @@ class Shape:
         return self.bounds[3] - self.bounds[1]
 
     def _with(self, f):
-        return Shape(f(self.xy), self.tri, self.s, None if self.to is None else f(self.to), self.cap)
+        return Shape(f(self.xy), self.tri, self.s, None if self.to is None else f(self.to), self.cap, self.shade)
 
     def move(self, x=0.0, y=0.0):
         return self._with(lambda p: p + (x, y))
@@ -80,7 +83,7 @@ class Shape:
     def order(self, s):
         """Its places in the drawing anew: "x" from left to right, "y" from the top down, "out" from the middle outwards, a function of
         (x, y) whose values are spread over 0 .. 1, or the numbers themselves, one a corner."""
-        r = Shape(self.xy, self.tri, None, self.to, self.cap)
+        r = Shape(self.xy, self.tri, None, self.to, self.cap, self.shade)
         r.s = _order(s, self.xy)
         return r
 
@@ -109,17 +112,18 @@ def join(*shapes, s="keep"):
     size = np.array([np.hypot(*(p.xy.max(0) - p.xy.min(0))) for p in shapes])
     ends = np.concatenate([[0], np.cumsum(size) / max(size.sum(), 1e-9)])
     n = np.concatenate([[0], np.cumsum([len(p.xy) for p in shapes])])
-    two = any(p.to is not None for p in shapes)
+    two, shaded = any(p.to is not None for p in shapes), any(p.shade is not None for p in shapes)
     return Shape(np.concatenate([p.xy for p in shapes]), np.concatenate([p.tri + k for p, k in zip(shapes, n)]),
                  np.concatenate([p.s if s == "keep" else ends[i] + (ends[i + 1] - ends[i]) * p.s for i, p in enumerate(shapes)]),
-                 np.concatenate([p.xy if p.to is None else p.to for p in shapes]) if two else None, next((p.cap for p in shapes if p.cap), None))
+                 np.concatenate([p.xy if p.to is None else p.to for p in shapes]) if two else None, next((p.cap for p in shapes if p.cap), None),
+                 np.concatenate([np.ones(len(p.xy)) if p.shade is None else p.shade for p in shapes]) if shaded else None)
 
 
 def morph(a, b):
     """One shape that goes from a (key 0) to b (key 1): both of the same triangles, as a function called twice with as many points makes."""
     if a.tri.shape != b.tri.shape or (a.tri != b.tri).any():
         raise ValueError(f"morph: not the same triangles ({len(a.tri)} and {len(b.tri)})")
-    return Shape(a.xy, a.tri, a.s, b.xy, a.cap)
+    return Shape(a.xy, a.tri, a.s, b.xy, a.cap, a.shade)
 
 
 def fill(shape, s="x"):
@@ -329,6 +333,15 @@ def ribbon(points, width, s=None, to=None, cap="round", closed=False, fine=0.01)
     return Shape(np.array(out[0]), tri, places, np.array(out[1]) if to is not None else None)
 
 
+def through(points, per=8):
+    """A smooth line through points that are true themselves (a curve computed at steps): `per` stretches between two of them, by Akima's
+    cubics, which do not swing past what the points say. Two sets of as many points stay two keys of one line."""
+    from scipy.interpolate import Akima1DInterpolator
+    p = np.asarray(points, float).reshape(-1, 2)
+    t = np.arange(len(p))
+    return Akima1DInterpolator(t, p, axis=0, method="makima")(np.linspace(0, len(p) - 1, (len(p) - 1) * per + 1))
+
+
 def strokes(lines, width, s="chain", **kw):
     """Many lines as one drawing: one after the other ("chain"), or all at once ("keep")."""
     return join([ribbon(p, width, **kw) for p in lines], s=s)
@@ -366,15 +379,41 @@ def dots(points, radius, s=None, to=None, sides=None, fine=0.01):
     return Shape(np.concatenate(xy), np.concatenate(tri), np.concatenate(places), np.concatenate(two) if two else None)
 
 
-def halftone(gray, width, pitch, angle=45.0, least=0.03, most=0.96, s="y", fine=0.02):
-    """A picture as dots of light, `width` mm broad, its dots `pitch` apart on a square net turned by `angle`: the brighter, the larger, so
-    that a dot's area is the picture's light there. gray: a file, or a 2-D array (0 .. 1 as a screen shows it, the first row on top).
-    Dots under `least` of a cell are left out, `most` is where they grow no further. Its middle is the plane's origin."""
+def _light(gray):
+    """A picture's light, 0 .. 1: from a file, or a 2-D array of what a screen shows (0 .. 1, the first row on top)."""
     if not isinstance(gray, np.ndarray):
         from PIL import Image
         gray = np.asarray(Image.open(gray).convert("L"), float) / 255.0
+    return np.where(gray <= 0.04045, gray / 12.92, ((gray + 0.055) / 1.055) ** 2.4)
+
+
+def photo(gray, width, cell=0.5, s="y"):
+    """A photograph laid into the stone in one smooth tone, as a laser engraves it: the brighter, the denser the inlay. `width` in mm, its net
+    `cell` mm fine: about a pixel where it is read. Calm in motion at any distance. Its middle is the plane's origin."""
     from scipy.ndimage import gaussian_filter, map_coordinates
-    light = np.where(gray <= 0.04045, gray / 12.92, ((gray + 0.055) / 1.055) ** 2.4)
+    light = _light(gray)
+    h, w = light.shape
+    tall, mm = width * h / w, width / w
+    light = gaussian_filter(light, 0.4 * cell / mm) if cell > mm else light
+    nx, ny = max(2, int(round(width / cell)) + 1), max(2, int(round(tall / cell)) + 1)
+    x, y = np.meshgrid(np.linspace(-width / 2, width / 2, nx), np.linspace(tall / 2, -tall / 2, ny))
+    d = map_coordinates(light, [(tall / 2 - y) / mm - 0.5, (x + width / 2) / mm - 0.5], order=1, mode="nearest").reshape(-1)
+    k = (np.arange(ny - 1)[:, None] * nx + np.arange(nx - 1)).reshape(-1)
+    tri = np.concatenate([np.stack([k, k + nx, k + 1], 1), np.stack([k + 1, k + nx, k + nx + 1], 1)])
+    tri = tri[d[tri].max(1) > 0.002]                      # (where it is black there is only the stone)
+    use, tri = np.unique(tri, return_inverse=True)
+    xy = np.stack([x.reshape(-1), y.reshape(-1)], 1)[use]
+    return Shape(xy, tri.reshape(-1, 3), _order(s, xy), shade=d[use])
+
+
+def halftone(gray, width, pitch, angle=45.0, least=0.03, most=0.96, s="y", fine=0.02):
+    """A picture as dots of light, `width` mm broad, its dots `pitch` apart on a square net turned by `angle`: the brighter, the larger, so
+    that a dot's area is the picture's light there. gray: a file, or a 2-D array (0 .. 1 as a screen shows it, the first row on top).
+    Dots under `least` of a cell are left out, `most` is where they grow no further. Its middle is the plane's origin.
+    While the eye moves, dots less than 4 or 5 pixels apart on the picture shimmer against its pixels, however well each is drawn: a
+    picture read from further off is photo()'s."""
+    from scipy.ndimage import gaussian_filter, map_coordinates
+    light = _light(gray)
     h, w = light.shape
     mm = width / w
     light = gaussian_filter(light, 0.42 * pitch / mm)
@@ -437,7 +476,7 @@ def obj(id, shape, at, color=PALE, light=0.3, lit=1.0, soft=0.02, space="world",
 
 
 def save(path, objects):
-    """Writes the words file (MWRD 1: a JSON head, then every object's positions, places in the drawing and triangles)."""
+    """Writes the words file (MWRD 1: a JSON head, then every object's positions, places in the drawing, density if it has one, and triangles)."""
     heads, blob, seen = [], [], set()
     at = 0
     for o in objects:
@@ -451,9 +490,9 @@ def save(path, objects):
             raise ValueError(f"{o['id']}: its place is not rigid")
         seen.add(o["id"])
         keys = [p.xy] if p.to is None else [p.xy, p.to]
-        b = b"".join([*(np.asarray(q, "<f4").tobytes() for q in keys), np.asarray(p.s, "<f4").tobytes(), np.asarray(p.tri, "<u4").tobytes()])
+        b = b"".join([*(np.asarray(q, "<f4").tobytes() for q in (*keys, p.s, *([] if p.shade is None else [p.shade]))), np.asarray(p.tri, "<u4").tobytes()])
         heads.append({"id": o["id"], "in": o["space"], "place": o["at"], "color": o["color"], "light": o["light"], "lit": o["lit"], "soft": o["soft"],
-                      "sides": o["sides"], "keys": len(keys), "verts": len(p.xy), "tris": len(p.tri), "at": at, "bounds": list(map(float, p.bounds)), "cap": p.cap})
+                      "sides": o["sides"], "keys": len(keys), "shaded": int(p.shade is not None), "verts": len(p.xy), "tris": len(p.tri), "at": at, "bounds": list(map(float, p.bounds)), "cap": p.cap})
         blob.append(b)
         at += len(b)
     head = json.dumps({"objects": heads}, ensure_ascii=False).encode("utf-8")
@@ -471,7 +510,9 @@ def load(path):
         o = 12 + n + h["at"]
         keys = [np.frombuffer(b, "<f4", 2 * h["verts"], o + 8 * h["verts"] * k).reshape(-1, 2) for k in range(h["keys"])]
         o += 8 * h["verts"] * h["keys"]
-        p = Shape(keys[0], np.frombuffer(b, "<u4", 3 * h["tris"], o + 4 * h["verts"]).reshape(-1, 3), np.frombuffer(b, "<f4", h["verts"], o), keys[1] if len(keys) > 1 else None, h["cap"])
+        rows = [np.frombuffer(b, "<f4", h["verts"], o + 4 * h["verts"] * k) for k in range(1 + h.get("shaded", 0))]
+        p = Shape(keys[0], np.frombuffer(b, "<u4", 3 * h["tris"], o + 4 * h["verts"] * len(rows)).reshape(-1, 3), rows[0], keys[1] if len(keys) > 1 else None, h["cap"],
+                  rows[1] if len(rows) > 1 else None)
         out.append(dict(id=h["id"], shape=p, at=h["place"], color=h["color"], light=h["light"], lit=h["lit"], soft=h["soft"], space=h["in"], sides=h["sides"]))
     return out
 
@@ -496,7 +537,8 @@ def sheet(path, objects, page, box, scale=4.0, ground="#08090A", now=None):
         g = ImageDraw.Draw(im)
         soft = max(o["soft"], 1e-4)
         f = np.clip((reveal * (1 + soft) - p.s[p.tri].mean(1)) / soft, 0, 1) if reveal < 1 else np.ones(len(p.tri))
-        for t3, v in zip(p.tri, f * f * (3 - 2 * f)):
+        f = f * f * (3 - 2 * f) * (1.0 if p.shade is None else p.shade[p.tri].mean(1))
+        for t3, v in zip(p.tri, f):
             if v > 0:
                 g.polygon([tuple(c) for c in q[t3]], fill=int(round(255 * v)))
         c = np.asarray(im, float).reshape(size[1], over, size[0], over).mean((1, 3))[..., None] / 255 * show
