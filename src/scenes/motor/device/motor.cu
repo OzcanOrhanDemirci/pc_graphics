@@ -825,9 +825,11 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
     float3 warm = make_float3(0, 0, 0), tint = make_float3(1, 1, 1);
     if (T > -1000.0f) {
         const float k = saturate((T - params.warmLo) / (params.warmHi - params.warmLo)) * params.running;
-        // from a dull red to amber, the way hot metal is known: read as warming, where one amber made bronze of the steel
-        warm = lerp3(make_float3(0.60f, 0.040f, 0.008f), make_float3(1.0f, 0.40f, 0.065f), smoothstepf(0.15f, 0.80f, k)) * (0.44f * powf(k, 1.55f));
-        tint = lerp3(tint, make_float3(0.80f, 0.60f, 0.52f), 0.6f * k);
+        // red light growing in the metal, the way hot iron is known; the metal itself only darkens and keeps its grey: an amber light,
+        // or a warm tint of what it reflects, made bronze or wood of the steel
+        warm = lerp3(make_float3(0.60f, 0.022f, 0.004f), make_float3(1.0f, 0.135f, 0.016f), smoothstepf(0.10f, 0.85f, k)) * (0.62f * powf(k, 2.4f));
+        const float dark = 1.0f - 0.45f * k;
+        tint = make_float3(dark, dark, dark);
     }
     float3 cool = make_float3(0, 0, 0);
     float lit = 0.0f;

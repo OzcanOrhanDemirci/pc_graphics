@@ -687,22 +687,37 @@ public:
         }
         cardRead_ = card_;
     }
+    // the keys to the colours stand on the panels' own dark glass: the hall's white lamp passes behind them
+    void backing(const theme::Scale& S, float x, float y, float w, float h, float al = 1.0f) {
+        ui::panel({x - S(20.0f), y - S(16.0f), w + S(40.0f), h + S(32.0f)}, ui::withAlpha(theme::glass(), 0.62f * al), ui::withAlpha(theme::glassBorder(), al), S(16.0f));
+    }
     // what the light on the running metal means
     void legend(const app::Overlay& o, const theme::Scale& S) {
         if (a_.R.params.view != 0 || a_.runShown < 0.05f) return;
         const float al = std::min(1.0f, a_.runShown), x = o.view.x + S(52.0f);
         float y = o.view.y + S(190.0f);
         const ui::TextStyle t = theme::small(S, ui::withAlpha(theme::text(), 0.80f * al)), f = theme::small(S, ui::withAlpha(theme::faint(), al));
-        const auto row = [&](ui::Color c, const std::string& a, const std::string& b) {
-            ui::rect({x, y + S(5.0f), S(26.0f), S(9.0f)}, ui::withAlpha(c, al), S(4.0f));
-            ui::text(x + S(38.0f), y - S(1.0f), a, t);
-            ui::text(x + S(38.0f) + ui::measure(a, t) + S(10.0f), y - S(1.0f), b, f);
-            y += S(27.0f);
+        struct Row {
+            ui::Color c;
+            std::string a, b;
         };
+        std::vector<Row> rows;
+        const auto row = [&](ui::Color c, const std::string& a, const std::string& b) { rows.push_back({c, a, b}); };
         if (a_.run.amps() > 1.0) row(ui::hex(0x4FA9FF), L("mavi ışık: akım", "blue light: current"), say(a_.run.amps(), 0) + " A");
         const double hot = a_.run.value("T.winding_hot");
         if (a_.enlarged > 1.0f && a_.run.turning()) row(ui::hex(0xD9DDE3), L("titreşim", "trembling"), say(a_.swing, a_.swing < 0.0095f ? 3 : 2) + L(" µm, ", " µm, enlarged ") + say(tidyUp(a_.enlarged), 0) + L(" kat büyütülmüş", " times"));
         if (std::isfinite(hot)) row(ui::hex(0xF0672A), L("kızıl ışık: ısınan yer", "red light: where it warms"), L("en sıcağı ", "hottest ") + say(hot, 0) + " °C");
+        if (rows.empty()) return;
+        float w = 0.0f;
+        for (const Row& q : rows) w = std::max(w, S(48.0f) + ui::measure(q.a, t) + ui::measure(q.b, f));
+        keyW_ = std::max(w / S(1.0f), keyW_);   // (the numbers in it change: it grows, and does not breathe with them)
+        backing(S, x, y, S(keyW_), S(27.0f) * float(rows.size()) - S(8.0f), al);
+        for (const Row& q : rows) {
+            ui::rect({x, y + S(5.0f), S(26.0f), S(9.0f)}, ui::withAlpha(q.c, al), S(4.0f));
+            ui::text(x + S(38.0f), y - S(1.0f), q.a, t);
+            ui::text(x + S(38.0f) + ui::measure(q.a, t) + S(10.0f), y - S(1.0f), q.b, f);
+            y += S(27.0f);
+        }
     }
 
     // how far the computation can be trusted: each check with our number, what it is held against, the difference as it
@@ -826,13 +841,25 @@ public:
         const float top = v == 1 ? a_.R.params.bTop : v == 3 ? a_.R.params.heatHi : a_.R.params.sTop, low = v == 3 ? a_.R.params.heatLo : 0.0f;
         const std::string unit = v == 1 ? "T" : v == 3 ? "°C" : "MPa";
         const float w = S(20.0f), h = S(360.0f), x = o.view.x + S(52.0f), y = o.view.y + S(232.0f);   // clear of the panel below
+        const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text());
+        const std::string head = v == 1 ? L("Akı yoğunluğu |B|", "Flux density |B|") : v == 3 ? L("Sıcaklık", "Temperature") : L("Von Mises gerilmesi", "Von Mises stress"),
+                          ours = v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : v == 3 ? L("bizim hesabımız, ısı ağı", "our computation, a heat network") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress");
+        // (what stands under it: the operating point solved for, or the speed the stress belongs to)
+        std::string under;
+        if (v == 1 && a_.working() && a_.loadShown < int(a_.loads.size())) {
+            const MotorApp::Load& l = a_.loads[size_t(a_.loadShown)];
+            under = L("gösterilen çözüm: ", "the solution shown: ") + say(l.amps, 0) + " A, " + say(l.torque, 0) + " Nm";
+        } else if (v != 3 && (u_ > 4.3f || v == 2))
+            under = v == 1 ? L("Alan, motor topluyken hesaplandı", "Computed for the motor together") : theme::thousands((unsigned long long)(a_.rpm)) + L(" d/dk'da", " rpm");
+        const ui::TextStyle faint = theme::small(S, theme::faint());
+        const float mark = v == 3 ? S(96.0f) + ui::measure(L("sargının sınırı", "the winding's limit"), title) : v == 2 ? S(80.0f) + ui::measure(L("akma ", "yield ") + std::string("420"), title) : 0.0f;
+        backing(S, x, y - S(58.0f), std::max({ui::measure(head, title), ui::measure(ours, faint), under.empty() ? 0.0f : S(250.0f), mark}), h + S(58.0f) + (under.empty() ? S(4.0f) : S(36.0f)));
         const int n = 84;
         for (int i = 0; i < n; ++i) {
             const float t = 1.0f - (i + 0.5f) / n;
             ui::rect({x, y + h * i / n, w, h / n + 1.0f}, heat(t));
         }
         ui::stroke({x, y, w, h}, ui::hex(0xFFFFFF, 0.25f), 0.0f, 1.0f);
-        const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text());
         const float every = v == 1 ? 0.5f : v == 3 ? 10.0f : 100.0f;
         const int steps = int((top - low) / every + 0.001f);
         for (int i = 0; i <= steps; ++i) {
@@ -847,9 +874,8 @@ public:
             ui::rect({x - S(6.0f), yy - 1.0f, w + S(12.0f), 2.0f}, ui::hex(0xFFFFFF, 0.95f));
             ui::text(x + w + S(60.0f), yy - S(10.0f), L("akma ", "yield ") + theme::num(sy, 0), theme::small(S, theme::text()));
         }
-        ui::text(x, y - S(58.0f), v == 1 ? L("Akı yoğunluğu |B|", "Flux density |B|") : v == 3 ? L("Sıcaklık", "Temperature") : L("Von Mises gerilmesi", "Von Mises stress"), title);
-        ui::text(x, y - S(33.0f), v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : v == 3 ? L("bizim hesabımız, ısı ağı", "our computation, a heat network") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress"),
-                 theme::small(S, theme::faint()));
+        ui::text(x, y - S(58.0f), head, title);
+        ui::text(x, y - S(33.0f), ours, faint);
         if (v == 3) {
             const double tl = a_.run.value("limit.winding");
             if (std::isfinite(tl) && tl <= top + 0.5) {
@@ -857,13 +883,8 @@ public:
                 ui::rect({x - S(6.0f), yy - 1.0f, w + S(12.0f), 2.0f}, ui::hex(0xFFFFFF, 0.95f));
                 ui::text(x + w + S(76.0f), yy - S(10.0f), L("sargının sınırı", "the winding's limit"), theme::small(S, theme::text()));
             }
-        } else if (v == 1 && a_.working() && a_.loadShown < int(a_.loads.size())) {
-            const MotorApp::Load& l = a_.loads[size_t(a_.loadShown)];
-            ui::text(x, y + h + S(16.0f), L("gösterilen çözüm: ", "the solution shown: ") + say(l.amps, 0) + " A, " + say(l.torque, 0) + " Nm", theme::small(S, theme::faint()));
-        } else if (u_ > 4.3f || v == 2) {
-            const std::string t = v == 1 ? L("Alan, motor topluyken hesaplandı", "Computed for the motor together") : theme::thousands((unsigned long long)(a_.rpm)) + L(" d/dk'da", " rpm");
-            ui::text(x, y + h + S(16.0f), t, theme::small(S, theme::faint()));
         }
+        if (!under.empty()) ui::text(x, y + h + S(16.0f), under, faint);
         if (value_ >= 0.0f && look_) {
             const std::string t = theme::num(value_, v == 1 ? 2 : v == 3 ? 1 : 0) + " " + unit;
             const ui::TextStyle ms = theme::mono(S, 21.0f, theme::text());
@@ -875,6 +896,8 @@ public:
     // the trembling's: two colours about nought, micrometres as they are, and how much the picture enlarges them
     void sway(const app::Overlay& o, const theme::Scale& S) {
         const float top = a_.R.params.bendTop, w = S(20.0f), h = S(300.0f), x = o.view.x + S(52.0f), y = o.view.y + S(262.0f);
+        const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text()), faint = theme::small(S, theme::faint());
+        backing(S, x, y - S(88.0f), ui::measure(L("Titreşim: yerinden ne kadar oynuyor", "Trembling: how far it leaves its place"), title), h + S(96.0f));
         const int n = 90;
         for (int i = 0; i < n; ++i) {
             const float k = 1.0f - 2.0f * (i + 0.5f) / n, a = std::pow(std::fabs(k), 0.45f);
@@ -882,7 +905,6 @@ public:
             ui::rect({x, y + h * i / n, w, h / n + 1.0f}, {0.24f + (to[0] - 0.24f) * a, 0.25f + (to[1] - 0.25f) * a, 0.26f + (to[2] - 0.26f) * a, 1.0f});
         }
         ui::stroke({x, y, w, h}, ui::hex(0xFFFFFF, 0.25f), 0.0f, 1.0f);
-        const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text()), faint = theme::small(S, theme::faint());
         for (int i = -2; i <= 2; ++i) {
             const float yy = y + h * (0.5f - 0.25f * i);
             ui::rect({x + w, yy - 0.5f, S(7.0f), 1.0f}, ui::hex(0xFFFFFF, 0.5f));
@@ -996,7 +1018,7 @@ public:
 
     void status(app::Status& s) override {
         using theme::num;
-        s.chips.push_back({std::to_string(a_.insts.size()) + L(" parça", " pieces"), true});
+        s.chips.push_back({std::to_string(a_.pieces) + L(" parça", " pieces"), true});
         s.chips.push_back({num(double(a_.R.instancedTriangles) / 1e6, 1) + L(" milyon üçgen", " million triangles")});
         s.metrics.push_back({L("Kare", "Frame"), num(a_.R.renderMs + a_.R.dlssMs + a_.R.displayMs, 1) + " ms"});
         app::Control c;
@@ -1133,7 +1155,8 @@ private:
     float want_ = 0.0f, u_ = 0.0f, sinceWheel_ = 0.0f;   // the wheel's place, the parts' place behind it
     float spin_ = 0.0f;                                  // the opening's own turning
     double angle_ = 0.0;                                 // the rotor's, as shown
-    double slowTurn_ = 500.0, slowTremble_ = 2000.0;     // how many times slowed: the turning, the trembling
+    double slowTurn_ = 500.0, slowTremble_ = 1000.0;     // how many times slowed: the turning, the trembling
+    float keyW_ = 0.0f;                                  // the width of the key to the light on the running metal
     bool ownCut_ = false;                                // the section a view or the running made for itself
     bool noWindow_ = false;                              // he has closed the quarter the running opens
     struct Live {

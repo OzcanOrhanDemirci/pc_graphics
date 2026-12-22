@@ -17,6 +17,7 @@ struct RunDuty {
     std::string id, name[2], what[2];   // Turkish, English: "Otoyol", "130 km/sa, düz yol"
     double kmh = 0.0, grade = 0.0, trailerKg = 0.0, trailerCdA = 0.0;
     double benchRpm = 0.0;              // > 0: on a test bench that holds this speed, the motor at all it can give
+    double scaleTop = 180.0;            // C, what the temperature's colours reach to at least on this road
 };
 
 // a table over torque (rows) and speed (columns), read between its points

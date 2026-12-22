@@ -350,6 +350,7 @@ bool MotorRun::load(const std::string& root, const std::string& dir) {
         d.trailerKg = kg;
         d.trailerCdA = cda;
         d.benchRpm = bench;
+        d.scaleTop = bench > 0 || grade > 0 || kmh > 200 ? 180.0 : kmh > 100 ? 120.0 : 100.0;
         duties.push_back(d);
     };
     duty_("sehir", "Şehir", "Town", "50 km/sa, düz yol", "50 km/h, level road", 50, 0, 0, 0, 0);
