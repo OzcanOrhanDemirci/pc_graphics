@@ -51,13 +51,27 @@ wrong with that, and all three are to be computed, not said:
    one gap, solved in time (first estimate for 0.1 mm: 0.2 m/s, some 10 kN, near what the sleeve's aluminium bears). This is what would
    break it in a car, and the card has to say it.
 
-*The cure:* what a series motor has is a joint that is clamped all round and never slips: a cartridge bolted by its face, or a shrink
-fit in the housing. Ours stays a cartridge that slides out (towards the non-drive end), so: **an inner ring in the housing at the drive
-end (z 84 .. 94, inside radius 108, the end winding reaches 106), and twelve M5 screws through it into the sleeve's end face** (wall
-110 .. 120, so M5 on r 115; thread z 74 .. 84, clear of the o-ring's groove at 71). No set screws, no radial holes. First estimate:
-12 x 6.5 kN x 0.12 x 0.115 m = 1,080 Nm before it slips, three times the peak torque; stiffness limited by the sleeve and the housing's
-shell, about 4e7 Nm/rad, 2 to 2.5 kHz: the swing falls to a tenth or less, and there is no play to strike across. The frequency does
-not leave the speed range (order 24 meets it near 5,500 rpm); that is said, with the swing that is left.
+*The cure:* a series motor of our very build shows it. The BMW i3's stator sits in an aluminium sheath shrunk on it, with a spiral
+channel outside and an o-ring at each end, and slides out of the housing as ours does; what holds it is **a flange that is one piece with
+the sheath and is bolted at one end** (ORNL, FY2016 EDT annual report, p. 200, fig. 4-8). So:
+
+- **First choice, the flange.** The sleeve goes on from z 84 to the drive end, thin there (r 113 .. 120, so that the end winding at r 106
+  keeps its distance in air for 800 V), and ends in a flange as wide as the housing's face, lying between housing and drive-end shield; the
+  housing gives up as much length as the flange is thick, so shield, bearing and shaft stay where they are. The shield's ten M8 bolts
+  clamp it: no set screws, no radial holes, no part more, and two fewer. First estimate: 10 x 17 kN x 0.13 m gives 2,650 Nm before it
+  slips at a friction of 0.12, and still 1,100 Nm, three times the peak torque, at 0.05. The stator then leaves towards the drive end
+  (the leads stay within r 118 for that), which turns that step of the take-apart round.
+- **Second, if the winding or the shield stands in the way:** an inner ring in the housing (z 84 .. 94) and twelve M5 screws into the
+  sleeve's end face; 1,080 Nm at 0.12 but only some 450 at 0.05, which is too little on its own and would want dowels.
+
+Why friction is taken so low: measured on electrical steel against 6082-T6, it fell from 0.20 at 1 MPa to 0.046 at 5 MPa (Al Haddabi et
+al. 2026); the value for our faces (aluminium on aluminium, clamped dry) is looked up and the low one kept as the check.
+
+Stiffness, either way, is limited by the sleeve and the shells, about 4e7 Nm/rad, 2 to 2.5 kHz: the swing falls to a tenth or less, and
+there is no play to strike across. For comparison: a series hairpin motor of our size (48 slots, 8 poles) was measured to twist at 1,600
+Hz, heard as a peak in the 48th order at 2,000 rpm (Huang et al. 2023). The frequency does not leave the speed range (order 24 meets it
+near 5,500 rpm); that is said, with the swing that is left. 84 % of 115 motors taken apart press the stator in, 16 % bolt it (Drexler et
+al. 2026): the card may say so.
 
 *To compute:* the torsion of the real sections from the core to the housing's feet and drive-end face, axisymmetric (one unknown, the
 angle, over r and z: a small finite-element job of its own), for both holds; the dog in its hole (3D or a beam on an elastic foundation,
@@ -66,7 +80,7 @@ in the sleeve); the strike in time; then `vibration.py` with either hold (`DOG` 
 (`run_vibration_held.json/.bin`). Check: a tube under torsion and one mass on a spring exactly; and a published stator torsional
 resonance or retention safety of a series motor, when the research finds one.
 
-*What he sees:* in the trembling, across the axis, the picture is halved: left the two screws, right the twelve, the same motor at the
+*What he sees:* in the trembling, across the axis, the picture is halved: left the two screws, right the flange, the same motor at the
 same moment and enlarged by the same factor, which stands between them. The pull away passes 1,530 rpm: left the whole stator swings,
 right it stands. Braking: left it strikes. Below each half its number (swing, force on a screw, slip safety). One button, "Tutuş: önce /
 sonra"; the motor he takes apart is the mended one, and the step "Stator gövdeden" can show the old one too.
@@ -85,9 +99,23 @@ drive does about it, and one line **"Sürücü ilk şunu fark eder"**. True ones
 | **The water stops** | the heat network: the stream gone, the water in the jacket a capacity that warms to boiling and is said to | time to 180 C on every road, the torque the drive still allows, where it settles; town goes on, the hill does not |
 | **A phase opens** | the field solver with i_U = 0, i_V = -i_W (the eighth of the motor still repeats): torque over the turn, tooth forces; the vibration tables for it | torque pulses to nothing eight times a turn, mean at most 1/sqrt 3 for the same peak current; the drive sees it within a turn of the field and switches off; what the shaft and the stator feel until then |
 | **A magnet weakens** | the whole ring, no symmetry left (the independent solver has that mesh; ours does an eighth): one pole's magnets at 70 % | a pull to one side that turns with the rotor (N, and what the bearings and the shaft make of it), less voltage at rest, more current for the same torque; the two parallel paths no longer equal, a current circles between them |
-| **A bearing wears** | the ball's passing frequencies exactly; the housing's answer to a blow; the friction's heat | frequencies are true, sizes need a published measurement of a like fault; without one it is left out |
+| **A bearing wears** | the ball's passing frequencies exactly; the housing's answer to a blow; the friction's heat | frequencies are true, the size comes from the measured 6206 below; last, and left out if it cannot be shown truly |
 
 *Protections* are said as what such drives do in general, with a source each, never as a fact about a make of car.
+
+*Measured, to hold the faults against* (found by the research, `C:/dev/parca-tezgah/arastirma/tutus_ve_ariza.md`, papers beside it; those
+marked + were looked up in the paper itself, the others are to be before they are used):
+- Open phase: found after 12 to 30 % of a turn of the current, 2.5 to 6 ms (Gmati et al. 2024 +); the two phases left stand at 180
+  degrees and the torque swings by 114 to 138 % (Gerdstigen, Lund 2026); such drives then let the motor run free below a speed and short
+  it above.
+- Weak magnets: a prototype half-lost by heat had 19 to 28 % less voltage at rest (Nair, Sheffield 2017 +); one magnet missing in a machine
+  with parallel branches cost 2 % of the voltage but let currents circle that ruined the efficiency at light load (Rasid et al. 2023). Nobody
+  publishes the sideways pull of one weak pole in an eight-pole car motor: ours is then a calculation without a measurement, and says so.
+- Bearing: a size exists. On a 6206, our non-drive end's own size, a groove in the outer ring raised the vibration from 4.1 to 7.8 and 10.4
+  mm/s at 2,909 rpm and the ball-passing line from 0.006 to 1.5 and 5.4 g (Zhou et al. 2023 +): steel balls and a 3 kW motor, so the ratio is
+  worth more than the size.
+- Water: 180 C at the end winding after 95 s at peak power with the water running (200 kW, Tang et al. 2023). No measured case of the water
+  stopping was found: ours rests on the heat network that agrees with the Leaf.
 
 ## Who and when
 
@@ -95,6 +123,5 @@ drive does about it, and one line **"Sürücü ilk şunu fark eder"**. True ones
 - **A helper for the hold** (geometry variants, torsion, joint, strike, second tables, checks) and **one for the faults' fields** (open
   phase, then the weak pole): they stand alone, new files only, `run_` names, the rules of `RUNNING.md`. The map's Prius check goes to
   whichever is free, or to an outside hand (digitising contours, a check that shows itself).
-- **Research with sources**, before the hold's geometry is cut and the faults' texts written: how series traction motors hold their
-  stators; measured signatures of these faults; the measured maps read point by point.
+- **Research with sources** is done (Antigravity, 22 Dec): the measured maps and the paper on holds and faults, above.
 - 1 needs nothing new to be solved for our own motor and can be on the screen first. 2 and 3 can run beside it.
