@@ -72,23 +72,44 @@ extern "C" __global__ void __raygen__wordlight() {
         S += blocked(p, d, tr, 0xFFu) ? params.ambient * 0.3f : roomRadiance(face, p + d * tr);
     }
     E += S * (M_PIf / N);
-    params.wordLight[i] = make_float4(E.x * params.wordGain, E.y * params.wordGain, E.z * params.wordGain, 1.0f);
+    params.wordLight[i] = make_float4(E.x, E.y, E.z, 1.0f);
 }
 
 // ------------------------------------------------------------------------------------------------ over the picture
-// how much of W must be added to S for the screen to show the two in the shares 1 - a and a. A pixel's light is a sum on the screen, not
-// before the curve that leads to it: mixed there, a pale edge on black stone would come out fat, and step where it should run
-DEV float shareSeen(float3 S, float3 W, float a, unsigned int px, unsigned int py) {
-    if (a <= 0.0005f || a >= 0.9995f) return a;
-    const float y0 = luminance709(seenAs(S, px, py)), y1 = luminance709(seenAs(W, px, py)), want = y0 + (y1 - y0) * a;
-    if (fabsf(y1 - y0) < 1e-4f) return a;
+// the radiance the screen shows as S and W in the shares 1 - a and a. A pixel's light is a sum on the screen, not before the curve that
+// leads to it: mixed there, a pale edge on black stone would come out fat and step where it should run, and a word half there brown
+DEV float3 mixSeen(float3 S, float3 W, float a, unsigned int px, unsigned int py) {
+    if (a <= 0.0005f || a >= 0.9995f) return S + (W - S) * a;
+    const float3 s = seenAs(S, px, py), w = seenAs(W, px, py), want = s + (w - s) * a;
+    // on the line between the two first, by its brightness ..
+    const float y0 = luminance709(s), y1 = luminance709(w), y = luminance709(want);
     float lo = 0.0f, hi = 1.0f;
-    for (int k = 0; k < 14; ++k) {
+    for (int k = 0; k < 10; ++k) {
         const float m = 0.5f * (lo + hi);
-        if ((luminance709(seenAs(S + (W - S) * m, px, py)) < want) == (y1 > y0)) lo = m;
+        if ((luminance709(seenAs(S + (W - S) * m, px, py)) < y) == (y1 > y0)) lo = m;
         else hi = m;
     }
-    return 0.5f * (lo + hi);
+    float3 x = fmaxf3(S + (W - S) * (0.5f * (lo + hi)), make_float3(1e-5f, 1e-5f, 1e-5f));
+    // .. then each colour of it (Newton, in the logarithm; two steps as a rule)
+    for (int k = 0; k < 8; ++k) {
+        const float h = 0.02f;
+        const float3 f = seenAs(x, px, py), r = want - f;
+        if (maxc(fmaxf3(r, -r)) < 1e-4f) break;
+        const bool nx = f.x < 0.3f * want.x - 1e-4f, ny = f.y < 0.3f * want.y - 1e-4f, nz = f.z < 0.3f * want.z - 1e-4f;
+        if (nx || ny || nz) {   // (a colour the curve has clipped to nothing gives no slope to go by: it is lifted first)
+            const auto lift = [](float w, float g) { return fminf(1.5f * sqrtf((w + 1e-3f) / (g + 1e-3f)), 8.0f); };
+            x = x * make_float3(nx ? lift(want.x, f.x) : 1.0f, ny ? lift(want.y, f.y) : 1.0f, nz ? lift(want.z, f.z) : 1.0f);
+            continue;
+        }
+        const float3 u = (seenAs(make_float3(x.x * (1.0f + h), x.y, x.z), px, py) - f) * (1.0f / h), v = (seenAs(make_float3(x.x, x.y * (1.0f + h), x.z), px, py) - f) * (1.0f / h),
+                     q = (seenAs(make_float3(x.x, x.y, x.z * (1.0f + h)), px, py) - f) * (1.0f / h);
+        const float3 vq = cross(v, q);
+        const float det = dot(u, vq);
+        if (fabsf(det) < 1e-18f) break;
+        const float3 d = make_float3(dot(r, vq), dot(u, cross(r, q)), dot(u, cross(v, r))) * (1.0f / det);
+        x = x * make_float3(expf(clampf(d.x, -1.0f, 1.0f)), expf(clampf(d.y, -1.0f, 1.0f)), expf(clampf(d.z, -1.0f, 1.0f)));
+    }
+    return x;
 }
 // how far along the view a page is under a pixel
 DEV float pageDepth(const MPage& P, float cx, float cy) {
@@ -195,7 +216,7 @@ extern "C" __global__ void __raygen__words() {
         // (the car's lines that run nearer than the word stay before it)
         const float3 W = make_float3(what[i].x, what[i].y, what[i].z) * (1.0f / what[i].w) + (params.nSegs > 0 ? carLight(make_float2(px + 0.5f, py + 0.5f), deep[i]) : make_float3(0, 0, 0));
         const float3 S = v < 0.999f ? behind(params.page[page[i]], px, py, c) : c;
-        c += (W - S) * (v * shareSeen(S, W, fminf(what[i].w, 1.0f), px, py));
+        c += (mixSeen(S, W, fminf(what[i].w, 1.0f), px, py) - S) * v;
     }
     params.wordHdr[at] = make_float4(fmaxf(c.x, 0.0f), fmaxf(c.y, 0.0f), fmaxf(c.z, 0.0f), h.w);
 }

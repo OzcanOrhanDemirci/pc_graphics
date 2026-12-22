@@ -42,7 +42,7 @@ struct MotorWordInfo {
 // .. and as a frame wants it
 struct MotorWordNow {
     float show = 0.0f, reveal = 1.0f, key = 0.0f, light = 0.3f;
-    float3 seen{-1, -1, -1}, radiance{0, 0, 0};   // at full light: on the screen, in the hall
+    float3 color{0, 0, 0};             // on the screen, at full light
     Mat34 place = identity34();        // in the world
 };
 bool readWords(const std::string& path, std::vector<MotorWordInfo>& out, std::string& error);
@@ -54,6 +54,9 @@ public:
     std::vector<MotorWordInfo> all;
     std::vector<MotorWordNow> now;     // one for each of them
     float pitch = 5.0f;                // the light's grid (mm)
+    float exposure = 1.0f;             // the scene's own, at which the colours are meant
+    std::vector<MLight> lamps;         // the scene's, as they are when nobody turns them down
+    float share = 0.7f;                // .. and the share of full light they make then
     size_t triangles = 0;
 
     bool read(const std::string& path, std::string& error);
@@ -83,6 +86,12 @@ private:
         void free();
     };
     void shape(OptixDeviceContext context, cudaStream_t s, size_t i, float key);
+    struct Tones {
+        float3 color, exposed, tone[MT_WORD_TONES];   // (exposed: exposure, contrast, saturation)
+    };
+    const Tones& tones(float3 color, const MotorParams& p);
+    std::vector<Tones> known_;
+    float daylight(float3 at, float3 n) const;
     std::vector<Gpu> gpu_;
     std::vector<int> shown_;           // the objects there are, in the file's order (the later ones lie over the earlier)
     std::vector<MWord> words_;

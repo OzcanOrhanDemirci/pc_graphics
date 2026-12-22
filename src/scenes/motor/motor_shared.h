@@ -237,10 +237,9 @@ struct MotorParams {
     OptixTraversableHandle words;
     const MWord* word;
     const MPage* page;
-    int nPages;
-    float4* wordLight;        // the lamps' light on the pages, grid after grid
+    int nPages, wordsStand;   // wordsStand: some of them stand free, with a side behind
+    float4* wordLight;        // the lamps' irradiance on the pages, grid after grid
     int wordLightN;
-    float wordGain;           // .. an irradiance to the share of full light it makes
     const float4* wordLayer;  // what the eye sees of the pages: radiance times coverage, coverage
     const float3* wordTaps;   // MT_WORD_TAPS places round a pixel's middle, their weights
     float4* wordHdr;          // the picture with the words in it

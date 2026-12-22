@@ -1344,7 +1344,16 @@ DEV float3 pathFrom(Surf s, float3 d, Rng& rng, float& glossT) {
                     far = r * 0.9995f;
                 }
             }
-            if (!blocked(o, dir, far, 0xFFu)) L += lit;
+            if (!blocked(o, dir, far, 0xFFu)) {
+#ifdef MT_WORDS
+                if (params.wordsStand) {   // a word that stands free takes of a lamp's light what it covers
+                    float3 none;
+                    float at;
+                    lit = lit * (1.0f - wordsAlong(o, dir, far, none, at));
+                }
+#endif
+                L += lit;
+            }
         }
         // the surface's own lobes
         float3 dir;

@@ -206,7 +206,8 @@ void MotorApp::applyLook() {
     p.vignette = cfg.f("vignette", 0.1f);
     p.saturation = cfg.f("saturation", 1.1f);
     p.contrast = cfg.f("contrast", 1.1f);
-    p.wordGain = cfg.f("words.lamps", 0.7f);
+    R.words.exposure = std::exp2(cfg.f("exposure", 0.0f));
+    R.words.share = cfg.f("words.lamps", 0.7f);
     p.ambient = cfg.v3("ambient", make_float3(0.1f, 0.1f, 0.1f));
     p.debug = cfg.i("debug", 0);
     p.roomLo = cfg.v3("room.lo", make_float3(-5000, 0, -3500));
@@ -232,7 +233,7 @@ void MotorApp::applyLook() {
     }
     R.setLights(ls);
     lampNames = names;
-    lampBase_ = ls;
+    lampBase_ = R.words.lamps = ls;
     lampBaked_.assign(ls.size(), 1.0f);
     ambientBase_ = p.ambient;
 }
@@ -284,10 +285,7 @@ void MotorApp::say(const Json& channels, int f) {
         Mat34 at = o.place;
         if (laidRow(c["place"], f, 12, v)) std::copy(v, v + 12, at.begin());
         w.place = o.in == "motor" ? mulMat(motor, at) : o.in == "bench" ? mulMat(bench, at) : at;
-        const float3 seen = laidRow(c["color"], f, 3, v) ? make_float3(v[0], v[1], v[2]) : o.color;
-        if (seen.x != w.seen.x || seen.y != w.seen.y || seen.z != w.seen.z)
-            w.radiance = radianceShown(seen, std::exp2(cfg.f("exposure", 0.0f)), R.params.contrast, R.params.saturation);
-        w.seen = seen;
+        w.color = laidRow(c["color"], f, 3, v) ? make_float3(v[0], v[1], v[2]) : o.color;
     }
 }
 

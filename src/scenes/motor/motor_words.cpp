@@ -86,14 +86,23 @@ float3 radianceShown(float3 seen, float exposure, float contrast, float saturati
     const float want[3] = {std::clamp(seen.x, 2e-5f, 0.96f), std::clamp(seen.y, 2e-5f, 0.96f), std::clamp(seen.z, 2e-5f, 0.96f)};
     double x[3];                       // the logarithms of what the curve is given
     for (int k = 0; k < 3; ++k) x[k] = std::log(double(want[k]));
+    float got[3];
     const auto off = [&](const double* a, double* r) {
         const float3 d = developed(make_float3(float(std::exp(a[0])), float(std::exp(a[1])), float(std::exp(a[2]))), contrast, saturation);
         const float v[3] = {d.x, d.y, d.z};
         double sum = 0.0;
-        for (int k = 0; k < 3; ++k) r[k] = std::cbrt(double(std::max(v[k], 0.0f))) - std::cbrt(double(want[k])), sum += r[k] * r[k];
+        for (int k = 0; k < 3; ++k) got[k] = v[k], r[k] = std::cbrt(double(std::max(v[k], 0.0f))) - std::cbrt(double(want[k])), sum += r[k] * r[k];
         return sum;
     };
     double r[3], best = off(x, r), damp = 1e-3;
+    for (int turn = 0; turn < 20; ++turn) {   // a colour the curve has clipped to nothing gives no slope to go by: it is lifted first
+        bool low = false;
+        off(x, r);
+        for (int k = 0; k < 3; ++k)
+            if (got[k] < 0.3f * want[k] - 1e-5f && x[k] < 3.0) x[k] += std::log(std::min(1.5 * std::sqrt((want[k] + 1e-4) / (got[k] + 1e-4)), 8.0)), low = true;
+        best = off(x, r);
+        if (!low) break;
+    }
     for (int turn = 0; turn < 60 && best > 1e-13; ++turn) {
         double J[3][3], A[3][4];       // a damped Newton step (Levenberg and Marquardt)
         for (int k = 0; k < 3; ++k) {
@@ -126,6 +135,37 @@ float3 radianceShown(float3 seen, float exposure, float contrast, float saturati
         } else damp *= 8.0;
     }
     return make_float3(float(std::exp(x[0])), float(std::exp(x[1])), float(std::exp(x[2]))) * (1.0f / exposure);
+}
+
+// a colour in more and more light, each step the radiance that the screen shows as so much of it
+const MotorWords::Tones& MotorWords::tones(float3 color, const MotorParams& p) {
+    const float3 by = make_float3(exposure, p.contrast, p.saturation);
+    for (const Tones& t : known_)
+        if (std::memcmp(&t.color, &color, sizeof(color)) == 0 && std::memcmp(&t.exposed, &by, sizeof(by)) == 0) return t;
+    if (known_.size() > 256) known_.clear();   // (a film that changes a colour in every frame)
+    Tones t;
+    t.color = color;
+    t.exposed = by;
+    t.tone[0] = make_float3(0, 0, 0);
+    for (int i = 1; i < MT_WORD_TONES; ++i) t.tone[i] = radianceShown(color * (MT_WORD_MOST * float(i) / float(MT_WORD_TONES - 1)), exposure, p.contrast, p.saturation);
+    known_.push_back(t);
+    return known_.back();
+}
+
+// the light the scene's lamps, all of them on and nothing in their way, throw on a small plane; from its brighter side
+float MotorWords::daylight(float3 at, float3 n) const {
+    float side[2] = {0.0f, 0.0f};
+    const int G = 8;
+    for (const MLight& l : lamps) {
+        const float3 out = normalize(cross(l.u, l.v));
+        const float each = 4.0f * length(cross(l.u, l.v)) / float(G * G), soft = 1.0f - 0.45f * l.soft;
+        for (int k = 0; k < G * G; ++k) {
+            const float3 q = l.c + l.u * ((float(k % G) + 0.5f) / G * 2.0f - 1.0f) + l.v * ((float(k / G) + 0.5f) / G * 2.0f - 1.0f) - at;
+            const float r2 = dot(q, q), cs = dot(q, n), cl = -dot(q, out);
+            if (cl > 0.0f) side[cs > 0.0f ? 0 : 1] += luminance709(l.le) * soft * std::fabs(cs) * cl * each / (r2 * r2);
+        }
+    }
+    return std::max(side[0], side[1]);
 }
 
 // ------------------------------------------------------------------------------------------------ to the card
@@ -205,7 +245,7 @@ void MotorWords::shape(OptixDeviceContext context, cudaStream_t s, size_t i, flo
 
 bool MotorWords::prepare(OptixDeviceContext context, cudaStream_t s, MotorParams& p) {
     p.words = 0;
-    p.nPages = 0;
+    p.nPages = p.wordsStand = 0;
     shown_.clear();
     for (size_t i = 0; i < all.size(); ++i)
         if (now[i].show > 1e-4f && now[i].reveal > 0.0f && !all[i].idx.empty()) shown_.push_back(int(i));
@@ -243,6 +283,9 @@ bool MotorWords::prepare(OptixDeviceContext context, cudaStream_t s, MotorParams
         if (k == pages_.size()) {
             MPage P{};
             std::memcpy(P.to, m.data(), sizeof(P.to));
+            // (measured from the plane's point nearest to the hall's origin, not from this word: its grid must not shift as words come and go)
+            const float off = m[2] * m[3] + m[6] * m[7] + m[10] * m[11];
+            for (int c = 0; c < 3; ++c) P.to[c * 4 + 3] = m[size_t(c * 4 + 2)] * off;
             P.sides = a.sides;
             P.slack = slack;
             within(P);
@@ -257,14 +300,18 @@ bool MotorWords::prepare(OptixDeviceContext context, cudaStream_t s, MotorParams
         w.idx = gpu_[size_t(i)].idx;
         w.s = gpu_[size_t(i)].s;
         std::memcpy(w.to, m.data(), sizeof(w.to));
-        w.color = f.radiance;
+        std::memcpy(w.tone, tones(f.color, p).tone, sizeof(w.tone));
         w.light = f.light;
-        w.lit = a.lit;
+        // the lamps' share, the same on every face of the plinth while all of them shine: a word turned away from them, or in a shadow, or
+        // under lamps turned down has less
+        const float cx = 0.5f * (a.lo.x + a.hi.x), cy = 0.5f * (a.lo.y + a.hi.y);
+        w.lit = a.lit * share / std::clamp(daylight(make_float3(m[0] * cx + m[1] * cy + m[3], m[4] * cx + m[5] * cy + m[7], m[8] * cx + m[9] * cy + m[11]), make_float3(m[2], m[6], m[10])), 0.5f, 3.0f);
         w.show = std::min(f.show, 1.0f);
         w.reveal = std::min(f.reveal, 1.0f);
         w.soft = a.soft;
         w.sides = a.sides;
         w.page = int(k);
+        if (a.sides > 1) p.wordsStand = 1;
         OptixInstance o{};
         std::memcpy(o.transform, m.data(), sizeof(o.transform));
         o.instanceId = unsigned(words_.size());
@@ -276,11 +323,11 @@ bool MotorWords::prepare(OptixDeviceContext context, cudaStream_t s, MotorParams
     int cells = 0;
     for (size_t k = 0; k < pages_.size(); ++k) {
         MPage& P = pages_[k];
-        const float w = hi[k].x - P.lo.x, h = hi[k].y - P.lo.y;
-        P.pitch = std::max(pitch, std::sqrt(w * h / 6000.0f));
-        P.nx = int(std::ceil(w / P.pitch)) + 3;
-        P.ny = int(std::ceil(h / P.pitch)) + 3;
-        P.lo = make_float2(P.lo.x - P.pitch, P.lo.y - P.pitch);
+        P.pitch = pitch;
+        while ((hi[k].x - P.lo.x) * (hi[k].y - P.lo.y) > 20000.0f * P.pitch * P.pitch) P.pitch *= 2.0f;
+        P.lo = make_float2((std::floor(P.lo.x / P.pitch) - 1.0f) * P.pitch, (std::floor(P.lo.y / P.pitch) - 1.0f) * P.pitch);
+        P.nx = int(std::ceil((hi[k].x - P.lo.x) / P.pitch)) + 2;
+        P.ny = int(std::ceil((hi[k].y - P.lo.y) / P.pitch)) + 2;
         P.at = cells;
         cells += P.nx * P.ny * std::max(P.sides, 1);
     }

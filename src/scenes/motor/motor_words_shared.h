@@ -4,6 +4,7 @@
 // Where the eye meets them itself they are laid over the finished picture with their exact coverage: DLSS would smear a shape as
 // fine as a letter, and one it does not smear it lets tremble. What mirrors them meets them as geometry, like anything else.
 #pragma once
+#include "shared/display.h"
 #include "shared/vec.h"
 
 #define MT_WORD_R 1.1122f     // the pixel's filter: how far it reaches (pixels)
@@ -11,15 +12,17 @@
 #define MT_WORD_FEW 32
 #define MT_WORD_DEEP 6        // planes of words behind one another in one pixel, or passed by one reflected ray
 #define MT_WORD_ONE 16777216.0f   // a full pixel in the kernels' whole numbers (sums that do not depend on their order)
+#define MT_WORD_TONES 33      // a colour's steps from no light to MT_WORD_MOST
+#define MT_WORD_MOST 1.06f    // the brightest an inlay gets, for a full light of 1: a lamp close by makes it bright, never a glare
 
 // an object as it is in this frame
 struct MWord {
     const uint3* idx;
     const float* s;           // every corner's place in the drawing, 0 .. 1
     float to[12];             // its own plane (x to the right, y up, z out of it; mm) to the world
-    float3 color;             // the radiance it shows at full light
-    float light;              // its own light, as a share of that
-    float lit;                // .. and how much of the lamps' it takes
+    float3 tone[MT_WORD_TONES];   // its radiance in more and more light (see wordRadiance)
+    float light;              // its own light, a share of full light ..
+    float lit;                // .. and the share an irradiance of 1 from the lamps makes
     float show, reveal, soft; // how far it is there; what stands past `reveal` is not, over a rim `soft` wide in s
     int sides;                // 1: only from its front, 2: from behind too
     int page;
@@ -72,11 +75,12 @@ HD float3 pageLight(const MPage& P, const float4* grid, float3 p, bool back) {
     }
     return c;
 }
-// what an inlay radiates: its colour, by its own light and the lamps'. Past full light it only leans towards a quarter more: a
-// lamp close by makes it bright, never a glare
+// what an inlay radiates in the light it has, its own and the lamps'. Light counts here as the screen shows it: half of it, half as bright in
+// the same colour. The curve to the screen would do otherwise with something this pale: it presses all that is bright together,
+// so that no shadow showed on a letter, and turns it brown on its way to black
 HD float3 wordRadiance(const MWord& w, float3 lamps) {
-    float3 k = make_float3(w.light, w.light, w.light) + lamps * w.lit;
-    const float m = maxc(k), over = m - 1.0f;
-    if (over > 0.0f) k *= (1.0f + 0.25f * over / (over + 0.25f)) / m;
-    return w.color * k;
+    const float3 k = make_float3(w.light, w.light, w.light) + lamps * w.lit;
+    const float all = luminance709(k), over = all - 1.0f, room = MT_WORD_MOST - 1.0f, y = over > 0.0f ? 1.0f + room * over / (over + room) : all;
+    const float t = clampf(y * (float(MT_WORD_TONES - 1) / MT_WORD_MOST), 0.0f, float(MT_WORD_TONES - 1) - 0.001f), i = floorf(t);
+    return k * lerp3(w.tone[int(i)], w.tone[int(i) + 1], t - i) * (1.0f / fmaxf(all, 1e-6f));
 }
