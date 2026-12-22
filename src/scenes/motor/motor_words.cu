@@ -46,7 +46,7 @@ __device__ float edgePart(float2 a, float2 b) {
     return sum + in * h * dy;
 }
 
-__global__ void wordCover(const WordTri* tris, const WordTile* tiles, int n, int* cover, int4 rect, float reveal, float soft) {
+__global__ void wordCover(const WordTri* tris, const WordTile* tiles, int n, int* cover, int4 rect, float reveal, float soft, bool shaded) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     const WordTile T = tiles[i];
@@ -56,7 +56,7 @@ __global__ void wordCover(const WordTri* tris, const WordTile* tiles, int n, int
     const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     if (fabsf(area) < 1e-10f) return;
     const float sign = area > 0.0f ? 1.0f : -1.0f;
-    // the place in the drawing, right under perspective: it over the depth and one over the depth are planes in the picture
+    // the place in the drawing (and the inlay's density), right under perspective: it over the depth and one over the depth are planes
     const bool part = reveal < 1.0f;
     const float2 ab = b - a, ac = c - a;
     const float qx = ((R.q[1] - R.q[0]) * ac.y - (R.q[2] - R.q[0]) * ab.y) / area, qy = ((R.q[2] - R.q[0]) * ab.x - (R.q[1] - R.q[0]) * ac.x) / area;
@@ -65,6 +65,7 @@ __global__ void wordCover(const WordTri* tris, const WordTile* tiles, int n, int
         const float q = R.q[0] + qx * (x - a.x) + qy * (y - a.y), s = R.s[0] + sx * (x - a.x) + sy * (y - a.y);
         return q > 1e-12f ? clampf(s / q, R.lo, R.hi) : R.lo;
     };
+    const float gx = ((R.d[1] - R.d[0]) * ac.y - (R.d[2] - R.d[0]) * ab.y) / area, gy = ((R.d[2] - R.d[0]) * ab.x - (R.d[1] - R.d[0]) * ac.x) / area;
     if (part) {
         // (the rim is never narrower than the picture can show: a line's tip glides, it does not step)
         const float mx = 0.5f * T.w, my = 0.5f * T.h, s = place(mx, my), dx = place(mx + 1.0f, my) - s, dy = place(mx, my + 1.0f) - s;
@@ -77,6 +78,7 @@ __global__ void wordCover(const WordTri* tris, const WordTile* tiles, int n, int
             float k = sign * (edgePart(a - d, b - d) + edgePart(b - d, c - d) + edgePart(c - d, a - d));
             if (k <= 0.0f) continue;
             if (part) k *= wordDrawn(place(d.x, d.y), reveal, soft);
+            if (shaded) k *= clampf((R.d[0] + gx * (d.x - a.x) + gy * (d.y - a.y)) / fmaxf(R.q[0] + qx * (d.x - a.x) + qy * (d.y - a.y), 1e-12f), 0.0f, 1.0f);
             atomicAdd(cover + (T.y + y - rect.y) * rect.z + T.x + x - rect.x, int(k * MT_WORD_ONE + 0.5f));
         }
 }
@@ -99,6 +101,6 @@ __global__ void wordLay(const int* cover, int4 rect, MWord w, MPage P, const flo
 
 void launchWord(const WordTri* tris, const WordTile* tiles, int n, int* cover, int4 rect, const MWord& w, const MPage& P, const float4* grid, const WordEye& E, float4* layer, cudaStream_t stream) {
     cudaMemsetAsync(cover, 0, size_t(rect.z) * rect.w * sizeof(int), stream);
-    wordCover<<<(n + 127) / 128, 128, 0, stream>>>(tris, tiles, n, cover, rect, w.reveal, w.soft);
+    wordCover<<<(n + 127) / 128, 128, 0, stream>>>(tris, tiles, n, cover, rect, w.reveal, w.soft, w.shade != nullptr);
     wordLay<<<dim3((rect.z + 15) / 16, (rect.w + 15) / 16), dim3(16, 16), 0, stream>>>(cover, rect, w, P, grid, E, layer);
 }

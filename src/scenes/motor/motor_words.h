@@ -13,7 +13,7 @@
 // a triangle of a word on the picture
 struct WordTri {
     float2 p[3];              // pixels
-    float q[3], s[3];         // one over its depth; its place in the drawing times that
+    float q[3], s[3], d[3];   // one over its depth; its place in the drawing and its density, times that
     float lo, hi;             // the places in the drawing it spans
 };
 struct WordTile {             // the part of the picture, at most 16 x 16 pixels, that one thread adds a triangle to
@@ -35,7 +35,7 @@ struct MotorWordInfo {
     float light = 0.3f, lit = 1.0f, soft = 0.02f;
     int sides = 1;
     std::vector<float2> pos[2];        // one shape or two of the same triangles
-    std::vector<float> s;
+    std::vector<float> s, shade;       // shade: empty, or the inlay's density at each corner
     std::vector<uint3> idx;
     float2 lo{0, 0}, hi{0, 0};         // over both
 };
@@ -70,7 +70,7 @@ public:
 private:
     struct Gpu {
         uint3* idx = nullptr;
-        float* s = nullptr;
+        float *s = nullptr, *shade = nullptr;
         float3* pos = nullptr;
         void *out = nullptr, *temp = nullptr;
         size_t outBytes = 0, tempBytes = 0;

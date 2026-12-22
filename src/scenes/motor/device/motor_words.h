@@ -24,7 +24,8 @@ DEV float wordsAlong(float3 o, float3 d, float far, float3& light, float& first)
         from = t + 0.002f + t * 2e-6f;
         const bool back = w.to[2] * d.x + w.to[6] * d.y + w.to[10] * d.z > 0.0f;
         if (back && w.sides < 2) continue;
-        const float a = w.show * wordDrawn(w.s[v.x] * (1.0f - b.x - b.y) + w.s[v.y] * b.x + w.s[v.z] * b.y, w.reveal, w.soft);
+        const auto at = [&](const float* f) { return f[v.x] * (1.0f - b.x - b.y) + f[v.y] * b.x + f[v.z] * b.y; };
+        const float a = w.show * wordDrawn(at(w.s), w.reveal, w.soft) * (w.shade ? at(w.shade) : 1.0f);
         if (a <= 0.0f) continue;
         light += wordRadiance(w, pageLight(params.page[w.page], params.wordLight, o + d * t, back)) * (left * a);
         if (left > 0.5f && left * (1.0f - a) <= 0.5f) first = t;
@@ -168,11 +169,9 @@ extern "C" __global__ void __raygen__words() {
     // does anything stand before them? A few rays round the pixel, as far as a trembling wall may lean into it, against everything as it
     // lies; only where one is stopped is it asked exactly, for every tap, what the eye sees there
     const float pixel = params.pixelAngle * deep[0], reach = 1.0f + (params.nBend > 0 ? 1.0f : 0.0f) / (MT_WORD_R * fmaxf(pixel, 1e-4f));
-    const auto look = [&](int k, float wide, float& len) {
+    const auto look = [&](int k, float wide) {
         const float x = (px + 0.5f + params.wordTaps[k].x * wide) / float(params.width) * 2.0f - 1.0f, y = 1.0f - (py + 0.5f + params.wordTaps[k].y * wide) / float(params.height) * 2.0f;
-        const float3 d = params.W + params.U * x + params.V * y;
-        len = length(d);
-        return d * (1.0f / len);
+        return normalize(params.W + params.U * x + params.V * y);
     };
     // (the distance to a page along a tap's ray, less what may stand before it unseen)
     const auto reaches = [&](int i, float3 d) {
@@ -183,8 +182,7 @@ extern "C" __global__ void __raygen__words() {
     };
     bool clear = true;
     for (int k = 0; k < MT_WORD_FEW && clear; ++k) {
-        float len;
-        const float3 d = look(k, reach, len);
+        const float3 d = look(k, reach);
         float most = 0.0f;
         for (int i = 0; i < n; ++i) most = fmaxf(most, reaches(i, d));
         int face;
@@ -193,8 +191,7 @@ extern "C" __global__ void __raygen__words() {
     float shown[MT_WORD_DEEP], all = 0.0f;
     for (int i = 0; i < n; ++i) shown[i] = clear ? 1.0f : 0.0f;
     for (int k = 0, last = clear ? 0 : MT_WORD_FEW; k < last; ++k) {
-        float len;
-        const float3 d = look(k, 1.0f, len);
+        const float3 d = look(k, 1.0f);
         float t[MT_WORD_DEEP], most = 0.0f;
         for (int i = 0; i < n; ++i) t[i] = reaches(i, d), most = fmaxf(most, t[i]);
         float3 from = params.eye, along = d, now, was;

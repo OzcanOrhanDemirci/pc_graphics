@@ -63,6 +63,10 @@ bool readWords(const std::string& path, std::vector<MotorWordInfo>& out, std::st
         }
         w.s.resize(nv);
         in.read(reinterpret_cast<char*>(w.s.data()), std::streamsize(nv * 4));
+        if (o["shaded"].number(0.0) > 0.0) {
+            w.shade.resize(nv);
+            in.read(reinterpret_cast<char*>(w.shade.data()), std::streamsize(nv * 4));
+        }
         w.idx.resize(nt);
         in.read(reinterpret_cast<char*>(w.idx.data()), std::streamsize(nt * 12));
         if (!in || std::any_of(w.idx.begin(), w.idx.end(), [&](const uint3& t) { return t.x >= nv || t.y >= nv || t.z >= nv; })) {
@@ -155,14 +159,16 @@ const MotorWords::Tones& MotorWords::tones(float3 color, const MotorParams& p) {
 // the light the scene's lamps, all of them on and nothing in their way, throw on a small plane; from its brighter side
 float MotorWords::daylight(float3 at, float3 n) const {
     float side[2] = {0.0f, 0.0f};
-    const int G = 8;
+    const int G = 12;
+    const auto rim = [](float x, float soft) { return soft > 0.0f ? smoothstepf(0.0f, soft, 1.0f - std::fabs(x)) : 1.0f; };
     for (const MLight& l : lamps) {
         const float3 out = normalize(cross(l.u, l.v));
-        const float each = 4.0f * length(cross(l.u, l.v)) / float(G * G), soft = 1.0f - 0.45f * l.soft;
+        const float each = luminance709(l.le) * 4.0f * length(cross(l.u, l.v)) / float(G * G);
         for (int k = 0; k < G * G; ++k) {
-            const float3 q = l.c + l.u * ((float(k % G) + 0.5f) / G * 2.0f - 1.0f) + l.v * ((float(k / G) + 0.5f) / G * 2.0f - 1.0f) - at;
+            const float a = (float(k % G) + 0.5f) / G * 2.0f - 1.0f, b = (float(k / G) + 0.5f) / G * 2.0f - 1.0f;
+            const float3 q = l.c + l.u * a + l.v * b - at;
             const float r2 = dot(q, q), cs = dot(q, n), cl = -dot(q, out);
-            if (cl > 0.0f) side[cs > 0.0f ? 0 : 1] += luminance709(l.le) * soft * std::fabs(cs) * cl * each / (r2 * r2);
+            if (cl > 0.0f) side[cs > 0.0f ? 0 : 1] += each * rim(a, l.soft) * rim(b, l.soft) * std::fabs(cs) * cl / (r2 * r2);
         }
     }
     return std::max(side[0], side[1]);
@@ -207,6 +213,10 @@ void MotorWords::shape(OptixDeviceContext context, cudaStream_t s, size_t i, flo
         CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&g.pos), n * sizeof(float3)));
         CUDA_CHECK(cudaMemcpyAsync(g.idx, w.idx.data(), w.idx.size() * sizeof(uint3), cudaMemcpyHostToDevice, s));
         CUDA_CHECK(cudaMemcpyAsync(g.s, w.s.data(), n * sizeof(float), cudaMemcpyHostToDevice, s));
+        if (!w.shade.empty()) {
+            CUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&g.shade), n * sizeof(float)));
+            CUDA_CHECK(cudaMemcpyAsync(g.shade, w.shade.data(), n * sizeof(float), cudaMemcpyHostToDevice, s));
+        }
     }
     g.at = w.pos[0];
     if (key != 0.0f)
@@ -299,6 +309,7 @@ bool MotorWords::prepare(OptixDeviceContext context, cudaStream_t s, MotorParams
         MWord w{};
         w.idx = gpu_[size_t(i)].idx;
         w.s = gpu_[size_t(i)].s;
+        w.shade = gpu_[size_t(i)].shade;
         std::memcpy(w.to, m.data(), sizeof(w.to));
         std::memcpy(w.tone, tones(f.color, p).tone, sizeof(w.tone));
         w.light = f.light;
@@ -377,7 +388,7 @@ bool MotorWords::lay(cudaStream_t s, MotorParams& p, int& w, int& h) {
         int first, n, x0, y0, x1, y1;
     };
     std::vector<Job> jobs;
-    std::vector<WordTri> corner;       // (a corner's place on the picture, one a vertex: p[0], q[0], s[0])
+    std::vector<WordTri> corner;       // (a corner's place on the picture, one a vertex: p[0], q[0], s[0], d[0])
     tris_.clear();
     tiles_.clear();
     for (size_t k = 0; k < words_.size(); ++k) {
@@ -433,18 +444,19 @@ bool MotorWords::lay(cudaStream_t s, MotorParams& p, int& w, int& h) {
         };
         // a corner as the picture has it: its place there, one over its depth, its place in the drawing over it
         struct Seen {
-            double x, y, z, s;
+            double x, y, z, s, d;
         };
         const auto put = [](WordTri& t, int c, const Seen& v) {
             t.p[c] = make_float2(float(v.x / v.z), float(v.y / v.z));
             t.q[c] = float(1.0 / v.z);
             t.s[c] = float(v.s / v.z);
+            t.d[c] = float(v.d / v.z);
         };
         corner.resize(at.size());
         std::vector<Seen> seen(at.size());
         for (size_t i = 0; i < at.size(); ++i) {
             const double x = at[i].x, y = at[i].y;
-            seen[i] = {M[0][0] * x + M[0][1] * y + M[0][2], M[1][0] * x + M[1][1] * y + M[1][2], M[2][0] * x + M[2][1] * y + M[2][2], info.s[i]};
+            seen[i] = {M[0][0] * x + M[0][1] * y + M[0][2], M[1][0] * x + M[1][1] * y + M[1][2], M[2][0] * x + M[2][1] * y + M[2][2], info.s[i], info.shade.empty() ? 1.0 : info.shade[i]};
             if (seen[i].z > nearest) put(corner[i], 0, seen[i]);
         }
         const float past = a.reveal < 1.0f ? a.reveal * (1.0f + a.soft) + 0.05f : 2.0f;   // (what is not drawn yet is not thrown either)
@@ -456,7 +468,7 @@ bool MotorWords::lay(cudaStream_t s, MotorParams& p, int& w, int& h) {
             if (t.lo > past) continue;
             const int before = int(seen[v.x].z > nearest) + int(seen[v.y].z > nearest) + int(seen[v.z].z > nearest);
             if (before == 3) {
-                for (int c = 0; c < 3; ++c) t.p[c] = corner[id[c]].p[0], t.q[c] = corner[id[c]].q[0], t.s[c] = corner[id[c]].s[0];
+                for (int c = 0; c < 3; ++c) t.p[c] = corner[id[c]].p[0], t.q[c] = corner[id[c]].q[0], t.s[c] = corner[id[c]].s[0], t.d[c] = corner[id[c]].d[0];
                 add(t);
             } else if (before > 0) {
                 // it runs past the eye: what is left of it before the eye, a triangle or two
@@ -467,7 +479,7 @@ bool MotorWords::lay(cudaStream_t s, MotorParams& p, int& w, int& h) {
                     if (b.z > nearest) cut[m++] = b;
                     if ((b.z > nearest) != (e.z > nearest)) {
                         const double f = (nearest - b.z) / (e.z - b.z);
-                        cut[m++] = {b.x + (e.x - b.x) * f, b.y + (e.y - b.y) * f, nearest, b.s + (e.s - b.s) * f};
+                        cut[m++] = {b.x + (e.x - b.x) * f, b.y + (e.y - b.y) * f, nearest, b.s + (e.s - b.s) * f, b.d + (e.d - b.d) * f};
                     }
                 }
                 for (int c = 1; c + 1 < m; ++c) {
@@ -525,7 +537,7 @@ bool MotorWords::lay(cudaStream_t s, MotorParams& p, int& w, int& h) {
 
 void MotorWords::release() {
     for (Gpu& g : gpu_)
-        for (void* q : {static_cast<void*>(g.idx), static_cast<void*>(g.s), static_cast<void*>(g.pos), g.out, g.temp}) cudaFree(q);
+        for (void* q : {static_cast<void*>(g.idx), static_cast<void*>(g.s), static_cast<void*>(g.shade), static_cast<void*>(g.pos), g.out, g.temp}) cudaFree(q);
     gpu_.clear();
     dWords_.free();
     dPages_.free();

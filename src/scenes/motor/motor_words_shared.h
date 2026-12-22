@@ -19,6 +19,7 @@
 struct MWord {
     const uint3* idx;
     const float* s;           // every corner's place in the drawing, 0 .. 1
+    const float* shade;       // .. and how dense the inlay is there (a photograph), null: full everywhere
     float to[12];             // its own plane (x to the right, y up, z out of it; mm) to the world
     float3 tone[MT_WORD_TONES];   // its radiance in more and more light (see wordRadiance)
     float light;              // its own light, a share of full light ..
