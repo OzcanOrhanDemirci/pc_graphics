@@ -649,7 +649,9 @@ into its sheets. Turned back, the motor goes together and runs again.
 - **Processes instead of textures.** Every triangle knows how its surface was made (turned, milled, ground, die cast and blasted,
   punched, drawn). The tool's marks are computed where the ray lands, so they hold at any distance.
 - **Path traced live.** Nothing is baked, because the parts move: three paths a pixel, four bounces, joined by DLSS Ray
-  Reconstruction. 40 to 60 frames a second at 2560×1440, a little over 20 with the motor cut open.
+  Reconstruction. 40 to 65 frames a second at 2560×1440, the low end with the motor cut open and running. At the section
+  every ray is asked the same questions, an empty one where it has none: when each asked only its own, the groups in which the
+  card runs its rays fell apart, and tracing the same picture took twice as long.
 - **Opened and bent without touching a mesh.** A section is a set of planes the rays step over, and the turning parts are let whole
   through them. For the trembling it is the eye's ray that is moved back by the displacement of what it meets, so 13.8 million
   triangles sway without one vertex being written.

@@ -37,8 +37,9 @@
 
 | | |
 |---|---|
-| Kare (ışın + DLSS) | uzaktan 5-13 + 6 ms; sargının içine yakından 31 + 6 ms; kesitte eksene dik 29 + 9 ms, eksen boyunca 21 + 9 ms |
-| Uygulamada, boş kartta (`--autotest-only motor`) | açılış 58, toplu motor 43, gerilme 53, hepsi ortada 51 fps; alan kesiti 22 (kesitin ışınları azaltılmadan önce, sonrası boş kartta ölçülmedi) |
+| Kare (ışın + DLSS) | uzaktan 6-8 + 6-9 ms; sargı başına yakından 22 + 9 ms; kesitte eksene dik, eksen boyunca ve çeyrekte 12-13 + 9 ms |
+| Uygulamada, boş kartta (`--autotest-only motor`) | açılış 64, toplu motor 55, alan kesiti 45, gerilme 59, hepsi ortada 59 fps. Çalışırken: kapalı (çeyreği açık) 44, sıcaklık 43, alan 41, titreşim 41, parçalara ayrılmış ve tam yükte 65. Doğrulama sayfası açıkken 48 |
+| Kesitin ışınları | her ışına aynı sorular sorulur, sorusu olmayana boş bir soru (`see`, `blocked`): yalnız kendi sorusunu soran ışınlar kartın yürüttüğü gruptan kopuyor, aynı resim 24,8 ms sürüyordu; şimdi 11,5 |
 | Kart belleği | uygulama açıkken kartın toplamı 5,8 GB |
 | Kıpırtı (`titreme.py` tanımı: zamanda ikinci fark), göz yavaş kayarken | sargı 0,0007, rotor 0,0009 (Orman'ın DLSS'li hâli 0,0033-0,0047) |
 | İnce izler | canlı kare, 258 örnekli referansla aynı yerde aynı izi gösteriyor |
@@ -64,7 +65,6 @@ boşluk duvarlarına da sürülüyordu. Kartların metin ve sayıları da düzel
 
 ## Ne doğrulanmadı
 
-- Kesitin yeni kare hızı boş kartta.
 - Elle deneme: tekerlek, tuşlar, yürüme ve tıkla yaklaşma işletim sisteminden gönderilen girdiyle denendi, insan eliyle
   değil.
 - Titreşim düzlemde çözüldü: gövdenin kendi biçimleri (ayaklar, kaburgalar, kapaklar) modelde yok, uçlara doğru sönümü

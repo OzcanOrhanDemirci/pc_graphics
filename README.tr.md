@@ -637,7 +637,9 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
 - **Doku yerine işlem.** Her üçgen yüzeyinin nasıl yapıldığını bilir (tornalama, frezeleme, taşlama, basınçlı döküm ve kumlama, kalıpta
   kesme, çekme). Takımın izi ışının düştüğü yerde hesaplanır, bu yüzden her uzaklıkta yerindedir.
 - **Işık yolları canlı izlenir.** Parçalar hareket ettiği için hiçbir şey önceden pişmez: pikselde üç yol, dört sekme, DLSS Ray
-  Reconstruction ile birleşir. 2560×1440'ta saniyede 40-60 kare, motor kesilmişken 20'nin biraz üstü.
+  Reconstruction ile birleşir. 2560×1440'ta saniyede 40-65 kare; alt uç, motor kesilmiş ve çalışırken. Kesitte her ışına aynı
+  sorular sorulur, sorusu olmayana boş bir soru: her ışın yalnız kendininkini sorduğunda kartın birlikte yürüttüğü ışın grupları
+  dağılıyor, aynı resmin ışınları iki kat uzun sürüyordu.
 - **Ağa dokunmadan açılır ve esner.** Kesit, ışınların üstünden atladığı düzlemlerdir; dönen parçalar bu düzlemlerden bütün geçer.
   Titreşimde gözün ışını, değdiği parçanın yer değiştirmesi kadar geri kaydırılır: 13,8 milyon üçgen, tek bir köşesi yazılmadan
   salınır.
