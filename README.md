@@ -672,6 +672,12 @@ into its sheets. Turned back, the motor goes together and runs again.
   magnets' pull on each tooth and the ring's elastic answer. At full load the winding nears its 180 °C within twenty seconds and the
   drive cuts the torque back, as it would in the car. Put to the 2012 Nissan Leaf's motor, with the losses its
   measured efficiency gives, the same method finds 130 °C at the hottest place after an hour at 80 kW; Oak Ridge measured 136.
+- **A weak place of our own, mended in plain sight.** Working out the trembling showed that our stator was held by the tips of two
+  screws with 0.19 mm of play: each time the torque turned from driving to braking it crossed that play and struck each screw with some
+  400 kilograms. A flange on its sleeve holds it now, clamped between housing and front shield by ten bolts. One key cuts the motor
+  across and puts the two side by side, before at the left, after at the right, the movement 150 times slower and 50 times larger. While
+  the car pulls away the stator swings 1.9 micrometres at worst instead of 4.5. Computed, not measured; what it rests on is on the
+  fifth page of the checks.
 - **The efficiency map, with the motor on it.** One key opens what a motor engineer asks for first: how much of the electricity becomes
   motion at every speed and torque, driving in the upper half and braking in the lower, inside the limits that the current, the voltage
   and (dashed) the heat set. The running motor's own point walks over it: along the current's limit as the car pulls away, straight down
@@ -682,6 +688,8 @@ into its sheets. Turned back, the motor goes together and runs again.
   adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage
   alone, the average difference, up or down, falls to 1.7 %.
   An independent solver (NGSolve) gives the same torque as ours to 0.01 Nm. One key opens the whole list, with what we assumed.
+
+![Before and after in one divided view, the motor cut across: at the left the stator held by the tips of two screws has slipped and strikes them, the yellow line over the joint broken; at the right, held by a clamped flange, it has not moved](docs/images/motor-tutus.jpg)
 
 Plan, measurements, photographs studied and what is not verified in `docs/motor/` (Turkish); the scripts that build the parts and solve
 the fields in `tools/motor/`.

@@ -660,6 +660,11 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   her dişi ne kadar çektiği ve halkanın esnek yanıtı. Tam yükte sargı yirmi saniyede 180 °C'lik sınırına yaklaşır ve motorun
   elektroniği, arabada olacağı gibi, gücü kısar. Aynı yöntem 2012 Nissan Leaf motoruna, ölçülmüş veriminin gösterdiği kayıplarla uygulandığında
   80 kW'ta bir saat sonra en sıcak yer için 130 °C verir; Oak Ridge 136 ölçmüştü.
+- **Kendi zayıf yerimiz, göz önünde onarıldı.** Titreşimi hesaplarken statorumuzu iki vidanın ucunun, 0,19 mm boşlukla tuttuğu ortaya
+  çıktı: tork çekişten frene her döndüğünde stator o boşluğu geçip vidaların her birine 400 kilogramla vuruyordu. Şimdi onu kovanındaki
+  bir flanş tutuyor; on cıvata flanşı gövdeyle ön kapağın arasında sıkıyor. Tek tuş motoru enine keser ve ikisini yan yana koyar: solda
+  önce, sağda sonra, hareket 150 kat yavaş ve 50 kat büyük. Araba kalkarken stator en çok 4,5 yerine 1,9 mikrometre sallanıyor. Hesap,
+  ölçüm değil; neye dayandığı doğrulamanın beşinci sayfasında.
 - **Verim haritası, motor üstünde yürürken.** Tek tuş, bir motor mühendisinin ilk soracağı şeyi açar: her hızda ve torkta elektriğin ne
   kadarı harekete dönüşüyor. Üst yarı çekiş, alt yarı fren; çevresinde akımın, gerilimin ve kesik çizgiyle ısının sınırı. Çalışan motorun
   noktası üstünde yürür: araba kalkarken akım sınırı boyunca, tam yükte sargı ısındıkça dümdüz aşağı, frende alt yarıya. Aynı yöntem, Oak
@@ -669,6 +674,8 @@ oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplan
   torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca aşağı yukarı ortalama fark
   %1,7'ye iner. Bağımsız bir çözücü (NGSolve)
   bizimkiyle 0,01 Nm içinde aynı torku verir. Tek tuş bütün listeyi varsayımlarımızla birlikte açar.
+
+![Önce ve sonra tek görüntüde, motor enine kesilmiş: solda iki vidanın ucunun tuttuğu stator kayıp vidalara vuruyor, ek yerindeki sarı çizgi kırılmış; sağda, sıkılan bir flanşla tutulan stator yerinden oynamamış](docs/images/motor-tutus-tr.jpg)
 
 Plan, ölçümler, incelenen fotoğraflar ve doğrulanmayanlar `docs/motor/` içinde; parçaları kuran ve alanları çözen betikler
 `tools/motor/`'da.
