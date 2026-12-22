@@ -269,7 +269,8 @@ def table():
 
 
 def save(out=None):
-    out = Path(out) if out else Path(__file__).resolve().parents[2] / "assets" / "motor" / "gen"
+    from pmesh import GEN
+    out = Path(out) if out else GEN
     out.mkdir(parents=True, exist_ok=True)
     t = table()
     (out / "winding.json").write_text(json.dumps(t, ensure_ascii=False), encoding="utf-8")
@@ -282,4 +283,4 @@ if __name__ == "__main__":
     kinds = Counter(w["kind"] for w in t["welds"])
     print("pins by type:", dict(Counter((p["pair"], p["type"]) for p in t["pins"])))
     print("joints by kind:", dict(kinds))
-    print("written: assets/motor/gen/winding.json")
+    print("written: winding.json")
