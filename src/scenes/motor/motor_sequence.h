@@ -2,7 +2,9 @@
 // together, 1, 2, 3 .. the end of each step. A move carries a part (or some of its copies) along a line while u runs
 // from its start to its end, eased; moves add up, so a part leaves with its assembly first and by itself later. The
 // file also holds the steps' names, the winding's twist and the guided eye's stations. A move may say how it is eased
-// ("ease": soft, linear, out, in, inout, with "p" its steepness) and turn the part about a fixed point ("turn").
+// ("ease": soft, linear, out, in, inout, with "p" its steepness), turn the part about a fixed point ("turn"), and, on
+// what the rotor carries, be counted in the rotor's own space ("with_rotor": 1), so that outwards stays outwards as it turns.
+// The windows of "keys", "shown" and "apart_at" may be followed by a second one: the way back.
 #pragma once
 #include "scenes/motor/motor_parts.h"
 
@@ -21,7 +23,7 @@ class MotorSequence {
 public:
     std::vector<SeqStage> stages;
     std::vector<SeqView> views;
-    float apartAt = 7.6f;                        // past this u the stator stands free of its housing
+    float apartAt = 7.6f, togetherAt = 1e30f;    // between these the stator stands free of its housing
 
     bool load(const std::string& path, std::string& err);
     float end() const { return float(stages.size()); }
@@ -44,6 +46,7 @@ private:
         float out = 0.0f;                        // and move away from the machine's axis by this
         int groupSize = 0;                       // every so many copies ..
         float3 byGroup{0, 0, 0};                 // .. go this much further
+        bool withRotor = false;                  // `by` and `out` turn with the part
         int first = 0, last = 1 << 30;           // the copies it concerns
         int ease = 0;                            // 0 soft, 1 linear, 2 out, 3 in, 4 in and out
         float power = 3.0f;                      // how steep out, in and inout are
@@ -56,7 +59,7 @@ private:
     };
     struct Rule {
         std::string part;
-        float value[2] = {0, 0};
+        float value[4] = {0, 0, 1e30f, 1e30f};
     };
     std::vector<Move> moves_;
     std::vector<Rule> turning_, rolling_, hide_, keys_;

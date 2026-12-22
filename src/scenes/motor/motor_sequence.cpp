@@ -44,7 +44,9 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
         stages.push_back(g);
     }
     for (const Json& v : j["views"].items) views.push_back({float(v["u"].number()), v3(v["eye"]), v3(v["at"])});
-    apartAt = float(j["apart_at"].number(7.6));
+    const Json& free = j["apart_at"];
+    apartAt = float(free.type == Json::Type::Array ? free[size_t(0)].number(7.6) : free.number(7.6));
+    if (free.type == Json::Type::Array) togetherAt = float(free[size_t(1)].number(1e30));
     for (const Json& m : j["moves"].items) {
         Move a;
         a.u0 = float(m["at"][size_t(0)].number());
@@ -54,6 +56,7 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
         a.stagger = float(m["stagger"].number());
         a.out = float(m["out"].number());
         a.groupSize = int(m["group_size"].number());
+        a.withRotor = m["with_rotor"].number() > 0.5;
         a.byGroup = v3(m["by_group"]);
         if (m.has("copies")) {
             a.first = int(m["copies"][size_t(0)].number());
@@ -90,6 +93,7 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
             r.part = name;
             r.value[0] = v.type == Json::Type::Array ? float(v[size_t(0)].number()) : float(v.number());
             r.value[1] = v.type == Json::Type::Array ? float(v[size_t(1)].number()) : 0.0f;
+            if (v.type == Json::Type::Array && v.items.size() >= 4) r.value[2] = float(v[size_t(2)].number()), r.value[3] = float(v[size_t(3)].number());
             out.push_back(r);
         }
     };
@@ -125,7 +129,8 @@ void MotorSequence::link(const std::vector<MotorPartInfo>& parts) {
 float MotorSequence::shape(int part, float u) const {
     if (part < 0 || size_t(part) >= keyOf_.size() || keyOf_[size_t(part)] < 0) return 0.0f;
     const Rule& r = keys_[size_t(keyOf_[size_t(part)])];
-    return ease((u - r.value[0]) / std::max(1e-3f, r.value[1] - r.value[0]));
+    const float back = r.value[2] < 1e29f ? ease((u - r.value[2]) / std::max(1e-3f, r.value[3] - r.value[2])) : 0.0f;
+    return ease((u - r.value[0]) / std::max(1e-3f, r.value[1] - r.value[0])) * (1.0f - back);
 }
 
 Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, double angle, bool& hidden) const {
@@ -135,7 +140,7 @@ Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, double angle,
     const Mat34& base = p.places[size_t(c)];
     if (k >= ids_.size()) return base;
     for (int h : hideOf_[k])
-        if (u < hide_[size_t(h)].value[0] || u > hide_[size_t(h)].value[1]) hidden = true;
+        if (const float* v = hide_[size_t(h)].value; (u < v[0] || u > v[1]) && (u < v[2] || u > v[3])) hidden = true;
     // the copy's own middle: what it turns about, and which way is out
     const float3 m = (p.lo + p.hi) * 0.5f;
     const float3 mid = make_float3(base[0] * m.x + base[1] * m.y + base[2] * m.z + base[3], base[4] * m.x + base[5] * m.y + base[6] * m.z + base[7],
@@ -157,6 +162,10 @@ Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, double angle,
         if (a.groupSize > 0) by += a.byGroup * float(c / a.groupSize);
         const float r = std::sqrt(mid.x * mid.x + mid.y * mid.y);
         if (a.out != 0.0f && r > 1e-3f) by += make_float3(mid.x / r, mid.y / r, 0.0f) * a.out;
+        if (a.withRotor && turn_[k] != 0.0 && angle != 0.0) {
+            const float at = float(std::remainder(angle * turn_[k], 6.283185307179586)), cs = std::cos(at), sn = std::sin(at);
+            by = make_float3(cs * by.x - sn * by.y, sn * by.x + cs * by.y, by.z);
+        }
         off += by * e;
         if (a.spin != 0.0f) {
             const float3 ax = std::fabs(by.z) >= std::max(std::fabs(by.x), std::fabs(by.y)) ? make_float3(0, 0, 1) : normalize(by);

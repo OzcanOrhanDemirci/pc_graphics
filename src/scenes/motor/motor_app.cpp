@@ -697,7 +697,7 @@ void MotorApp::pose(float u, double angle, bool jump) {
             x.keyLast = x.key;
         }
     }
-    apart_ = u > seq.apartAt;
+    apart_ = u > seq.apartAt && u < seq.togetherAt;
     // the currents follow the rotor: four turns of theirs for one of its (four pole pairs), U, V, W a third apart; how far
     // ahead of the rotor's d axis they run is the operating point's own angle (field.json)
     MotorParams& p = R.params;
@@ -770,6 +770,7 @@ void MotorApp::render(float dt) {
     // (beside a section and its colours a lamp would be the brightest thing there is to look at)
     const float lamp = (p.view > 0 || (scan && scanView > 0)) && (cut == 1 || cut == 2) ? cfg.f("lamp.section", 0.012f) : 1.0f;
     p.lampSeen = havePrev_ ? p.lampSeen + (lamp - p.lampSeen) * (1.0f - std::exp(-dt * 5.0f)) : lamp;
+    if (lampLook >= 0.0f) p.lampSeen = lampLook;
     p.cutN[0] = cut == 1 ? make_float3(1, 0, 0) : make_float3(0, 0, 1);
     p.cutD[0] = cutAt;
     if (cut == 3) {
@@ -1125,6 +1126,7 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
         a.scanD = v[3];
         a.scanLine = float(num("scan_line", f, 1.0));
         a.exposureEv = float(num("exposure", f, 0.0));
+        a.lampLook = float(num("lamp_seen", f, -1.0));
         if (a.R.params.view == 5 && row("hold", f, 2, v)) a.hold.at(int(v[0]), v[1]);
         const bool cutIn = !begun || still || num("jump", f, 0.0) > 0.5;   // jump: a cut in the film, no history across it
         a.pose(u, angle, cutIn);
