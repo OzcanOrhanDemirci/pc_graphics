@@ -514,12 +514,12 @@
     "tr": "Kalkışta bakırın ısınma hızı",
     "en": "How fast the copper warms at launch"
    },
-   "value": 4.64121,
+   "value": 4.64103,
    "value_kind": "computed",
    "reference": 4.75735,
    "reference_kind": "calculated by hand",
    "unit": "K/s",
-   "error_pct": -2.44123,
+   "error_pct": -2.44509,
    "source": "ρ J² / (c γ)",
    "text": {
     "tr": "500 A, 3000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor, Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
@@ -532,16 +532,16 @@
     "tr": "Motorun ısı dengesi, yokuşta",
     "en": "The motor's heat balance, uphill"
    },
-   "value": 3518.59,
+   "value": 3512.43,
    "value_kind": "computed",
-   "reference": 3518.59,
+   "reference": 3512.43,
    "reference_kind": "exact solution",
    "unit": "W",
-   "error_pct": -5.95568e-10,
+   "error_pct": -4.62319e-10,
    "source": "Enerji korunumu",
    "text": {
-    "tr": "Kayıpların toplamı, çıkan ısıya eşit olmalı: suya 3219 W, dişli kutusunun yağına 91 W, salonun havasına 209 W",
-    "en": "The losses' sum must equal the heat that leaves: 3219 W with the coolant, 91 W into the gearbox's oil, 209 W into the hall's air"
+    "tr": "Kayıpların toplamı, çıkan ısıya eşit olmalı: suya 3215 W, dişli kutusunun yağına 92 W, salonun havasına 206 W",
+    "en": "The losses' sum must equal the heat that leaves: 3215 W with the coolant, 92 W into the gearbox's oil, 206 W into the hall's air"
    }
   },
   {

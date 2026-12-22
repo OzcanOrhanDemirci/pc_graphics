@@ -45,13 +45,16 @@ LAYERS = [D.layer_radius(k) for k in range(1, D.LAYERS + 1)]
 P = dict(
     k_sheet=(22.0, 20.6, 23.0, "W/mK", "measured, four motor steels: Cousineau, Bennion et al., Int. J. Heat Mass Transfer 129, 2019 (OSTI 1476248), table 2"),
     r_sheets=(2.25e-4, 1.7e-4, 2.8e-4, "m2K/W", "between two sheets, measured at 138 to 552 kPa: the same paper, fig. 8"),
-    r_shrink=(3.0e-4, 2.0e-4, 4.5e-4, "m2K/W", "stator to aluminium jacket: measured 1.5 to 2.5e-4 at 5.5 to 9.7 MPa, their model taken to this fit's 2 to 4 MPa: Cousineau et al., J. Thermal Sci. Eng. Appl. 10, 2018 (OSTI 1437928)"),
+    r_shrink=(3.0e-4, 2.0e-4, 4.5e-4, "m2K/W", "stator to aluminium jacket: measured 1.5 to 2.5e-4 at 5.5 to 9.7 MPa, their model taken to this fit's 2 to 4 MPa: "
+              "Cousineau et al., J. Thermal Sci. Eng. Appl. 10, 2018 (OSTI 1437928)"),
     k_enamel=(0.22, 0.17, 0.26, "W/mK", "polyimide and PEEK wire films, makers' data"),
-    k_liner=(0.18, 0.13, 0.25, "W/mK", "aramid / polyimide / aramid laminate, dry to resin-soaked"),
-    k_fill=(0.12, 0.05, 0.25, "W/mK", "what fills the play between wire, liner and iron: resin 0.2 to 0.3 with voids of air 0.03"),
-    h_end=(1.0, 0.5, 1.6, "-", "factor on the air film at the end windings"),
-    nu_gap=(1.0, 0.8, 1.4, "-", "factor on Becker and Kaye's heat transfer in the gap"),
-    r_rotor_shaft=(2.0e-4, 1.0e-4, 5.0e-4, "m2K/W", "shrink fit of the packs on the shaft"),
+    k_liner=(0.18, 0.13, 0.25, "W/mK", "0.18 measured on the Leaf motor's liner (OSTI 1860480, table 2); dry aramid paper 0.13 to 0.14, resin-soaked more"),
+    k_fill=(0.12, 0.03, 0.30, "W/mK", "what fills the 0.03 mm of play on either side of the liner: air alone 0.03, resin alone 0.3. Liner and play together then pass 580 W/m2K; measured: "
+            "some 1500 on flat-wire motorettes (Salimath, Chalmers, 2021), 260 on the Leaf's stranded winding (OSTI 1860480)"),
+    h_end=(1.0, 0.5, 1.6, "-", "factor on the air film in the end spaces, h = 15 + 6 v^0.9 (after Boglietti and Cavagnino, as tabled in Altair Flow Simulator's manual, Motor End Space); "
+           "v a quarter of the rotor's rim speed, for a rotor without fan blades"),
+    nu_gap=(1.0, 0.8, 1.4, "-", "factor on Becker and Kaye's heat transfer in the gap, measured on smooth cylinders; the slots' mouths add to it"),
+    r_rotor_shaft=(2.0e-4, 1.0e-4, 5.0e-4, "m2K/W", "shrink fit of the packs on the shaft; the measured stator fit as a guide"),
     bearing=(1.0, 0.5, 2.0, "-", "factor on the bearings' conductance"),
     h_out=(8.0, 5.0, 12.0, "W/m2K", "the housing in still air: natural convection and radiation of cast aluminium"),
     h_coolant=(1.0, 0.85, 1.2, "-", "factor on Gnielinski's film in the helical channel"),
@@ -235,9 +238,8 @@ def h_gap(rpm):
 
 
 def h_space(rpm):
-    """Film at what stands still in the end space: h = 15 (1 + 0.4 v^0.9), v the air's speed there, a fifth of the rotor's."""
-    v = 0.2 * rpm * 2 * pi / 60 * D.END_PLATE_OD / 2e3
-    return 15.0 * (1 + 0.4 * v ** 0.9)
+    """Film at what stands still in the end space: h = 15 + 6 v^0.9, v the air's speed there, a quarter of the rotor's rim."""
+    return 15.0 + 6.0 * (0.25 * rpm * 2 * pi / 60 * F.RO * 1e-3) ** 0.9
 
 
 def h_disc(rpm, r=D.END_PLATE_OD / 2e3, t=90.0):
@@ -423,7 +425,7 @@ def build(p=None):
     # --------------------------------------------------------------------------------------- the housing and the two shields
     m_h = card_mass("housing", 4.649) + card_mass("terminal_cover", 0.117) + card_mass("bolt_de", 0.157) + card_mass("bolt_nde", 0.157)
     zbh = edges_of(ho_z)
-    A_out = 0.30                                                              # m2 of outer skin with ribs, box and feet
+    A_out = 0.33                                                              # m2 of outer skin with ribs, box and feet, from the housing's own surface
     for j in range(len(ho_z)):
         s = (zbh[j + 1] - zbh[j]) / (ho_z[-1] - ho_z[0])
         N.C[ho[j, 0]] += 0.45 * m_h * CAST[2] * s
@@ -448,7 +450,7 @@ def build(p=None):
         vols = np.array([np.trapezoid([2 * pi * x * t(x) for x in np.linspace(a, b, 41)], np.linspace(a, b, 41)) for a, b in zip(rb[:-1], rb[1:])])
         for i in range(len(r)):
             N.C[sh[i]] += card_mass(name, mass) * CAST[2] * vols[i] / vols.sum()
-            N.edge(sh[i], hall, v["h_out"] * pi * (rb[i + 1] ** 2 - rb[i] ** 2) * 1e-6 * 1.3)
+            N.edge(sh[i], hall, v["h_out"] * pi * (rb[i + 1] ** 2 - rb[i] ** 2) * 1e-6)
             if i + 1 < len(r):
                 x = np.linspace(r[i], r[i + 1], 41)
                 N.edge(sh[i], sh[i + 1], 1e-3 / np.trapezoid([1 / (2 * pi * y * t(y) * CAST[0]) for y in x], x))
@@ -497,7 +499,7 @@ def build(p=None):
         N.edge_rpm(ro_[j, -1], st[j, 0], 2 * pi * (F.RO + F.RS) / 2e3 * dz[j] * v["nu_gap"], l_gap)
 
     # ------------------------------------------------------------------------------------------------------ the end spaces
-    l_sp, l_di = N.law("end space film", h_space), N.law("turning disc film", h_disc)
+    l_sp, l_di = N.law("end space film", lambda n: v["h_end"] * h_space(n)), N.law("turning disc film", h_disc)
     airs = {}
     for s, name in ((1, "air_de"), (-1, "air_nde")):
         a = N.domain(name, [80.0], [s * 92.0])[0, 0]
@@ -508,7 +510,7 @@ def build(p=None):
             L_ = path(zbw[j], zbw[j + 1]) * 1e-3
             for l in range(nl):
                 open_ = 0.85 if l in (0, nl - 1) else 0.45                     # the inner layers stand behind one another
-                N.edge_rpm(a, w[j, l], v["h_end"] * D.SLOTS * L_ * 2 * (D.WIRE_WI + D.WIRE_HI) * 1e-3 * open_, l_sp)
+                N.edge_rpm(a, w[j, l], D.SLOTS * L_ * 2 * (D.WIRE_WI + D.WIRE_HI) * 1e-3 * open_, l_sp)
         rb = edges_of(discs[s][0] * 0 + np.array([24.0, 36.0, 48.0, 60.0, 71.5]))
         face = discs[s][1 if s > 0 else 0]
         for i in range(5):
@@ -861,8 +863,20 @@ def sensitivity(log=print):
     top speed's hottest magnet, and the torque the motor holds at 3000 rpm make of it."""
     m = Map()
 
-    def look(N):
+    def look(N, iron=1.0):
         o = []
+        plain = m.at
+
+        def at(rpm, t):
+            loss, dc, I = plain(rpm, t)
+            return {k: x * (iron if k.startswith("fe_") else 1.0) for k, x in loss.items()}, dc, I
+        m.at = at
+        try:
+            return measure(N, o)
+        finally:
+            m.at = plain
+
+    def measure(N, o):
         for duty, probe in (("yokus", "winding_hot"), ("yokus", "magnet_hot"), ("otoyol", "magnet_hot")):
             loss, dc, _ = m.at(*R.DUTIES[duty])
             o.append(N.read(N.steady(R.DUTIES[duty][0], loss, dc))[probe])
@@ -875,6 +889,8 @@ def sensitivity(log=print):
     for k, x in P.items():
         rows[k] = [(look(build({k: e})) - base).round(2).tolist() for e in x[1:3]]
         log(f"{k:15s} {x[1]:.3g} .. {x[2]:.3g} (used {x[0]:.3g}):", "  ".join(f"{a:+.1f} / {b:+.1f}" for a, b in zip(*rows[k])))
+    rows["iron loss"] = [(look(build(), f / R.EL.BUILD) - base).round(2).tolist() for f in (1.0, 1.6)]
+    log(f"{'iron loss':15s} 1 .. 1.6 (used {R.EL.BUILD}):", "  ".join(f"{a:+.1f} / {b:+.1f}" for a, b in zip(*rows["iron loss"])))
     return dict(columns=["hill, winding K", "hill, magnets K", "motorway, magnets K", "18000 rpm 45 Nm, magnets K", "torque for ever at 3000 rpm, Nm"], base=base, rows=rows)
 
 
@@ -972,13 +988,13 @@ def leaf(flow=10.0, rpm=0.0, p=None):
         hg = max(2.0, 0.128 * Ta ** 0.367 if Ta < 1e4 else 0.409 * Ta ** 0.241) * k / (2 * g) + 7
         for j in range(len(z)):
             N.edge(ro, st[j, 0], hg * 2 * pi * rm * dz[j])
-        he = 15 + 6 * (0.25 * w * rm) ** 0.9
+        he = v["h_end"] * (15 + 6 * (0.25 * w * rm) ** 0.9)
         for s, rows, out, end in ((1, c[-3:], L["out"][1], ja[-1]), (-1, c[:3], L["out"][0], ja[0])):
             air_ = N.domain(f"air{s}", [80.0], [s * 95.0])[0, 0]
             N.C[air_] = 1.0
             A = 2 * pi * 0.0765 * (0.020 + 2e-3 * out)                          # the end winding as a ring of round section
             for a in rows.ravel():
-                N.edge(air_, a, he * v["h_end"] * A / rows.size)
+                N.edge(air_, a, he * A / rows.size)
             N.edge(air_, end[0], he * (2 * pi * 0.099 * 0.029 + pi * 0.099 ** 2))
             N.edge(air_, ro, he * pi * 0.065 ** 2)
         N.heat("rotor", [ro])
