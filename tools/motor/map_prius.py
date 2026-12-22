@@ -935,7 +935,7 @@ def make_plot(opt_rows, meas_rows):
     # Row 1: 3 efficiency maps
     for idx_p, (title, vals, levs, cmap, fmt, clab) in enumerate([
         ("Measured efficiency (ORNL Table B-1)", eff_m, levels_eff, "viridis", "%.0f", "Efficiency (%)"),
-        ("Ours (opt. current, incl. 3% PWM)", eff_o, levels_eff, "viridis", "%.0f", "Efficiency (%)"),
+        ("Ours (opt. current, incl. ripple)", eff_o, levels_eff, "viridis", "%.0f", "Efficiency (%)"),
         ("Difference: ours - measured (pts)", diff_e, levels_diff, "RdBu_r", "%+.0f", "Delta eff (pts)"),
     ]):
         ax = fig.add_subplot(gs[0, idx_p * 4:(idx_p + 1) * 4])
@@ -1011,6 +1011,31 @@ def make_plot(opt_rows, meas_rows):
     plt.close(fig)
 
 
+def ripple_check():
+    """The ripple's loss against the one measurement of it alone: KIT fed a 60 kW car motor from an inverter of two levels and from one of seven
+    at the same point (300 V, 8 kHz, 3500 rpm, 192.5 Nm): 81 W between them. Its ripple's volts follow from its power; our motor gets the same volts
+    at the point of its own plane where a phase links as much flux. Another motor: a check of the size."""
+    U, rpm, Nm, copper, hz, measured = 300.0, 3500.0, 192.5, 2957.0, 8000.0, 81.0          # Rollbuehler et al., ICPE 2019: sec. V, fig. 10
+    d = RP.plane("ours", RP.SOLVED)
+    cost = RP.Cost(d["hz"], hz, EL.fit()["a"])
+    i, j = int(np.argmin(abs(d["I"] - 200.0))), int(np.argmin(abs(d["gamma"] - 42.0)))      # 0.14 Wb a phase, as theirs
+    out = []
+    for V1 in (100.0, 112.0):                                                            # what its power and copper loss leave open
+        V = float(RP.ripple(U, V1))
+        q = cost(d["answer"][i, j], V, V1 * sqrt(2) / U)
+        out.append((V, float(sum(q[k] for k in RP.PLACES))))
+    ours, V = float(np.mean([w for _, w in out])), float(np.mean([v for v, _ in out]))
+    return entry(
+        "ripple_kit", "Eviricinin dalgası ne yakar: başka bir araba motorunda ölçülen", "What the inverter's ripple burns: measured on another car motor",
+        ours, measured, "W", 100.0 * (ours / measured - 1.0), "published measurement",
+        "Rollbühler et al., KIT, ICPE 2019, pp. 1239-1245: two-level against seven-level supply, 300 V, 8 kHz, 3500 rpm, 192.5 Nm",
+        f"60 kW'lık bir motoru aynı noktada bir sıradan, bir de neredeyse sinüs veren eviriciyle beslemişler: aradaki fark. Bizimki, aynı büyüklükte dalga (yaklaşık {V:.0f} V) "
+        "bizim motorda ne yakardı, onun hesabı. Motor başka olduğu için yalnız büyüklüğün sağlaması",
+        f"A 60 kW motor fed at the same point by an ordinary inverter and by one that makes nearly a sine: the difference between them. Ours is what a ripple of the same size (about {V:.0f} V) "
+        "would burn in our motor. Another motor, so it checks the size only",
+        ripple_V=[v for v, _ in out], ours_W=[w for _, w in out], at=dict(I_rms=float(d["I"][i]), gamma_deg=float(d["gamma"][j])))
+
+
 def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, reg_meas_pwm, reg_cat_pwm,
                st_tab, reg_fits, reg_fits_clean, scatter, proof, left):
     tr = lambda x, n=1: f"{x:.{n}f}".replace(".", ",")
@@ -1019,6 +1044,7 @@ def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, re
     hard_mI = reg_meas_pwm["hard_gt_100Nm"]
     off = lambda q: 100.0 * (q["mean_ours_W"] / q["mean_meas_W"] - 1.0)          # of the mean loss, as the two numbers on the screen show it
     pts = lambda q: q["eff_pts"]["mean"]
+    rest_Nm = left["up_to_3900_rpm_Nm"][1]
     I_ours, I_meas = (float(np.mean([r[k] for r in opt_rows])) for k in ("I_rms", "I_meas_rms"))
     I_hard = 100.0 * (np.mean([r["I_rms"] for r in opt_rows if r["torque_Nm"] > 100.0]) / np.mean([r["I_meas_rms"] for r in opt_rows if r["torque_Nm"] > 100.0]) - 1.0)
 
@@ -1026,11 +1052,12 @@ def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, re
         "prius_map_loss", "2004 Prius motoru, ölçülen bütün noktalar: ortalama kayıp", "The 2004 Prius motor, every measured point: mean loss",
         whole["mean_ours_W"], whole["mean_meas_W"], "W", off(whole), "published measurement", src,
         f"428 noktada kaybı az, verimi ortalama {tr(pts(whole))} puan fazla buluyoruz: ağır yükte (200 Nm'nin üstü) {tr(pts(heavy))}, hafif yükte (40 Nm'ye kadar) "
-        f"{tr(pts(light))} puan. Ölçülen motorun içinde yağ çalkalanıyordu, 500 V'luk evirici akımı dalgalandırıyordu; ikisi de bizim hesabımızda yok. "
-        f"Paylarını ölçümden ayıramadık, hesabı da ona uydurmadık",
+        f"{tr(pts(light))} puan. Testin akımıyla hesaplayınca hafif yükte eksik kalan, dakikada 3.900 tura kadar her hızda hemen hemen aynı: {tr(rest_Nm)} Nm'lik bir "
+        f"sürtünme. Elektrikten gelen bir kayıp hızla büyürdü; bu yağ, kaplin ya da ölçü aletinin sıfırı olabilir. Hangisi olduğunu bilmiyoruz, hesabı ona uydurmadık",
         f"Over 428 points we find too little loss, and efficiency {pts(whole):.1f} points too high on average: {pts(heavy):.1f} at heavy load (above 200 Nm), "
-        f"{pts(light):.1f} at light load (up to 40 Nm). Oil was stirred inside the measured motor and a 500 V inverter rippled its current; neither is in our computation. "
-        f"The measurement does not let their shares be told apart, and nothing was adjusted to it",
+        f"{pts(light):.1f} at light load (up to 40 Nm). With the test's own current, what is missing at light load is nearly the same at every speed up to 3,900 rpm: a drag of "
+        f"{rest_Nm:.1f} Nm. A loss of the electricity's would grow with the speed; this may be the oil, the coupling or the instrument's zero. We do not know which, and nothing was adjusted to it",
+        left_at_light_load=left, switching_Hz=SWITCHING_HZ,
         with_pwm=whole, without_pwm=reg_opt_nopwm["all"], with_measured_current=reg_meas_pwm["all"], catalogue_magnets_1_0=reg_cat_pwm["all"],
         regions=reg_opt_pwm, regions_measured_current=reg_meas_pwm, speed_torque_table=st_tab, table_scatter=scatter, angle_proof=proof,
     )
@@ -1054,6 +1081,8 @@ def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, re
         catalogue_magnets_1_0=dict(I_A=reg_cat_pwm["all"]["I_A"], I_pct=reg_cat_pwm["all"]["I_pct"]),
     )
 
+    c_kit = ripple_check()
+
     map_data = dict(
         rpm=[r["rpm"] for r in opt_rows],
         torque_Nm=[r["torque_Nm"] for r in opt_rows],
@@ -1067,12 +1096,12 @@ def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, re
         tr=["Verim tablosuna göre hiçbir şey ayarlanmadı. Mıknatısın gücü, boşta ölçülen gerilimden alındı (katalogdaki değerin %86'sı); sargının direnci raporun ölçtüğü 0,069 Ω",
             "Sacın cinsi raporda yok: M270-35A sayıldı. Zımbalama ve sıkma payı 1,3, kendi motorumuzdaki gibi; aynı motorun akımsız dönüşünde demir kaybını %17 az buluyordu",
             "Rulmanların ölçüsü raporda yok: iki 6208 sayıldı. Motorun içindeki yağın çalkalanması hesapta yok",
-            "Akım saf sinüs; eviricinin dalgası yalnız öbür kayıpların %3'ü olarak ekli",
+            f"Akımın kendisi saf sinüs; eviricinin dalgasının yaktığı ayrıca hesaplandı: {V_DC_NOM:.0f} V, {SWITCHING_HZ / 1e3:.0f} kHz (frekans varsayım, raporda yok; 2,5 ya da 10 kHz olsa hafif yükteki fark en çok 0,4 puan oynar)",
             "Tablonun kendisi de pürüzsüz değil: komşu noktalar birbirinden ortanca 0,3-0,4 puan sapıyor"],
         en=["Nothing was adjusted to the efficiency table. The magnets' strength comes from the voltage measured at no load (86 % of the catalogue's); the winding's resistance is the report's own 0.069 ohm",
             "The report does not name the sheet: taken as M270-35A. The factor for punching and shrinking is 1.3 as in our own motor; turning without current it left the same motor's iron loss 17 % too low",
             "The report gives no bearing sizes: taken as two 6208. The oil stirred inside the motor is not computed",
-            "The current is a pure sine; the inverter's ripple is only added as 3 % of the other losses",
+            f"The current itself is a pure sine; what the inverter's ripple burns is computed beside it: {V_DC_NOM:.0f} V, {SWITCHING_HZ / 1e3:.0f} kHz (the frequency is assumed, the report does not give it; at 2.5 or 10 kHz the difference at light load moves by 0.4 points at most)",
             "The table itself is not smooth: neighbouring points differ by 0.3 to 0.4 points at the median"],
     )
 
@@ -1082,7 +1111,7 @@ def write_json(opt_rows, meas_rows, cat_opt_rows, reg_opt_pwm, reg_opt_nopwm, re
                   en="Our solver and loss rules against all 428 measured points of the 2004 Toyota Prius motor"),
         kinds=dict(value="computed", reference="see reference_kind"),
         assumptions=assumptions,
-        checks=[c_all, c_hard, c_cur],
+        checks=[c_all, c_hard, c_cur, c_kit],
         residual_regressions=reg_fits,
         residual_regressions_clean_measI=reg_fits_clean,
         map=map_data,
