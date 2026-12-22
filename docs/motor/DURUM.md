@@ -39,6 +39,10 @@
   hareket hâlinde bakmak için `--autotest-only motor/izle --hidden --step 60` (her durum bir film, `captures/film`).
 - Tanıtım filmleri çekim listesinden: `--scene motor --headless --film scenes/motor_running_film.json --size 1920x1080 --out <klasör>`
   (`--film-every 60` hızlı önizleme; karelerin sayıları `sayilar.jsonl`'de).
+- Kare kare verilen film: `--scene motor --headless --track <iz.json> --size 1080x1920 --out <klasör>` (`--from`, `--to` bir bölüm; `--only 0,70`
+  tek tek, durulmuş kareler). İzin `words` alanı salona yazı, eğri ve çizim koyar; nesneleri `tools/motor/words.py` yazar, örneği başındadır.
+  Göz onları doğrudan gördüğünde bitmiş resmin üstüne kesin kapsamayla konurlar (DLSS harfi bulandırır), önlerinde ne varsa onları örter;
+  metal ve taş onları sahnenin parçası olarak yansıtır. Lambaların ışığını ve gölgesini alırlar, çevrelerine ışık vermezler.
 - Işık yolları her karede izlenir (3 örnek, 4 sekme), DLSS Ray Reconstruction birleştirir. Bükümü açılan teller iki
   anahtar biçim arasında yeniden oturtulur.
 
