@@ -106,6 +106,7 @@ public:
         setOut();
     }
     void reset();                       // standing, at the coolant's temperature
+    void cool();                        // as it runs, but at the coolant's temperature
     bool on() const { return on_; }
     // something still goes on in it: it turns, or it is warmer than it was at rest
     bool turning() const { return omega_ > 0.05; }

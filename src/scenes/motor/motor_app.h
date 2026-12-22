@@ -86,6 +86,7 @@ public:
     float scanD = 0.0f, scanLine = 0.0f;
     std::vector<std::string> lampNames;
     float ground = 0.0f, groundGain = 1.0f;   // a film's own ground instead of the hall (MotorParams::ground), and how much light it has
+    float fieldGain = 1.0f, fieldOver = 1.0f; // .. and in its own look of the field (`field.own`) how strong that stands and how much of it lies over the metal
     float lampLook = -1.0f;                // how bright the lamps themselves stand in the eye, their light left as it is (< 0: as ever)
     // a film's words in this frame: what its track says of each object of the words file; one it does not name is not there
     void say(const Json& channels, int frame);

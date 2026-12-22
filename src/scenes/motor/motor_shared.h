@@ -18,6 +18,7 @@
 #define MT_PHASES 32          // the sub-pixel sequence's length (Halton 2, 3)
 #define MT_PROBE 128
 #define MT_ROOM_N 96          // the studio's light: texels a side of each of its six faces
+#define MT_RAMP 9             // the colours of a film's own scale for the field
 
 // tools/motor/pmesh.py's tables, the same order
 enum MMat {
@@ -242,6 +243,14 @@ struct MotorParams {
     int scanOn, view2;
     float3 scanN;
     float scanD, scanLine;
+
+    // a film's own look of the field (view 1), 1: its colours are `fieldRamp`'s (what the metal gives off, evenly spaced over 0 .. bTop) and
+    // the conductors of the section keep their copper and show the current as everywhere else in the film, one light for both its ways.
+    // fieldGain: how strong the field stands, so that it can grow out of the magnets; fieldOver: how much of its picture lies over the
+    // metal, 0 .. 1 (its lines are there as soon as it has any). 0: the scene's look, nothing of this is looked at
+    int fieldOwn;
+    float fieldGain, fieldOver;
+    float3 fieldRamp[MT_RAMP];
 
     // a film's words (motor_words_shared.h); with none shown `words` is 0 and nothing of this is looked at
     OptixTraversableHandle words;

@@ -819,6 +819,14 @@ DEV float3 heat(float t) {
     const float3 c = fmaxf3(c0 + (c1 + (c2 + (c3 + (c4 + (c5 + c6 * t) * t) * t) * t) * t) * t, make_float3(0, 0, 0));
     return make_float3(powf(c.x, 2.2f), powf(c.y, 2.2f), powf(c.z, 2.2f));
 }
+// a film's own colours for the field, between their places evenly as the eye takes it
+DEV float3 fieldColour(float t) {
+    const float x = saturate(t) * (MT_RAMP - 1);
+    const int i = min(int(x), MT_RAMP - 2);
+    const float3 a = params.fieldRamp[i], b = params.fieldRamp[i + 1];
+    const auto mid = [&](float p, float q) { return powf(lerpf(powf(p, 0.4545f), powf(q, 0.4545f), x - i), 2.2f); };
+    return make_float3(mid(a.x, b.x), mid(a.y, b.y), mid(a.z, b.z));
+}
 // the field at radius r (0 .. 1 of its raster) and angle phi at the rotor's place `deg`: (Bx, By, A). A motor that brakes is
 // the mirror picture of one that drives (flip): the angle and the rotor's place change sign
 DEV float3 fieldAt(cudaTextureObject_t t, float r, float phi, float deg, bool rotorFrame, int flip) {
@@ -868,7 +876,7 @@ DEV float bands(const MInst& I, float3 q, int phase, float w) {
 }
 // the motor at work: q0 the point where it lies in the part as assembled (a wire's twisted shape), w the footprint, facing how
 // squarely the eye meets it. The temperature as a view of its own, or on the metal itself: cool light is current, warm light is heat
-DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float facing, int view, float& value) {
+DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float facing, int view, float& value, bool face = false) {   // face: on the cut
     if (view == 3) {
         const float T = warmth(I, xfPoint(I.field, q0));
         if (T < -1000.0f) {
@@ -922,7 +930,8 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
         }
         return;
     }
-    if (view != 0 || params.running <= 0.001f) return;
+    const bool across = params.fieldOwn && params.cut == 1;   // a film's section across the axis: the field's picture has its conductors too
+    if ((view != 0 && !(view == 1 && across && I.role >= 4)) || params.running <= 0.001f) return;
     const float T = warmth(I, xfPoint(I.field, q0));
     float3 warm = make_float3(0, 0, 0), tint = make_float3(1, 1, 1);
     if (T > -1000.0f) {
@@ -940,9 +949,13 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
         const int phase = I.role == 4 ? I.phase : x < -11.0f ? 0 : x > 11.0f ? 2 : 1;
         const float c = params.phaseNow[phase], a = fmaxf(params.ampLevel, 1e-4f);
         const float i2 = lerpf(saturate(c * c), 0.5f, params.phaseSteady);
-        const float k = i2 * a * params.running * bands(I, q0, phase, w);
+        // (where a wire is cut across nothing of its bands is seen but their coming and going: there it is blue while its current is strong
+        // and copper while it is weak, with little between, for the two lights together make a violet that means neither)
+        const float k = a * params.running * (across && face ? 1.7f * smoothstepf(0.16f, 0.88f, i2) : i2 * bands(I, q0, phase, w));
         cool = make_float3(0.035f, 0.30f, 1.0f) * (0.95f * k * (0.45f + 0.55f * facing));
         lit = fminf(1.0f, 1.3f * k);
+        // (the polished ends mirror a grey hall: a little of the copper's own colour as light, or nobody would take them for copper)
+        if (across && face) s.f0 = s.f0 * 0.45f, s.glow += make_float3(0.27f, 0.092f, 0.036f) * (1.0f - lit);
     }
     // the warmth stays, steady, between the current's bands: two colours beside each other, not mixed to white
     s.glow += warm * (1.0f - 0.92f * lit) * (0.55f + 0.45f * facing) + cool;
@@ -961,7 +974,7 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
     const float3 p = xfPoint(I.field, q);
     if (I.role == 4) {
         // a conductor: how much current it carries at this instant, warm one way, cold the other
-        if (view != 1) return;
+        if (view != 1 || params.fieldOwn) return;   // (in a film's own look: atWork)
         const float i = params.phaseNow[I.phase] * params.phaseLevel * way(I, q), k = fabsf(i);   // warm: towards +z, the drive end
         // (the copper's own colour stands back: it is orange itself, and under the lamps it would pass for a current)
         s.glow = (i > 0.0f ? make_float3(1.0f, 0.27f, 0.03f) : make_float3(0.10f, 0.24f, 1.0f)) * (0.62f * powf(k, 1.15f));
@@ -981,6 +994,7 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
         const float deg = (params.rotorAngle + skew) * (180.0f / M_PIf);
         float3 f = fieldAt(params.fieldTex[I.role - 1], saturate(u), phi, deg, rotor, params.fieldFlip);
         if (params.fieldMix > 0.0f && params.fieldWas[I.role - 1]) f = lerp3(f, fieldAt(params.fieldWas[I.role - 1], saturate(u), phi, deg, rotor, params.fieldFlipWas), params.fieldMix);
+        if (params.fieldOwn) f = f * params.fieldGain;
         const float b = sqrtf(f.x * f.x + f.y * f.y);
         value = b;
         t = b / params.bTop;
@@ -1000,6 +1014,13 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
             value = sqrtf(fmaxf(x * x - x * y + y * y + 3.0f * z * z, 0.0f));
         } else value = v.x;
         t = value / params.sTop;
+    }
+    if (view == 1 && params.fieldOwn) {
+        const float m = params.fieldOver;
+        s.glow = fieldColour(t) * m + lineC * 0.85f;
+        s.f0 = s.f0 * lerpf(1.0f, 0.22f, m);
+        s.albedo = s.albedo * lerpf(1.0f, 0.2f, m);
+        return;
     }
     const float3 c = heat(0.04f + 0.94f * t);
     s.glow = c * 0.62f + lineC * 0.85f;
@@ -1077,7 +1098,7 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         fromMaterial(s, params.materials[f.material]);
         machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
         analysis(s, I, qo, nc, w, 2, viewAt(I, pw), value);
-        atWork(s, I, qo, f.material == M_COPPER, w, 1.0f, viewAt(I, pw), value);
+        atWork(s, I, qo, f.material == M_COPPER, w, 1.0f, viewAt(I, pw), value, true);
         scanBorder(s, I, pw, w);
         s.p = pw;
         s.ng = params.cutN[h.face];
@@ -1473,7 +1494,7 @@ extern "C" __global__ void __raygen__render() {
             surface(h, from, along, w, true, s, qo, ql, value);
             now = s.p + sway;
             const MInst& I = params.insts[h.inst];
-            if (viewAt(I, s.p) == 1 && I.role == 1 && value >= 0.0f && params.rotorTurned != 0.0f) {
+            if (viewAt(I, s.p) == 1 && I.role == 1 && value >= 0.0f && params.rotorTurned != 0.0f && (!params.fieldOwn || params.fieldOver > 0.5f)) {
                 // the field's lines are what is seen here, and they go round with the rotor over a sheet that stands still
                 const float3 p = xfPoint(I.field, ql);
                 const float ct = cosf(params.rotorTurned), st = sinf(params.rotorTurned);

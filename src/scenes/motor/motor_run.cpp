@@ -526,6 +526,13 @@ void MotorRun::reset() {
     }
 }
 
+void MotorRun::cool() {
+    if (heat.ok()) heat.settle(0.0, {});
+    trueTime();
+    heldBack_ = 1.0;
+    heldBy_.clear();
+}
+
 double MotorRun::maxTorque(double r) const {
     const double t = along(mapRpm_, maxTorque_, r);
     if (std::isfinite(t)) return t;

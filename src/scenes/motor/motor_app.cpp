@@ -771,6 +771,10 @@ void MotorApp::render(float dt) {
     const float lamp = (p.view > 0 || (scan && scanView > 0)) && (cut == 1 || cut == 2) ? cfg.f("lamp.section", 0.012f) : 1.0f;
     p.lampSeen = havePrev_ ? p.lampSeen + (lamp - p.lampSeen) * (1.0f - std::exp(-dt * 5.0f)) : lamp;
     if (lampLook >= 0.0f) p.lampSeen = lampLook;
+    p.fieldOwn = cfg.f("field.own", 0.0f) > 0.5f ? 1 : 0;
+    p.fieldGain = fieldGain;
+    p.fieldOver = fieldOver;
+    for (int k = 0; k < MT_RAMP; ++k) p.fieldRamp[k] = cfg.v3("field.ramp" + std::to_string(k), make_float3(1, 1, 1) * (float(k) / (MT_RAMP - 1)));
     p.ground = ground;
     p.groundGain = groundGain;
     p.groundHi = cfg.v3("ground.hi", make_float3(0.030f, 0.033f, 0.039f));
@@ -1092,6 +1096,8 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
                 if (before > 0) a.run.start();
                 for (int k = 0; k < before; ++k) a.work(1.0f / 60.0f);
             }
+            if (e["cold"].flag) a.run.cool(), a.work(1.0f / 60.0f);   // at its speed and load, but as cold as before the start
+            a.runShown = float(e["shown"].number(a.runShown));        // (a reset takes the light out of the wires: here it may stay)
             const std::string what = e["do"].text();
             if (what == "start" && !a.run.on()) a.run.start();
             if (what == "stop" && a.run.on()) a.run.stop();
@@ -1099,8 +1105,9 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
             bake = bake || what == "bake";
         }
         const double turns = num("turns", f, 0.0);
+        // `pace`: how many times true the motor's own life runs (speed, load, warmth), 0: it is held as it is. Its turning is `turns` alone
         a.run.slow = turns > 1e-6 ? std::max(1.0, a.run.rpm() / 60.0 / turns) : 1e6;
-        a.work(1.0f / float(fps));
+        for (double left = num("pace", f, 1.0) / fps; left > 1e-6; left -= 1.0 / 60.0) a.work(float(std::min(left, 1.0 / 60.0)));
         angle = std::fmod(angle + pi2 * turns / fps, pi2 * 9000.0);
         a.run.show(angle, turns > 1e-6 ? std::max(1.0, a.run.rpm() / 60.0 / turns) : 1e6);
         a.wheelAngle = float(angle / 9.0);
@@ -1137,6 +1144,8 @@ static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
         a.lampLook = float(num("lamp_seen", f, -1.0));
         a.ground = std::clamp(float(num("ground", f, 0.0)), 0.0f, 1.0f);
         a.groundGain = std::max(0.0f, float(num("ground_gain", f, 1.0)));
+        a.fieldGain = std::max(0.0f, float(num("field_gain", f, 1.0)));
+        a.fieldOver = std::clamp(float(num("field_over", f, 1.0)), 0.0f, 1.0f);
         if (a.R.params.view == 5 && row("hold", f, 2, v)) a.hold.at(int(v[0]), v[1]);
         const bool cutIn = !begun || still || num("jump", f, 0.0) > 0.5;   // jump: a cut in the film, no history across it
         a.pose(u, angle, cutIn);
