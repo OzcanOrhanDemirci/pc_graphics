@@ -74,6 +74,20 @@ public:
     float wheelAngle = 0.0f;               // the car's wheels, turned with the motor through its gears
     float carShown = 1.0f;                 // the car's outline: there while the motor is together
 
+    // a film's own hand on the scene (--track); by itself everything is as usual. `stand` moves the motor as one piece after its
+    // usual place, the bench and the hall stay; `sequenceFile` is another take-apart than the scene's
+    std::string sequenceFile;
+    Mat34 stand = identity34();
+    float3 up{0, 1, 0};
+    float benchDown = 0.0f;                // the bench, sunk this far (mm); under the floor it is gone
+    bool scan = false;                     // beyond the plane (scanN . p > scanD) the metal shows scanView
+    int scanView = 0;
+    float3 scanN{0, 1, 0};
+    float scanD = 0.0f, scanLine = 0.0f;
+    std::vector<std::string> lampNames;
+    // every lamp turned up or down together, and each by itself; the hall's own light follows (baked again for the second)
+    void dim(float all, const std::vector<float>& each, bool bakeAnyway = false);
+
     void loadConfig();
     bool initRenderer(std::string& err);
     bool loadParts(std::string& err);      // reads every part's surface and gives it to the card
@@ -93,6 +107,9 @@ public:
 
 private:
     Mat34 toWorld_ = identity34();
+    std::vector<MLight> lampBase_;
+    std::vector<float> lampBaked_;
+    float3 ambientBase_{0, 0, 0};
     std::vector<float> heatTexels_, shapeMost_;
     float heatAge_ = 1e9f;
     void warmTexels();

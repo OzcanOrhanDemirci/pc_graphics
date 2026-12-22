@@ -19,6 +19,18 @@ bool matches(const std::string& rule, const MotorPartInfo& p) {
 
 }   // namespace
 
+// soft as before; out leaves at once and lands long, in the other way round, inout both, steeper with the power
+float MotorSequence::Move::eased(float x) const {
+    x = std::clamp(x, 0.0f, 1.0f);
+    switch (ease) {
+    case 1: return x;
+    case 2: return 1.0f - std::pow(1.0f - x, power);
+    case 3: return std::pow(x, power);
+    case 4: return x < 0.5f ? 0.5f * std::pow(2.0f * x, power) : 1.0f - 0.5f * std::pow(2.0f - 2.0f * x, power);
+    default: return ::ease(x);
+    }
+}
+
 bool MotorSequence::load(const std::string& path, std::string& err) {
     Json j;
     if (!Json::load(path, j, &err)) return false;
@@ -32,6 +44,7 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
         stages.push_back(g);
     }
     for (const Json& v : j["views"].items) views.push_back({float(v["u"].number()), v3(v["eye"]), v3(v["at"])});
+    apartAt = float(j["apart_at"].number(7.6));
     for (const Json& m : j["moves"].items) {
         Move a;
         a.u0 = float(m["at"][size_t(0)].number());
@@ -46,6 +59,21 @@ bool MotorSequence::load(const std::string& path, std::string& err) {
             a.first = int(m["copies"][size_t(0)].number());
             a.last = int(m["copies"][size_t(1)].number());
         }
+        const std::string e = m["ease"].text();
+        a.ease = e == "linear" ? 1 : e == "out" ? 2 : e == "in" ? 3 : e == "inout" ? 4 : 0;
+        a.power = std::max(0.05f, float(m["p"].number(3.0)));
+        // one turn, or several in the order they stand
+        const Json& t = m["turn"];
+        const auto turn = [&](const Json& x) {
+            Move::Turn r;
+            if (x.has("axis")) r.axis = v3(x["axis"]);
+            if (x.has("about")) r.about = v3(x["about"]);
+            r.deg = float(x["deg"].number());
+            if (length(r.axis) > 1e-6f && r.deg != 0.0f) a.turns.push_back(r);
+        };
+        if (t.type == Json::Type::Array)
+            for (const Json& x : t.items) turn(x);
+        else if (t.type == Json::Type::Object) turn(t);
         // one move may name several parts
         std::vector<std::string> names;
         if (m["part"].type == Json::Type::Array)
@@ -114,6 +142,7 @@ Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, double angle,
                                    base[8] * m.x + base[9] * m.y + base[10] * m.z + base[11]);
     float3 off = make_float3(0, 0, 0);
     Mat34 place = base;
+    std::vector<std::pair<const Move::Turn*, float>> turns;   // (applied after the turning, before the shifts)
     const int n = std::max(1, int(p.places.size()));
     for (int i : of_[k]) {
         const Move& a = moves_[size_t(i)];
@@ -121,8 +150,9 @@ Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, double angle,
         const int first = a.first, count = std::min(a.last, n - 1) - first + 1;
         const float late = a.stagger > 0.0f && count > 1 ? a.stagger * float(c - first) / float(count - 1) : 0.0f;
         const float len = std::max(1e-3f, a.u1 - a.u0 - a.stagger);
-        const float e = ease((u - a.u0 - late) / len);
-        if (e <= 0.0f) continue;
+        const float e = a.eased((u - a.u0 - late) / len);
+        if (e == 0.0f) continue;
+        for (const Move::Turn& t : a.turns) turns.push_back({&t, e});
         float3 by = a.by;
         if (a.groupSize > 0) by += a.byGroup * float(c / a.groupSize);
         const float r = std::sqrt(mid.x * mid.x + mid.y * mid.y);
@@ -138,6 +168,7 @@ Mat34 MotorSequence::place(const MotorPartInfo& p, int c, float u, double angle,
     const auto turned = [&](double share) { return float(std::remainder(angle * share, 6.283185307179586)); };
     if (roll_[k] != 0.0 && angle != 0.0) place = mulMat(rotation34(make_float3(0, 0, 1), turned(roll_[k]), mid), place);
     if (turn_[k] != 0.0 && angle != 0.0) place = mulMat(rotation34(make_float3(0, 0, 1), turned(turn_[k]), make_float3(0, 0, 0)), place);
+    for (const auto& [t, e] : turns) place = mulMat(rotation34(normalize(t->axis), t->deg * 0.017453292f * e, t->about), place);
     place[3] += off.x;
     place[7] += off.y;
     place[11] += off.z;

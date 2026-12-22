@@ -67,6 +67,7 @@ struct MPart {
 #define MI_TIPS 16u           // a weld: two bars' tips side by side, the current in through one and out through the other
 #define MI_ROD 64u            // a cable: straight along its own z
 #define MI_BARREL 32u         // a rotor pack: the paint line along the finished rotor
+#define MI_STAGE 128u         // the bench: the hall's, not the motor's
 #define MT_CELLS 24           // the ring in cells of two teeth
 #define MT_MODES 16
 #define MT_BODIES 8
@@ -143,6 +144,7 @@ struct MotorParams {
     float3 roomLo, roomHi;
     float3 roomAlbedo[6];     // x-, x+, y- (floor), y+, z-, z+
     float4* roomE;
+    float roomGain;           // all the lamps turned up or down together: their computed light with them
     MLight lights[MT_MAX_LIGHTS];
     int nLights;
     float3 ambient;           // what a path cut short still gathers
@@ -165,6 +167,7 @@ struct MotorParams {
     float rotorTurned;        // how far it has turned since the last frame: the field's picture on the stator goes with it
     float packSkew[4];
     float phaseNow[3];        // the phase currents over their peak, -1 .. 1
+    float phaseLevel;         // .. and how strongly a conductor shows its current in the field's view
     float phaseWay[3];        // .. and how far each has pushed its charge along the wire, -1 .. 1: what the light's bands do
     float bandLen, bandWay;   // the bands' distance and how far they swing to either side (mm); 0: an even light
     float stressScale;        // (speed / 18000 rpm) squared
@@ -221,6 +224,12 @@ struct MotorParams {
 
     float exposure, bloomStrength, vignette, saturation, contrast;
     float lampSeen;           // how bright a lamp stands in the picture itself against the light it gives: less beside a section
+
+    // a scan: beyond the plane (scanN . p > scanD, in the world) the motor's parts show view2, before it view; on the border
+    // a thin line of light, scanLine strong
+    int scanOn, view2;
+    float3 scanN;
+    float scanD, scanLine;
     int debug;
     unsigned int* badCount;
     unsigned int layout;      // sizeof(MotorParams): the device program checks it agrees

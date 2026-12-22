@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 namespace {
 
@@ -103,7 +104,7 @@ bool MotorApp::loadParts(std::string& err) {
     // the motor's axis level, the drive end to the right: world x = z, y = y + height, z = -x
     const float H = cfg.f("axis.height", 1150.0f);
     toWorld_ = {0, 0, 1, 0, 0, 1, 0, H, -1, 0, 0, 0};
-    if (!seq.load(root + "/scenes/motor_sequence.json", err)) return false;
+    if (!seq.load(sequenceFile.empty() ? root + "/scenes/motor_sequence.json" : sequenceFile, err)) return false;
     // the sign each slot carries its phase's current with
     std::vector<float> belts;
     {
@@ -124,7 +125,7 @@ bool MotorApp::loadParts(std::string& err) {
             // the last sheets of the core's drive end, one copy each, lying where they lie in the stack: they open like a
             // fan at the last step
             p.places.clear();
-            for (int i = 0; i < 16; ++i) p.places.push_back(translation34(make_float3(0, 0, 70.0f - 0.28f * float(i + 1))));
+            for (int i = 0; i < std::clamp(cfg.i("fan.sheets", 16), 1, 400); ++i) p.places.push_back(translation34(make_float3(0, 0, 70.0f - 0.28f * float(i + 1))));
         }
         const int k = R.addPart(m);
 
@@ -214,6 +215,7 @@ void MotorApp::applyLook() {
     p.roomAlbedo[2] = cfg.v3("room.floor", make_float3(0.2f, 0.2f, 0.2f));
     p.roomAlbedo[3] = cfg.v3("room.ceiling", walls);
     std::vector<MLight> ls;
+    std::vector<std::string> names;
     for (const char* n : {"key", "line1", "line2", "wall", "left1", "left2", "right1", "right2", "front1", "front2", "a", "b"}) {
         const std::string k = std::string("light.") + n + ".";
         const float3 le = cfg.v3(k + "le", make_float3(0, 0, 0));
@@ -225,8 +227,32 @@ void MotorApp::applyLook() {
         l.le = le;
         l.soft = cfg.f(k + "soft", 0.5f);
         ls.push_back(l);
+        names.push_back(n);
     }
     R.setLights(ls);
+    lampNames = names;
+    lampBase_ = ls;
+    lampBaked_.assign(ls.size(), 1.0f);
+    ambientBase_ = p.ambient;
+}
+
+void MotorApp::dim(float all, const std::vector<float>& each, bool bakeAnyway) {
+    const auto light = [&](float k) {
+        std::vector<MLight> l = lampBase_;
+        for (size_t i = 0; i < l.size(); ++i) l[i].le = l[i].le * std::max(1e-4f, k * (i < each.size() ? each[i] : 1.0f));
+        R.setLights(l);
+    };
+    bool other = bakeAnyway;
+    for (size_t i = 0; i < lampBase_.size(); ++i)
+        if (std::fabs((i < each.size() ? each[i] : 1.0f) - lampBaked_[i]) > 0.004f) other = true;
+    if (other) {
+        light(1.0f);
+        bakeRoom();
+        for (size_t i = 0; i < lampBase_.size(); ++i) lampBaked_[i] = i < each.size() ? each[i] : 1.0f;
+    }
+    light(all);
+    R.params.roomGain = all;
+    R.params.ambient = ambientBase_ * all;
 }
 
 void MotorApp::loadPhysics() {
@@ -450,7 +476,11 @@ void MotorApp::drawCar() {
         if (pulls) {
             // what the field pulls each tooth with at this instant: a needle ending at the tooth's tip, as long as the force
             const float perN = cfg.f("tremble.newton", 0.05f), H = cfg.f("axis.height", 1150.0f), x = cutAt + 0.4f, k = runShown / std::max(glow, 1e-3f);
-            const auto at = [&](float r, float t, float ang) { return make_float3(x, H + r * std::sin(ang) + t * std::cos(ang), -(r * std::cos(ang) - t * std::sin(ang))); };
+            const auto at = [&](float r, float t, float ang) {
+                const float3 q = make_float3(x, H + r * std::sin(ang) + t * std::cos(ang), -(r * std::cos(ang) - t * std::sin(ang)));
+                return make_float3(stand[0] * q.x + stand[1] * q.y + stand[2] * q.z + stand[3], stand[4] * q.x + stand[5] * q.y + stand[6] * q.z + stand[7],
+                                   stand[8] * q.x + stand[9] * q.y + stand[10] * q.z + stand[11]);
+            };
             for (int i = 0; i < 48; ++i) {
                 double fr, ft;
                 if (!run.pull(i, fr, ft)) break;
@@ -612,17 +642,21 @@ void MotorApp::pose(float u, double angle, bool jump) {
         x.keyLast = x.key;
         if (!p.world) {
             bool hidden = false;
-            x.now = mulMat(toWorld_, seq.place(p, instCopy[i], u, angle, hidden));
+            x.now = mulMat(stand, mulMat(toWorld_, seq.place(p, instCopy[i], u, angle, hidden)));
             x.hidden = hidden;
             x.whole = cut == 3 && seq.turns(instPart[i]);
             if (R.keysOf(x.part) > 1) x.key = seq.shape(instPart[i], u) * float(R.keysOf(x.part) - 1);
+        } else {
+            x.now = p.places[size_t(instCopy[i])];
+            x.hidden = benchDown > 0.0f && x.now[7] + p.hi.y - benchDown < 1.0f;
+            x.now[7] -= benchDown;
         }
         if (jump) {
             x.last = x.now;
             x.keyLast = x.key;
         }
     }
-    apart_ = u > 7.6f;
+    apart_ = u > seq.apartAt;
     // the currents follow the rotor: four turns of theirs for one of its (four pole pairs), U, V, W a third apart; how far
     // ahead of the rotor's d axis they run is the operating point's own angle (field.json)
     MotorParams& p = R.params;
@@ -634,10 +668,10 @@ void MotorApp::pose(float u, double angle, bool jump) {
     // U's axis lies at 11.25 degrees: at the angle gamma from the q axis the phase leads by 45 degrees and gamma
     const double lead = (45.0 + (live ? run.gamma() : l ? double(l->gamma) : 45.0)) * 0.017453292519943295;
     const float amps = live ? float(run.amps()) / 500.0f : l ? l->amps / 500.0f : 1.0f;
-    const float level = p.view == 0 ? 1.0f : live ? std::sqrt(std::clamp(amps, 0.0f, 1.0f)) : amps;   // (a cruise takes a tenth of the peak: still to be seen)
+    p.phaseLevel = live ? std::sqrt(std::clamp(amps, 0.0f, 1.0f)) : amps;   // (a cruise takes a tenth of the peak: still to be seen)
     for (int k = 0; k < 3; ++k) {
         const double at = 4.0 * angle + lead - 2.0943951023931953 * k;
-        p.phaseNow[k] = float(std::cos(at)) * level;
+        p.phaseNow[k] = float(std::cos(at));
         p.phaseWay[k] = float(std::sin(at)) * (1.0f - p.phaseSteady);
     }
     p.bandLen = cfg.f("run.band", 26.0f);
@@ -680,7 +714,7 @@ float MotorApp::partRadius(int i) const {
 void MotorApp::render(float dt) {
     MotorParams& p = R.params;
     const float3 f = cam.forward();
-    const float3 r = normalize(cross(f, make_float3(0, 1, 0)));
+    const float3 r = normalize(cross(f, up));
     const float3 u = cross(r, f);
     const float th = std::tan(0.5f * cam.fovY * 0.0174533f), aspect = float(width) / float(height);
     p.eye = cam.eye;
@@ -693,7 +727,7 @@ void MotorApp::render(float dt) {
     p.cut = cut;
     p.nCut = cut == 3 ? 2 : 1;
     // (beside a section and its colours a lamp would be the brightest thing there is to look at)
-    const float lamp = p.view > 0 && (cut == 1 || cut == 2) ? cfg.f("lamp.section", 0.012f) : 1.0f;
+    const float lamp = (p.view > 0 || (scan && scanView > 0)) && (cut == 1 || cut == 2) ? cfg.f("lamp.section", 0.012f) : 1.0f;
     p.lampSeen = havePrev_ ? p.lampSeen + (lamp - p.lampSeen) * (1.0f - std::exp(-dt * 5.0f)) : lamp;
     p.cutN[0] = cut == 1 ? make_float3(1, 0, 0) : make_float3(0, 0, 1);
     p.cutD[0] = cutAt;
@@ -704,6 +738,16 @@ void MotorApp::render(float dt) {
         p.cutN[1] = make_float3(0.0f, -std::cos(a1), std::sin(a1));
         for (int k = 0; k < 2; ++k) p.cutD[k] = p.cutN[k].y * y;
     }
+    for (int k = 0; k < p.nCut; ++k) {   // the section goes with the motor
+        const float3 n = p.cutN[k];
+        p.cutN[k] = make_float3(stand[0] * n.x + stand[1] * n.y + stand[2] * n.z, stand[4] * n.x + stand[5] * n.y + stand[6] * n.z, stand[8] * n.x + stand[9] * n.y + stand[10] * n.z);
+        p.cutD[k] += p.cutN[k].x * stand[3] + p.cutN[k].y * stand[7] + p.cutN[k].z * stand[11];
+    }
+    p.scanOn = scan ? 1 : 0;
+    p.view2 = scanView;
+    p.scanN = scanN;
+    p.scanD = scanD;
+    p.scanLine = scanLine;
     p.hold = p.view == 5 && hold.ok() && cut == 1 ? 1 : 0;
     p.axisAt = make_float3(0.0f, cfg.f("axis.height", 1150.0f), 0.0f);
     for (int k = 0; k < 2; ++k) {
@@ -804,6 +848,14 @@ void MotorApp::release() {
 }
 
 // --------------------------------------------------------------------------------------------------- command line
+// what the motor does in a frame, for the words under the picture
+static void tell(std::ofstream& to, const MotorApp& a, int frame, int shot, double now, double u) {
+    to << "{\"frame\": " << frame << ", \"shot\": " << shot << ", \"t\": " << now << ", \"u\": " << u << ", \"kmh\": " << a.run.kmh() << ", \"rpm\": " << a.run.rpm() << ", \"torque\": " << a.run.torque()
+       << ", \"kW\": " << a.run.value("kW") << ", \"loss\": " << a.run.value("loss") << ", \"amps\": " << a.run.amps() << ", \"winding\": " << a.run.value("T.winding_hot") << ", \"magnet\": " << a.run.value("T.magnet_hot")
+       << ", \"slow\": " << a.run.slowNow() << ", \"rate\": " << a.run.rate() << ", \"cut_back\": " << (a.run.cutBack() ? 1 : 0) << ", \"on\": " << (a.run.on() ? 1 : 0) << ", \"enlarged\": " << a.enlarged << ", \"swing\": " << a.swing
+       << ", \"swing_of\": " << a.swingOf << ", \"heat_lo\": " << a.R.params.heatLo << ", \"heat_hi\": " << a.R.params.heatHi << ", \"angle\": " << a.run.angle() << "}\n";
+}
+
 // a film from the live path: shots in a JSON file, each with where the wheel, the eye and the rotor go; frames as PNG.
 // DUR (a file beside the frames) stops it between two of them; frames already there are kept. every > 1: a look at it, only
 // each so many-th frame drawn (from a history of its own) while time goes on in the others
@@ -936,9 +988,7 @@ static int film(MotorApp& a, const std::string& file, const std::string& out, in
             a.render(1.0f / float(fps));
             if (k < 0) continue;
             a.save(out + b);
-            told << "{\"frame\": " << frame << ", \"shot\": " << shot << ", \"t\": " << now << ", \"u\": " << u << ", \"kmh\": " << a.run.kmh() << ", \"rpm\": " << a.run.rpm() << ", \"torque\": " << a.run.torque()
-                 << ", \"kW\": " << a.run.value("kW") << ", \"loss\": " << a.run.value("loss") << ", \"amps\": " << a.run.amps() << ", \"winding\": " << a.run.value("T.winding_hot") << ", \"magnet\": " << a.run.value("T.magnet_hot")
-                 << ", \"slow\": " << a.run.slowNow() << ", \"rate\": " << a.run.rate() << ", \"cut_back\": " << (a.run.cutBack() ? 1 : 0) << ", \"on\": " << (a.run.on() ? 1 : 0) << ", \"enlarged\": " << a.enlarged << ", \"swing\": " << a.swing << ", \"swing_of\": " << a.swingOf << ", \"heat_lo\": " << a.R.params.heatLo << ", \"heat_hi\": " << a.R.params.heatHi << "}\n";
+            tell(told, a, frame, shot, now, u);
             ++frame;
             if (fs::exists(out + "/DUR")) {
                 std::printf("durduruldu: %d kare\n", frame);
@@ -948,6 +998,127 @@ static int film(MotorApp& a, const std::string& file, const std::string& out, in
         std::printf("cekim bitti: %d kare\n", frame);
         ++shot;
     }
+    return 0;
+}
+
+// a film laid down frame by frame (--track): where the eye is, how the motor stands, how fast its turning is seen and what the metal
+// shows are worked out elsewhere and stand in the file for every frame; here they are only obeyed. A channel is one value for the
+// whole film or one a frame. from, to: only those frames, all before them lived through without a picture; only: single frames
+// as stills, each held until its history has settled
+struct TrackAsk {
+    std::string out;
+    int from = 0, to = 1 << 30;
+    std::vector<int> only;
+    int hold = 40;
+    bool blind = false;   // no pictures at all: the numbers alone, for checking a track without the card's time
+};
+static int track(MotorApp& a, const Json& j, const TrackAsk& ask) {
+    namespace fs = std::filesystem;
+    fs::create_directories(ask.out);
+    const double fps = j["fps"].number(60.0), pi2 = 6.283185307179586;
+    const Json& ch = j["channels"];
+    const int n = int(j["frames"].number(1));
+    const auto num = [&](const std::string& k, int f, double none) {
+        const Json& v = ch[k];
+        return v.type == Json::Type::Array && !v.items.empty() ? v[std::min(size_t(f), v.items.size() - 1)].number(none) : v.number(none);
+    };
+    const auto row = [&](const std::string& k, int f, int m, float* to) {
+        const Json& v = ch[k];
+        if (v.type != Json::Type::Array || v.items.empty()) return false;
+        const Json& x = v[size_t(0)].type == Json::Type::Array ? v[std::min(size_t(f), v.items.size() - 1)] : v;
+        if (int(x.items.size()) < m) return false;
+        for (int i = 0; i < m; ++i) to[i] = float(x[size_t(i)].number());
+        return true;
+    };
+    if (!a.setDlss(true)) return 1;
+    a.R.params.spp = int(j["spp"].number(6));
+    const int warm = 10, first = ask.only.empty() ? std::max(0, ask.from) : 0, last = ask.only.empty() ? std::min(n, ask.to) - 1 : *std::max_element(ask.only.begin(), ask.only.end());
+    std::ofstream told(ask.out + "/sayilar" + (first > 0 ? "_" + std::to_string(first) : ask.only.empty() ? "" : "_tek") + ".jsonl");
+    double angle = 0.0;
+    bool begun = false;
+    int drawn = 0;
+    for (int f = 0; f <= last; ++f) {
+        // the motor's own life goes on in every frame, drawn or not
+        bool bake = false;
+        for (const Json& e : j["events"].items) {
+            if (int(e["frame"].number(-1)) != f) continue;
+            for (size_t k = 0; k < a.run.duties.size(); ++k)
+                if (a.run.duties[k].id == e["duty"].text()) a.run.take(int(k));
+            if (e.has("since")) {
+                a.run.stop();
+                a.run.reset();
+                a.runShown = 0.0f;
+                const int before = int(e["since"].number() * 60.0);
+                if (before > 0) a.run.start();
+                for (int k = 0; k < before; ++k) a.work(1.0f / 60.0f);
+            }
+            const std::string what = e["do"].text();
+            if (what == "start" && !a.run.on()) a.run.start();
+            if (what == "stop" && a.run.on()) a.run.stop();
+            if (what == "rest") a.run.stop(), a.run.reset();   // at rest and cool at once: the film leaves the braking out
+            bake = bake || what == "bake";
+        }
+        const double turns = num("turns", f, 0.0);
+        a.run.slow = turns > 1e-6 ? std::max(1.0, a.run.rpm() / 60.0 / turns) : 1e6;
+        a.work(1.0f / float(fps));
+        angle = std::fmod(angle + pi2 * turns / fps, pi2 * 9000.0);
+        a.run.show(angle, turns > 1e-6 ? std::max(1.0, a.run.rpm() / 60.0 / turns) : 1e6);
+        a.wheelAngle = float(angle / 9.0);
+        const float stress = float(num("stress_rpm", f, 0.0));
+        if (stress > 0.0f) a.rpm = stress;
+        const bool still = !ask.only.empty(), wanted = still ? std::find(ask.only.begin(), ask.only.end(), f) != ask.only.end() : f >= first;
+        const float u = float(num("u", f, 0.0));
+        if (ask.blind) {
+            tell(told, a, f, 0, f / fps, u);
+            continue;
+        }
+        if (still ? !wanted : f < first - warm) continue;
+
+        float v[12];
+        if (row("eye", f, 3, v)) a.cam.eye = make_float3(v[0], v[1], v[2]);
+        if (row("at", f, 3, v)) a.cam.lookAt(make_float3(v[0], v[1], v[2]));
+        if (row("up", f, 3, v)) a.up = make_float3(v[0], v[1], v[2]);
+        a.cam.fovY = float(num("fov", f, 34.0));
+        a.stand = identity34();
+        if (row("motor", f, 12, v)) std::copy(v, v + 12, a.stand.begin());
+        a.benchDown = float(num("bench", f, 0.0));
+        a.carShown = std::clamp(float(num("car", f, 1.0)), 0.0f, 1.0f);
+        a.R.params.view = int(num("view", f, 0.0));
+        a.cut = int(num("cut", f, 0.0));
+        a.cutAt = float(num("cut_at", f, 17.5));
+        a.quarter = float(num("quarter", f, 1.0));
+        if (a.cut == 3 && a.quarter <= 0.002f) a.cut = 0;
+        a.scan = row("scan", f, 4, v) && num("scan_on", f, 1.0) > 0.5;
+        a.scanView = int(num("view2", f, 0.0));
+        a.scanN = make_float3(v[0], v[1], v[2]);
+        a.scanD = v[3];
+        a.scanLine = float(num("scan_line", f, 1.0));
+        a.exposureEv = float(num("exposure", f, 0.0));
+        if (a.R.params.view == 5 && row("hold", f, 2, v)) a.hold.at(int(v[0]), v[1]);
+        const bool cutIn = !begun || still || num("jump", f, 0.0) > 0.5;   // jump: a cut in the film, no history across it
+        a.pose(u, angle, cutIn);
+        std::vector<float> each;
+        for (const std::string& l : a.lampNames) each.push_back(float(num("lamp." + l, f, 1.0)));
+        a.dim(float(num("lamps", f, 1.0)), each, bake);
+        if (cutIn) {
+            a.R.dlssFrame.reset = true;
+            a.restartHistory();
+            for (int k = 0; k < (still ? ask.hold : begun ? warm : 0); ++k) a.render(1.0f / float(fps));
+        }
+        begun = true;
+        a.render(1.0f / float(fps));
+        if (!wanted) continue;
+        char b[32];
+        std::snprintf(b, sizeof(b), "/kare_%05d", f);
+        a.save(ask.out + b);
+        tell(told, a, f, 0, f / fps, u);
+        ++drawn;
+        if (fs::exists(ask.out + "/DUR")) {
+            std::printf("durduruldu: %d kare\n", drawn);
+            return 0;
+        }
+    }
+    std::printf("cekim bitti: %d kare, isin %.1f ms, DLSS %.1f ms\n", drawn, a.R.renderMs, a.R.dlssMs);
     return 0;
 }
 
@@ -1055,8 +1226,10 @@ int runMotorCli(int argc, char** argv) {
     float runOut = 0.0f;
     bool guided = false;
     int view = 0;
-    std::string filmFile;
+    std::string filmFile, trackFile;
     int filmEvery = 1;
+    TrackAsk ask;
+    Json laid;
     int holdWhat = 0;
     float holdAt = 0.0f;
     auto vec = [](const char* t) {
@@ -1085,6 +1258,14 @@ int runMotorCli(int argc, char** argv) {
             view = 5;
         }
         else if (k == "--film") filmFile = arg();
+        else if (k == "--track") trackFile = arg();
+        else if (k == "--from") ask.from = std::atoi(arg());
+        else if (k == "--to") ask.to = std::atoi(arg());
+        else if (k == "--blind") ask.blind = true;
+        else if (k == "--only") {
+            std::stringstream l(arg());
+            for (std::string x; std::getline(l, x, ',');) ask.only.push_back(std::atoi(x.c_str()));
+        }
         else if (k == "--film-every") filmEvery = std::max(1, std::atoi(arg()));
         else if (k == "--run") {
             // the motor at work: a duty, seconds of watching before the picture, how slow the turning is seen
@@ -1107,6 +1288,14 @@ int runMotorCli(int argc, char** argv) {
     std::filesystem::create_directories(std::filesystem::path(out).parent_path(), ec);
     a.loadConfig();
     std::string err;
+    if (!trackFile.empty()) {
+        if (!Json::load(trackFile, laid, &err)) {
+            std::fprintf(stderr, "%s\n", err.c_str());
+            return 1;
+        }
+        const std::string q = laid["sequence"].text();
+        if (!q.empty()) a.sequenceFile = std::filesystem::path(q).is_absolute() ? q : (std::filesystem::path(trackFile).parent_path() / q).string();
+    }
     const double t0 = nowMs();
     if (!a.initRenderer(err)) {
         std::fprintf(stderr, "%s\n", err.c_str());
@@ -1137,6 +1326,13 @@ int runMotorCli(int argc, char** argv) {
     std::printf("%s\nprogram %.0f ms, parcalar ve salon %.0f ms\n", a.summary().c_str(), t1 - t0, t2 - t1);
     if (guided) a.seq.view(s, eye, at);
     a.carShown = std::clamp(1.0f - s, 0.0f, 1.0f);
+    if (!trackFile.empty()) {
+        setPNGCompression(1);
+        ask.out = out;
+        const int r = track(a, laid, ask);
+        a.release();
+        return r;
+    }
     if (!filmFile.empty()) {
         setPNGCompression(1);
         const int r = film(a, filmFile, out, filmEvery);

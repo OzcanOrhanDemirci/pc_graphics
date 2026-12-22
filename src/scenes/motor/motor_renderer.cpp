@@ -106,6 +106,8 @@ bool MotorRenderer::init(int width, int height, const std::string& root, std::st
     params.spp = 1;
     params.bounces = 4;
     params.footScale = 0.7f;
+    params.roomGain = 1.0f;
+    params.phaseLevel = 1.0f;
     return true;
 }
 
@@ -392,7 +394,7 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         MInst& r = hRec_[i];
         r = {};
         r.part = a.part;
-        r.flags = (a.hidden ? MI_HIDDEN : 0u) | (a.bends ? MI_BENDS : 0u) | (a.outer ? MI_OUTER : 0u) | a.how;
+        r.flags = (a.hidden ? MI_HIDDEN : 0u) | (a.bends ? MI_BENDS : 0u) | (a.outer ? MI_OUTER : 0u) | (a.stage ? MI_STAGE : 0u) | a.how;
         std::memcpy(r.now, a.now.data(), sizeof(r.now));
         std::memcpy(r.last, a.last.data(), sizeof(r.last));
         r.key = a.key;
@@ -443,6 +445,8 @@ void MotorRenderer::launch(CUdeviceptr rg, unsigned int w, unsigned int h, unsig
 
 void MotorRenderer::bakeRoom(int passes) {
     const int keep = params.accumulated;
+    const float gain = params.roomGain;
+    params.roomGain = 1.0f;   // (the passes read what the one before wrote, in the lamps' own measure)
     const size_t half = size_t(6) * MT_ROOM_N * MT_ROOM_N;
     for (int k = 0; k < passes; ++k) {
         params.accumulated = k;
@@ -451,6 +455,7 @@ void MotorRenderer::bakeRoom(int passes) {
         CUDA_CHECK(cudaMemcpy(params.roomE, params.roomE + half, half * sizeof(float4), cudaMemcpyDeviceToDevice));
     }
     params.accumulated = keep;
+    params.roomGain = gain;
 }
 
 void MotorRenderer::freePlanes() {

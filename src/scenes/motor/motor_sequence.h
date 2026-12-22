@@ -1,7 +1,8 @@
 // Scene 14 "Motor": the take-apart sequence (scenes/motor_sequence.json). The wheel turns one number, u: 0 the motor
 // together, 1, 2, 3 .. the end of each step. A move carries a part (or some of its copies) along a line while u runs
 // from its start to its end, eased; moves add up, so a part leaves with its assembly first and by itself later. The
-// file also holds the steps' names, the winding's twist and the guided eye's stations.
+// file also holds the steps' names, the winding's twist and the guided eye's stations. A move may say how it is eased
+// ("ease": soft, linear, out, in, inout, with "p" its steepness) and turn the part about a fixed point ("turn").
 #pragma once
 #include "scenes/motor/motor_parts.h"
 
@@ -20,6 +21,7 @@ class MotorSequence {
 public:
     std::vector<SeqStage> stages;
     std::vector<SeqView> views;
+    float apartAt = 7.6f;                        // past this u the stator stands free of its housing
 
     bool load(const std::string& path, std::string& err);
     float end() const { return float(stages.size()); }
@@ -43,6 +45,14 @@ private:
         int groupSize = 0;                       // every so many copies ..
         float3 byGroup{0, 0, 0};                 // .. go this much further
         int first = 0, last = 1 << 30;           // the copies it concerns
+        int ease = 0;                            // 0 soft, 1 linear, 2 out, 3 in, 4 in and out
+        float power = 3.0f;                      // how steep out, in and inout are
+        struct Turn {                            // a turn about a fixed point of the assembled motor, after the turning
+            float3 axis{0, 0, 1}, about{0, 0, 0};   // and before the shifts
+            float deg = 0.0f;
+        };
+        std::vector<Turn> turns;
+        float eased(float x) const;
     };
     struct Rule {
         std::string part;

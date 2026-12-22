@@ -119,6 +119,11 @@ public:
     double angle() const { return angle_; }          // the rotor's, as shown (radians)
     double rate() const { return rate_; }            // the motor's clock against ours
     double slowNow() const { return slowNow_; }
+    // what is shown, set from outside (a film whose turning is laid down beforehand): the angle and how many times slowed
+    void show(double angle, double slowed) {
+        angle_ = angle;
+        slowNow_ = slowed;
+    }
     double time() const { return time_; }            // the motor's own seconds since it was started
     bool steady() const { return steady_; }
     bool braking() const { return torque_ < -0.5; }

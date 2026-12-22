@@ -392,7 +392,7 @@ DEV float3 roomIrradiance(int face, float2 uv) {
                      (E[(j + 1) * MT_ROOM_N + i] * (1 - a) + E[(j + 1) * MT_ROOM_N + i + 1] * a) * b;
     return make_float3(e.x, e.y, e.z);
 }
-DEV float3 roomRadiance(int face, float3 p) { return params.roomAlbedo[face] * roomIrradiance(face, roomUv(face, p)) * INV_PIf; }
+DEV float3 roomRadiance(int face, float3 p) { return params.roomAlbedo[face] * roomIrradiance(face, roomUv(face, p)) * (INV_PIf * params.roomGain); }
 
 DEV float rim(float x, float soft) { return soft > 0.0f ? smoothstepf(0.0f, soft, 1.0f - fabsf(x)) : 1.0f; }
 DEV float3 lightLe(const MLight& l, float a, float b) { return l.le * (rim(a, l.soft) * rim(b, l.soft)); }
@@ -860,8 +860,8 @@ DEV float bands(const MInst& I, float3 q, int phase, float w) {
 }
 // the motor at work: q0 the point where it lies in the part as assembled (a wire's twisted shape), w the footprint, facing how
 // squarely the eye meets it. The temperature as a view of its own, or on the metal itself: cool light is current, warm light is heat
-DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float facing, float& value) {
-    if (params.view == 3) {
+DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float facing, int view, float& value) {
+    if (view == 3) {
         const float T = warmth(I, xfPoint(I.field, q0));
         if (T < -1000.0f) {
             s.f0 = s.f0 * 0.35f;
@@ -876,7 +876,7 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
         s.film = make_float3(1, 1, 1);
         return;
     }
-    if (params.view == 4) {
+    if (view == 4) {
         // the trembling: how far the point stands off its place along the radius, outwards warm, inwards cool
         const float3 p = xfPoint(I.field, q0);
         s.f0 = make_float3(0.13f, 0.13f, 0.13f);
@@ -890,7 +890,7 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
         // (the wires darker than the iron they lie in: without the teeth's outlines there is nothing to be seen moving)
         return;
     }
-    if (params.view == 5) {
+    if (view == 5) {
         // the hold: what can move stands light, what holds it and what turns inside dark, and over the joint runs a line of paint,
         // as a fitter draws one to see later whether anything has moved
         const float3 p = xfPoint(I.field, q0);
@@ -914,7 +914,7 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
         }
         return;
     }
-    if (params.view != 0 || params.running <= 0.001f) return;
+    if (view != 0 || params.running <= 0.001f) return;
     const float T = warmth(I, xfPoint(I.field, q0));
     float3 warm = make_float3(0, 0, 0), tint = make_float3(1, 1, 1);
     if (T > -1000.0f) {
@@ -942,9 +942,9 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float w, float 
     s.albedo = s.albedo * tint;
 }
 // the quantity at a point of the metal, laid over the surface as light of its own; w the footprint (mm)
-DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int place, float& value) {   // place: 2 the cut face, 1 flush with it, 0 elsewhere
+DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int place, int view, float& value) {   // place: 2 the cut face, 1 flush with it, 0 elsewhere
     value = -1.0f;
-    if (!params.view || params.view > 2 || I.role == 0 || I.role == 5) return;
+    if (!view || view > 2 || I.role == 0 || I.role == 5) return;
     // the solution is a sheet's own plane, the same all along its pack: a sheet's face and any cut through the steel carry
     // it, not the walls of slots and holes, which are air's. In a section across the axis it is the cut's alone (a magnet's
     // end lies on it): a sheet further down a hole would only smear it into the air
@@ -953,8 +953,8 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
     const float3 p = xfPoint(I.field, q);
     if (I.role == 4) {
         // a conductor: how much current it carries at this instant, warm one way, cold the other
-        if (params.view != 1) return;
-        const float i = params.phaseNow[I.phase] * way(I, q), k = fabsf(i);   // warm: towards +z, the drive end
+        if (view != 1) return;
+        const float i = params.phaseNow[I.phase] * params.phaseLevel * way(I, q), k = fabsf(i);   // warm: towards +z, the drive end
         // (the copper's own colour stands back: it is orange itself, and under the lamps it would pass for a current)
         s.glow = (i > 0.0f ? make_float3(1.0f, 0.27f, 0.03f) : make_float3(0.10f, 0.24f, 1.0f)) * (0.62f * powf(k, 1.15f));
         s.f0 = make_float3(0.20f, 0.19f, 0.185f);
@@ -964,7 +964,7 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
     const float r = sqrtf(p.x * p.x + p.y * p.y), phi = atan2f(p.y, p.x) * (180.0f / M_PIf);
     float t;
     float3 lineC = make_float3(0, 0, 0);
-    if (params.view == 1) {
+    if (view == 1) {
         if (!params.fieldTex[0]) return;
         const bool rotor = I.role != 1;
         const float u = rotor ? (r - 24.0f) / 49.2f : (r - 74.0f) / 36.0f;
@@ -997,6 +997,21 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
     s.glow = c * 0.62f + lineC * 0.85f;
     s.f0 = s.f0 * 0.22f;
     s.albedo = s.albedo * 0.2f;
+}
+
+// what a point of the motor shows: with a scan, view2 beyond its plane and view before it (the hall keeps view)
+DEV int viewAt(const MInst& I, float3 p) {
+    return params.scanOn && !(I.flags & MI_STAGE) && dot(params.scanN, p) > params.scanD ? params.view2 : params.view;
+}
+// the scan's border: a thin line of light where its plane runs over the metal, about 0.6 mm wide and never thinner than one
+// and a half pixels, and a faint warmth of a few millimetres beside it. w the footprint (mm)
+DEV void scanBorder(Surf& s, const MInst& I, float3 p, float w) {
+    if (!params.scanOn || params.scanLine <= 0.0f || (I.flags & MI_STAGE)) return;
+    const float px = w / fmaxf(params.footScale, 1e-3f), x = fabsf(dot(params.scanN, p) - params.scanD);
+    const float half = fmaxf(0.3f, 0.75f * px), soft = 0.5f * px;
+    const float core = 1.0f - smoothstepf(half - soft, half + soft, x), near = 0.05f * expf(-x * 0.4f);
+    if (core + near < 1e-4f) return;
+    s.glow += make_float3(1.0f, 0.90f, 0.76f) * (params.scanLine * (2.2f * core + near));
 }
 
 DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s, float3& qo, float3& qoLast, float& value) {
@@ -1053,8 +1068,9 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
         f.seed = 77u;
         fromMaterial(s, params.materials[f.material]);
         machine(s, f, qo, nc, dq, make_float2(0, 0), w, detail);
-        analysis(s, I, qo, nc, w, 2, value);
-        atWork(s, I, qo, f.material == M_COPPER, w, 1.0f, value);
+        analysis(s, I, qo, nc, w, 2, viewAt(I, pw), value);
+        atWork(s, I, qo, f.material == M_COPPER, w, 1.0f, viewAt(I, pw), value);
+        scanBorder(s, I, pw, w);
         s.p = pw;
         s.ng = params.cutN[h.face];
         s.n = xfVector(I.now, s.n);
@@ -1082,9 +1098,11 @@ DEV void surface(const Hit& h, float3 o, float3 d, float w, bool detail, Surf& s
     fromMaterial(s, params.materials[f.material]);
     machine(s, f, qo, n, dq, uv, w, detail);
     s.p = xfPoint(I.now, qo);
-    analysis(s, I, qo, n, w, params.cutD[0] - dot(s.p, params.cutN[0]) < 1.0f ? 1 : 0, value);
+    const int view = viewAt(I, s.p);
+    analysis(s, I, qo, n, w, params.cutD[0] - dot(s.p, params.cutN[0]) < 1.0f ? 1 : 0, view, value);
     atWork(s, I, P.keys > 1 ? P.pos[v.x] * b0 + P.pos[v.y] * b1 + P.pos[v.z] * b2 : qo, f.material == M_COPPER || f.material == M_COPPER_WIRE || f.material == M_TIN, w,
-           fabsf(dot(n, dq)) / fmaxf(length(dq), 1e-6f), value);
+           fabsf(dot(n, dq)) / fmaxf(length(dq), 1e-6f), view, value);
+    scanBorder(s, I, s.p, w);
     s.ng = xfVector(I.now, ng);
     s.n = xfVector(I.now, s.n);
     s.t = xfVector(I.now, s.t);
@@ -1386,7 +1404,7 @@ extern "C" __global__ void __raygen__render() {
             surface(h, from, along, w, true, s, qo, ql, value);
             now = s.p + sway;
             const MInst& I = params.insts[h.inst];
-            if (params.view == 1 && I.role == 1 && value >= 0.0f && params.rotorTurned != 0.0f) {
+            if (viewAt(I, s.p) == 1 && I.role == 1 && value >= 0.0f && params.rotorTurned != 0.0f) {
                 // the field's lines are what is seen here, and they go round with the rotor over a sheet that stands still
                 const float3 p = xfPoint(I.field, ql);
                 const float ct = cosf(params.rotorTurned), st = sinf(params.rotorTurned);
