@@ -709,12 +709,24 @@ public:
         float ah = 0.0f;
         for (const std::string& a : as) ah += ui::measureWrapped(inner, "•  " + a, txt, 1.3f) + S(3.0f);
         h += (as.empty() ? 0.0f : S(44.0f) + ah) + pad;
-        const float x = o.view.x + 0.5f * (o.view.w - w), y = std::max(o.view.y + S(40.0f), o.view.y + 0.5f * (o.view.h - h));
+        // too tall for the screen: the whole page a little smaller
+        const float room = o.view.h - 60.0f * o.scale;
+        if (h > room && S(1.0f) > 0.62f * o.scale) {
+            checks(o, theme::Scale{S(1.0f) * std::max(0.6f, 0.995f * room / h)}, lang);
+            return;
+        }
+        // in the middle, but clear of the scene's own panel
+        float x = o.view.x + 0.5f * (o.view.w - w);
+        for (const ui::Rect& p : o.panels)
+            if (p.x < o.view.x + 0.3f * o.view.w && p.y + p.h > o.view.y + 0.5f * o.view.h) x = std::max(x, p.x + p.w + 22.0f * o.scale);
+        x = std::min(x, o.view.x + o.view.w - w - 20.0f * o.scale);
+        const float y = std::max(o.view.y + 30.0f * o.scale, o.view.y + 0.5f * (o.view.h - h));
         ui::shadow({x, y, w, h}, S(20.0f), S(50.0f), theme::shadowColor());
         ui::panel({x, y, w, h}, ui::hex(0x0E1013, 0.93f), theme::glassBorder(), S(20.0f));
         float yy = y + pad;
-        const std::string t = page["title"][lk].text(showChecks_ == 1 ? L("alan ve gerilme", "field and stress") : showChecks_ == 2 ? L("kayıplar ve ısı", "losses and heat") : L("titreşim", "trembling"));
-        ui::text(x + pad, yy, L("Hesap ne kadar doğru?  ", "How right is the computation?  ") + t, title);
+        const std::string t = showChecks_ == 1 ? L("Alan ve gerilme hesabı ne kadar doğru?", "How right are the field and the stress?") : showChecks_ == 2 ? L("Çalışan motorun kayıpları ve ısısı ne kadar doğru?", "How right are the running motor's losses and heat?")
+                                                                                                                                   : L("Titreşim hesabı ne kadar doğru?", "How right is the trembling?");
+        ui::text(x + pad, yy, page["title"][lk].text(t), title);
         if (a_.checks.size() > 1) {
             const std::string n = std::to_string(showChecks_) + " / " + std::to_string(a_.checks.size()) + (showChecks_ < int(a_.checks.size()) ? L("   0: sonraki", "   0: next") : L("   0: kapat", "   0: close"));
             ui::text(x + pad + inner - ui::measure(n, cap), yy + S(10.0f), n, cap);
@@ -732,7 +744,7 @@ public:
             ui::text(x + pad, t, r["name"][lk].text(), name);
             const bool brief = rank(r) == 4;
             if (!brief) ui::textWrapped(x + pad, t + S(26.0f), cName - S(20.0f), r["text"][lk].text(), txt, 1.22f);
-            const std::string unit = r["unit"].text().empty() ? "" : " " + r["unit"].text();
+            const std::string unit = r["unit"].text().empty() ? "" : r["unit"].text() == "um" ? " µm" : " " + r["unit"].text();
             if (!r["value"].isNull()) ui::text(x1, t, fmt(r["value"].number()) + unit, num);
             if (!r["reference"].isNull()) ui::text(x2, t, fmt(r["reference"].number()) + unit, num);
             if (!r["error_pct"].isNull()) {
@@ -743,7 +755,13 @@ public:
             }
             const float sx = x4 + S(22.0f), sw = x + pad + inner - sx;
             const float kh = ui::textWrapped(sx, t + S(2.0f), sw, kind(r["reference_kind"].text(), r["id"].text()), txt, 1.25f);
-            if (!brief) ui::textWrapped(sx, t + S(4.0f) + kh, sw, r["source"].text(), src, 1.25f, 2);
+            std::string from = r["source"].text();   // (a link is for the file; on the screen it would run out of its column)
+            for (size_t u = from.find("http"); u != std::string::npos; u = from.find("http")) {
+                const size_t e = from.find_first_of(" ;)", u);
+                from.erase(u, e == std::string::npos ? std::string::npos : e - u + 1);
+            }
+            while (!from.empty() && (from.back() == ' ' || from.back() == ',' || from.back() == ';' || from.back() == ':')) from.pop_back();
+            if (!brief) ui::textWrapped(sx, t + S(4.0f) + kh, sw, from, src, 1.25f, 2);
             yy += rh[i];
         }
         if (!as.empty()) {
