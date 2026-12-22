@@ -1,0 +1,432 @@
+{
+ "title": {
+  "tr": "Statorun tutuşu ne kadar doğru hesaplandı?",
+  "en": "How right is the stator's hold?"
+ },
+ "what": {
+  "tr": "Tutuş hesabının sınandığı sorular; her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark",
+  "en": "The questions the hold's calculation was put to; in each row our number, the number it is held against, and the difference"
+ },
+ "kinds": {
+  "value": "computed",
+  "reference": "see reference_kind"
+ },
+ "geometry": "28a583dbba",
+ "assumptions": {
+  "tr": [
+   "Motor nasıl bağlı: Araçta motor şanzımana tahrik yüzünden bağlanır. Yalnız dört ayağından tutulsa bütün motor ayaklarının üstünde 330-390 Hz'de döner ve iki tutuş arasındaki fark titreşimde silinir (darbede silinmez)",
+   "Paketin eksen boyunca kayma rijitliği: Aynı çapta firkete sargılı bir statorun, titreşim ölçümüyle sınanan hesabında kullanılan değer. 3 GPa olsa flanşlı tutuşun frekansı %10 düşer, 20 GPa olsa %4 yükselir",
+   "Sönüm: Titreşim hesabındaki değerler. Rezonansta salınım sönümle ters orantılı: yarısı olsa iki katı sallanır. Eski tutuşu O-ringler de söndürüyordu, yenisi onlara az yaslanır",
+   "Torkun ne kadar çabuk ters döndüğü: Motorun kendisi isteneni 3 ms'de verir; aracın yazılımı dişliler vurmasın diye çoğu zaman daha yavaş geçirir. Çarpma hızı bu sürenin yaklaşık küp köküyle azalır",
+   "Sıkılan yüzler arasındaki sürtünme: Alüminyum yüzler için kuru 0,19-0,41, yağlı 0,07-0,12 verilir; 0,05, elektrik sacıyla alüminyum arasında 5 MPa'da ölçülen en düşük değerlere yakındır. Yüzlere sürülen silikon conta sürtünmeyi düşürür: cıvataların bastığı yere sürülmemeli",
+   "Oturma payı: VDI 2230'un bu yüzeyler için kullanılan değeri; tablonun kendisi elimizde yoktu",
+   "İki vidanın yükü paylaşması: Eski tutuşun lehine: delikler 0,07 mm kaçık olsa yükü tek vida taşır, sürekli yük iki katına, darbe bir buçuk katına çıkar",
+   "Hesapta yok: vida deliklerinin binlerce darbede aşınması ve tespit vidalarının gevşemesi: ölçülmüşünü bulamadık",
+   "Hesapta yok: şanzımanın kendi esnemesi; rotor ve rulmanları",
+   "Hesapta yok: kısa devrede zayıflayan mıknatıslar",
+   "Hesapta yok: eviricinin dalgası"
+  ],
+  "en": [
+   "How the motor is held: In a car the drive-end face is bolted to the gearbox. Held by its four feet alone the whole motor turns on them at 330 to 390 Hz and in the trembling (not in the strike) the two holds hardly differ",
+   "The stack's stiffness when sheared along its axis: Used for a hairpin stator of the same diameter in a calculation held against a vibration test. With 3 GPa the flange hold's frequency falls by 10 %, with 20 GPa it rises by 4 %",
+   "Damping: As in the vibration's calculation. The swing at resonance goes with one over the damping: at half of it twice as much. The o-rings also damp the old hold; the new one leans on them little",
+   "How fast the torque turns round: The motor itself follows within 3 ms; a car's software mostly takes longer so that the gears do not knock. The strike's speed falls with roughly the cube root of that time",
+   "Friction between the clamped faces: 0.19 to 0.41 dry and 0.07 to 0.12 oiled are given for aluminium faces; 0.05 is near the low end measured between electrical steel and aluminium at 5 MPa. A silicone gasket on the faces lowers it: keep it off where the bolts press",
+   "Settling of the joint: What is used after VDI 2230 for such surfaces; the table itself was not at hand",
+   "The two screws share the load: In the old hold's favour: with the holes 0.07 mm out of line one screw bears it all, twice the steady load and one and a half times the blow",
+   "Not in it: wear and fretting of the dogs' holes over many thousand blows, and the set screws working loose: named in no measurement we found",
+   "Not in it: the gearbox's own give; the rotor and its bearings",
+   "Not in it: magnets weakened by a short circuit",
+   "Not in it: the inverter's ripple"
+  ]
+ },
+ "checks": [
+  {
+   "id": "tube_twist",
+   "name": {
+    "tr": "Burulan boru",
+    "en": "A tube twisted"
+   },
+   "value": 78.2355,
+   "value_kind": "computed",
+   "reference": 78.2355,
+   "reference_kind": "exact solution",
+   "unit": "µrad",
+   "error_pct": 1.46327e-11,
+   "source": "Coulomb, Saint-Venant: T L / (G J)",
+   "text": {
+    "tr": "Bir ucu tutulan borunun 1.000 Nm altında dönme açısı; kesin çözümü vardır",
+    "en": "The angle a tube held at one end turns under 1,000 Nm; its exact answer is known"
+   }
+  },
+  {
+   "id": "tube_note",
+   "name": {
+    "tr": "Borunun burulma titreşimi",
+    "en": "The tube's own twisting note"
+   },
+   "value": 5202.29,
+   "value_kind": "computed",
+   "reference": 5201.69,
+   "reference_kind": "exact solution",
+   "unit": "Hz",
+   "error_pct": 0.0114235,
+   "source": "c / 4 L",
+   "text": {
+    "tr": "Aynı borunun kendi başına burulup titrediği en alçak frekans",
+    "en": "The lowest frequency at which the same tube twists by itself"
+   }
+  },
+  {
+   "id": "disc_twist",
+   "name": {
+    "tr": "Kendi düzleminde burulan disk",
+    "en": "A disc twisted in its plane"
+   },
+   "value": 206.217,
+   "value_kind": "computed",
+   "reference": 206.253,
+   "reference_kind": "exact solution",
+   "unit": "µrad",
+   "error_pct": -0.0172139,
+   "source": "T / (4 pi G t) (1/r1² - 1/r2²)",
+   "text": {
+    "tr": "Flanş gibi, içinden döndürülüp dışından tutulan bir disk",
+    "en": "Turned at the inside and held at the rim, like the flange"
+   }
+  },
+  {
+   "id": "strip_bent",
+   "name": {
+    "tr": "Eğilen ince şerit",
+    "en": "A thin strip bent"
+   },
+   "value": 1.05241,
+   "value_kind": "computed",
+   "reference": 1.05436,
+   "reference_kind": "exact solution",
+   "unit": "mm",
+   "error_pct": -0.185357,
+   "source": "Euler, Timoshenko",
+   "text": {
+    "tr": "Üç boyutlu hesap, kalınlığında tek tuğla olan bir şeridi doğru eğmeli: ince cidarlar buna dayanır",
+    "en": "The three-dimensional solver must bend a strip with a single brick through its thickness rightly: the thin walls rest on that"
+   }
+  },
+  {
+   "id": "thrown_mass",
+   "name": {
+    "tr": "Boşluğu geçip yaya çarpan kütle",
+    "en": "A mass thrown across a gap against a spring"
+   },
+   "value": 8588.72,
+   "value_kind": "computed",
+   "reference": 8588.72,
+   "reference_kind": "exact solution",
+   "unit": "N",
+   "error_pct": 5.49232e-06,
+   "source": {
+    "tr": "enerji: k x²/2 = F (boşluk + x)",
+    "en": "energy: k x²/2 = F (gap + x)"
+   },
+   "text": {
+    "tr": "Sabit kuvvetle 0,2 mm boşluğu geçip yaya çarpan kütlenin en büyük kuvveti; çarpma hesabının zaman adımlarını sınar",
+    "en": "The greatest force of a mass pushed evenly over a gap of 0.2 mm into a spring; tests the strike's steps in time"
+   }
+  },
+  {
+   "id": "strike_energy",
+   "name": {
+    "tr": "Çarpmada enerji hesabı",
+    "en": "The strike's energy"
+   },
+   "value": 0.288323,
+   "value_kind": "computed",
+   "reference": 0.287951,
+   "reference_kind": "computed another way",
+   "unit": "J",
+   "error_pct": 0.12924,
+   "source": {
+    "tr": "torkun işi",
+    "en": "work of the torque"
+   },
+   "text": {
+    "tr": "Torkun yaptığı iş; sönene, esnemede kalana ve harekete dönüşene eşit olmalı",
+    "en": "The torque's work must equal what is rubbed away, stored in the springs and still moving"
+   }
+  },
+  {
+   "id": "mesh_twist",
+   "name": {
+    "tr": "Ağ sıklığı: burulma",
+    "en": "Mesh: the twist"
+   },
+   "value": 17932200.0,
+   "value_kind": "computed",
+   "reference": 17861300.0,
+   "reference_kind": "computed another way",
+   "unit": "Nm/rad",
+   "error_pct": 0.396942,
+   "source": {
+    "tr": "üç ağ",
+    "en": "three meshes"
+   },
+   "text": {
+    "tr": "Flanşlı tutuşun rijitliği üç ağda aynı kalmalı",
+    "en": "The flange hold's stiffness must stay the same on three meshes"
+   },
+   "table": [
+    {
+     "cell_mm": 2.0,
+     "k_Nm_per_rad": 18561100.0,
+     "hz": 1365.18
+    },
+    {
+     "cell_mm": 1.0,
+     "k_Nm_per_rad": 17932200.0,
+     "hz": 1337.85
+    },
+    {
+     "cell_mm": 0.5,
+     "k_Nm_per_rad": 17861300.0,
+     "hz": 1335.8
+    }
+   ]
+  },
+  {
+   "id": "mesh_dog",
+   "name": {
+    "tr": "Ağ sıklığı: vida ucu",
+    "en": "Mesh: the dog in its hole"
+   },
+   "value": 70.779,
+   "value_kind": "computed",
+   "reference": 68.9799,
+   "reference_kind": "computed another way",
+   "unit": "N/µm",
+   "error_pct": 2.60818,
+   "source": {
+    "tr": "üç ağ",
+    "en": "three meshes"
+   },
+   "text": {
+    "tr": "Tam torkta vida ucunun ve deliğinin esnemesi üç ağda aynı kalmalı",
+    "en": "What dog and hole give at full torque must stay the same on three meshes"
+   },
+   "table": [
+    {
+     "places_round_the_hole": 32,
+     "N_per_um": 70.0441,
+     "tangent_N_per_um": 81.4518
+    },
+    {
+     "places_round_the_hole": 40,
+     "N_per_um": 70.779,
+     "tangent_N_per_um": 79.6132
+    },
+    {
+     "places_round_the_hole": 56,
+     "N_per_um": 68.9799,
+     "tangent_N_per_um": 78.8445
+    }
+   ]
+  },
+  {
+   "id": "dog_by_hand",
+   "name": {
+    "tr": "Vida ucunun rijitliği, elle hesaba karşı",
+    "en": "The dog's stiffness against the hand's"
+   },
+   "value": 70.779,
+   "value_kind": "computed",
+   "reference": 100.0,
+   "reference_kind": "calculated by hand",
+   "unit": "N/µm",
+   "error_pct": -29.221,
+   "source": "vibration.py",
+   "text": {
+    "tr": "Titreşim hesabında elle 100 alınmıştı. Üç boyutlu hesap daha yumuşak buluyor, çünkü uç boşluklu delikte dar bir şeride basıyor",
+    "en": "The vibration's calculation took 100 by hand. In three dimensions it is softer, for in a loose hole the dog bears on a narrow strip"
+   }
+  },
+  {
+   "id": "mesh_faces",
+   "name": {
+    "tr": "Cıvatalar arasında esneyen yüz",
+    "en": "What the clamped face gives between its bolts"
+   },
+   "value": 82568400.0,
+   "value_kind": "computed",
+   "reference": 82600000.0,
+   "reference_kind": "computed another way",
+   "unit": "Nm/rad",
+   "error_pct": -0.0381966,
+   "source": {
+    "tr": "hesapta kullanılan değer; iki ağ",
+    "en": "the value the calculation uses; two meshes"
+   },
+   "text": {
+    "tr": "Yüzler yalnız cıvataların bastığı yerde birbirine değer sayıldı; arada esner. Bu esneme flanşlı tutuşun toplam esnemesinin dörtte biridir",
+    "en": "The faces are taken to touch only where the bolts press; between them they give. That is a quarter of all the flange hold gives"
+   },
+   "table": [
+    {
+     "cell_mm": 3.2,
+     "shield_Nm_per_rad": 81229200.0,
+     "housing_Nm_per_rad": 195501000.0
+    },
+    {
+     "cell_mm": 2.4,
+     "shield_Nm_per_rad": 82568400.0,
+     "housing_Nm_per_rad": 203849000.0
+    }
+   ]
+  },
+  {
+   "id": "rings_or_sector",
+   "name": {
+    "tr": "Flanş: halka hesabı, üç boyutlu dilime karşı",
+    "en": "The flange: rings against a sector in three dimensions"
+   },
+   "value": 26326000.0,
+   "value_kind": "computed",
+   "reference": 28378900.0,
+   "reference_kind": "computed another way",
+   "unit": "Nm/rad",
+   "error_pct": -7.23391,
+   "source": {
+    "tr": "bir cıvatanın 36 derecelik dilimi, üç boyutlu",
+    "en": "one bolt's 36 degrees in three dimensions"
+   },
+   "text": {
+    "tr": "Gömleğin ucundan kapağın şanzıman yüzüne kadar rijitlik, iki ayrı hesapla",
+    "en": "The stiffness from the sleeve's end to the shield's gearbox face, worked out in two ways"
+   }
+  },
+  {
+   "id": "mean_torque",
+   "name": {
+    "tr": "Dişlerdeki kuvvetten ortalama tork",
+    "en": "Mean torque from the forces on the teeth"
+   },
+   "value": 350.499,
+   "value_kind": "computed",
+   "reference": 350.0,
+   "reference_kind": "computed another way",
+   "unit": "Nm",
+   "error_pct": 0.142433,
+   "source": "run_map.py, field.py",
+   "text": {
+    "tr": "Statoru sallayan torkun okunduğu kuvvetler, ortalamada motorun torkunu vermeli",
+    "en": "The forces the exciting torque is read from must give the motor's torque on average"
+   }
+  },
+  {
+   "id": "resonance",
+   "name": {
+    "tr": "Rezonansta salınım, tek kütleye karşı",
+    "en": "The swing at resonance against one mass"
+   },
+   "value": 37.1136,
+   "value_kind": "computed",
+   "reference": 37.242,
+   "reference_kind": "calculated by hand",
+   "unit": "µrad",
+   "error_pct": -0.344667,
+   "source": "T / (k η)",
+   "text": {
+    "tr": "24. mertebenin torku, tutuşun rijitliği ve sönümünden elle hesaplanan salınım; hesap ayrıca öteki mertebeleri ve paketin burulmasını içerir",
+    "en": "The swing by hand from order 24's torque, the hold's stiffness and its damping; the calculation also has the other orders and the twist of the stack"
+   }
+  },
+  {
+   "id": "housing_ring",
+   "name": {
+    "tr": "Gövdenin ucu: halka hesabı, döküm biçimine karşı",
+    "en": "The housing's end: plain rings against the cast shape"
+   },
+   "value": 108686000.0,
+   "value_kind": "computed",
+   "reference": 149729000.0,
+   "reference_kind": "computed another way",
+   "unit": "Nm/rad",
+   "error_pct": -27.4114,
+   "source": {
+    "tr": "üç boyutlu, döküm parçaların kendi biçimiyle",
+    "en": "in three dimensions, the castings' own shape"
+   },
+   "text": {
+    "tr": "Burulma hesabı kaburgaları saymaz, o yüzden biraz yumuşak kalır",
+    "en": "The twisting body leaves the ribs out and so comes out a little softer"
+   },
+   "on_its_feet_Nm_per_rad": 2202710.0,
+   "table": [
+    {
+     "cube_mm": 4.0,
+     "feet_Nm_per_rad": 2202710.0,
+     "land_Nm_per_rad": 149729000.0
+    },
+    {
+     "cube_mm": 2.75,
+     "feet_Nm_per_rad": 2068000.0,
+     "land_Nm_per_rad": 132300000.0
+    }
+   ]
+  },
+  {
+   "id": "short_circuit",
+   "name": {
+    "tr": "Kısa devrede tork",
+    "en": "Torque in a short circuit"
+   },
+   "value": 1.06251,
+   "value_kind": "computed",
+   "reference": 1.0,
+   "reference_kind": "computed another way",
+   "unit": "×",
+   "error_pct": 6.25123,
+   "source": "M. Alatalo, T. Thiringer, Study of a permanent magnet motor for an electric car during three phase short circuit, Chalmers 2016:1, section 10, figures 16 and 17, https://publications.lib.chalmers.se/records/fulltext/248962/local_248962.pdf: at speed the torque swings as far as the torque before",
+   "text": {
+    "tr": "Üç faz birden kısa devre olunca tork, önceki torkun kaç katına çıkar? Benzer bir motorda (8 kutup, 48 oluk) “önceki kadar” bulunmuş. Sık söylenen 2-3 kat bu motor için doğru çıkmıyor",
+    "en": "How many times the torque before does a short of all three phases reach? For a similar motor (8 poles, 48 slots) it was found to be “the same”. The two to three times often said are not borne out for this motor"
+   },
+   "two_phases": 1.19079
+  },
+  {
+   "id": "hole_yields",
+   "name": {
+    "tr": "Deliğin ezilme sınırı",
+    "en": "Where a hole yields"
+   },
+   "value": 1.90271,
+   "value_kind": "computed",
+   "reference": 1.39855,
+   "reference_kind": "published measurement",
+   "unit": "×",
+   "error_pct": 36.0484,
+   "source": "ASM data sheet 6061-T6: bearing yield 386 MPa, tensile yield 276 MPa, https://www.aerospacemetals.com/wp-content/uploads/2023/06/Aluminum-6061-T6-6061-T651.pdf",
+   "text": {
+    "tr": "Delik çapının %2'si kadar kalıcı ezilmede yüzey basıncı, malzemenin akma sınırının kaç katı? Ölçüm kenara yakın, boydan boya bir delikte; bizimki kör ve her yanı dolu, o yüzden daha dayanıklı çıkıyor. Kartlarda ölçülen, düşük olan sayı kullanılır",
+    "en": "Pressure in the hole when 2 % of its diameter stays crushed, in multiples of the metal's yield limit. Measured on a through hole near an edge; ours is blind with metal all round and so comes out stronger. The cards use the measured, lower number"
+   }
+  },
+  {
+   "id": "series_motor",
+   "name": {
+    "tr": "Seri bir motorda ölçülen burulma titreşimi",
+    "en": "A twisting note measured on a series motor"
+   },
+   "value": 1337.85,
+   "value_kind": "computed",
+   "reference": 1600.0,
+   "reference_kind": "published measurement",
+   "unit": "Hz",
+   "error_pct": -16.3842,
+   "source": "C. Huang et al., Tangential Electromagnetic Force Array on the Vibration and Noise of Electric Axle, IEEE Access 11, 2023, 100001-100009, https://doi.org/10.1109/ACCESS.2023.3314758: the stack's stiffness p. 100003, the spike at 2,000 rpm (order 48, 1,600 Hz) and the twisting mode behind it",
+   "text": {
+    "tr": "Aynı çapta bir araç motorunda ölçüldü. Ölçüleri hesabı tekrarlamaya yetmiyor; yalnız aynı mertebede olduğumuzu gösterir",
+    "en": "Measured on a car's motor of the same diameter. Its measures do not suffice to repeat the calculation; it only shows that ours lies in the same range"
+   }
+  }
+ ]
+}
