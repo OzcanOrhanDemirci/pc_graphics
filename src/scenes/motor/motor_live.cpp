@@ -245,6 +245,10 @@ public:
         }
     }
 
+    void setMoment(int m) {                                           // of the hold; the eye comes back to it from wherever it looks
+        endWalk();
+        a_.hold.begin(m);
+    }
     void home() {
         want_ = 0.0f;
         a_.cut = 0;
@@ -281,7 +285,7 @@ public:
             if (e.id == "slow") (a_.R.params.view == 4 ? slowTremble_ : slowTurn_) = tidy(100.0 * std::pow(200.0, double(e.value)));
             if (e.id == "checks") showChecks_ = showChecks_ < int(a_.checks.size()) ? showChecks_ + 1 : 0;
             if (e.id == "view" && e.item >= 0) setView(e.item);
-            if (e.id == "moment" && e.item >= 0) a_.hold.begin(e.item);
+            if (e.id == "moment" && e.item >= 0) setMoment(e.item);
             if (e.id == "cut" && e.item >= 0) setCut(e.item);
             if (e.id == "cutat") a_.cutAt = a_.cut == 1 ? -112.0f + 224.0f * e.value : -120.0f + 240.0f * e.value;
             if (e.id == "amps" && e.item >= 0) a_.loadNow = std::min(e.item, int(a_.loads.size()) - 1);
@@ -297,7 +301,7 @@ public:
         if (in.pressed(GLFW_KEY_0)) showChecks_ = showChecks_ < int(a_.checks.size()) ? showChecks_ + 1 : 0;
         for (int k = 0; k < 6; ++k)
             if (in.pressed(GLFW_KEY_1 + k)) {
-                if (k == 5 && holds()) a_.hold.begin(1 - a_.hold.what());   // (once more: its other moment)
+                if (k == 5 && holds()) setMoment(1 - a_.hold.what());   // (once more: its other moment)
                 else setView(k);
             }
         if (in.pressed(GLFW_KEY_Y) && !a_.run.duties.empty()) a_.run.take((a_.run.duty + 1) % int(a_.run.duties.size()));
