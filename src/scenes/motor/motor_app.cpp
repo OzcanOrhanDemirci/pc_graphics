@@ -200,7 +200,11 @@ void MotorApp::loadPhysics() {
     const std::string dir = root + "/assets/motor/gen/";
     Json::load(dir + "field.json", fieldInfo);
     Json::load(dir + "stress.json", stressInfo);
-    Json::load(root + "/docs/motor/dogrulama.json", checks);
+    checks.clear();
+    for (const char* n : {"dogrulama", "dogrulama_isi", "dogrulama_titresim"}) {
+        Json c;
+        if (Json::load(root + "/docs/motor/" + n + ".json", c) && !c["checks"].items.empty()) checks.push_back(std::move(c));
+    }
     const size_t layer = size_t(30) * 512 * 512;
     for (const char* n : {"a000", "a100", "a200", "a300", "a400", "a500", "w120", "w180"}) {
         Load l;
@@ -257,13 +261,29 @@ void MotorApp::loadPhysics() {
     R.setHeat(bodies);
     if (run.trembles()) {
         std::vector<float> v;
-        float r0 = 0, r1 = 1;
-        run.shapes(160, v, r0, r1);
+        float r[4];
+        const int in = 144, out = 24;
+        run.shapes(in, out, v, r);
         std::vector<float2> pairs(v.size() / 2);
         for (size_t i = 0; i < pairs.size(); ++i) pairs[i] = make_float2(v[2 * i], v[2 * i + 1]);
-        R.setBend(pairs, 160, run.modes(), r0, r1);
+        R.setBend(pairs, in + out, run.modes());
+        p.bendIn = in;
+        p.bendR0 = r[0];
+        p.bendRs = float(in - 1) / (r[1] - r[0]);
+        p.bendJ = r[2];
+        p.bendOs = float(out - 1) / std::max(r[3] - r[2], 1e-3f);
+        // the largest any shape gets: how many of them this instant needs
+        shapeMost_.assign(size_t(run.modes()), 0.0f);
+        for (size_t i = 0; i < pairs.size(); ++i) {
+            float& most = shapeMost_[i / (size_t(64) * size_t(in + out))];
+            most = std::max(most, std::hypot(pairs[i].x, pairs[i].y));
+        }
     }
-    for (size_t i = 0; i < insts.size(); ++i) insts[i].bends = !parts[size_t(instPart[i])].world && !seq.turns(instPart[i]);
+    for (size_t i = 0; i < insts.size(); ++i) {
+        const MotorPartInfo& part = parts[size_t(instPart[i])];
+        insts[i].bends = !part.world && !seq.turns(instPart[i]);
+        insts[i].outer = part.group != "stator" && part.group != "winding" && part.group != "welds" && part.id.rfind("oring_sleeve", 0) != 0;
+    }
     for (size_t i = 0; i < insts.size(); ++i) insts[i].heat = run.heat.domainOf(parts[size_t(instPart[i])].id);
     warmTexels();
     std::string err;
@@ -356,7 +376,8 @@ void MotorApp::drawCar() {
     std::vector<MSeg> out;
     const MotorParams& p = R.params;
     const float glow = cfg.f("car.lines", 0.55f) * carShown;
-    if (glow > 0.002f) {
+    const bool pulls = p.view == 4 && cut == 1 && runShown > 0.05f && run.turning() && !apart_;
+    if (glow > 0.002f || pulls) {
         const float3 warm = make_float3(1.0f, 0.66f, 0.40f), cool = make_float3(0.55f, 0.72f, 1.0f);
         const auto seg = [&](float3 a, float3 b, float k, float px, float3 col) {
             float3 q[2] = {a - p.eye, b - p.eye};
@@ -378,9 +399,28 @@ void MotorApp::drawCar() {
             s.za = z[0];
             s.zb = z[1];
             s.width = px * float(height) / 1440.0f;
-            s.color = col * (glow * k);
+            s.color = col * (std::max(glow, 1e-3f) * k);
             out.push_back(s);
         };
+        if (pulls) {
+            // what the field pulls each tooth with at this instant: a needle ending at the tooth's tip, as long as the force
+            const float perN = cfg.f("tremble.newton", 0.05f), H = cfg.f("axis.height", 1150.0f), x = cutAt + 0.4f, k = runShown / std::max(glow, 1e-3f);
+            const auto at = [&](float r, float t, float ang) { return make_float3(x, H + r * std::sin(ang) + t * std::cos(ang), -(r * std::cos(ang) - t * std::sin(ang))); };
+            for (int i = 0; i < 48; ++i) {
+                double fr, ft;
+                if (!run.pull(i, fr, ft)) break;
+                const float a = (3.75f + 7.5f * float(i)) * 0.0174533f, l = float(std::hypot(fr, ft)) * perN;
+                if (l < 0.6f) continue;
+                const float ur = float(fr / std::hypot(fr, ft)), ut = float(ft / std::hypot(fr, ft)), tip = 76.0f, head = std::min(2.6f, 0.45f * l);
+                const float3 white = make_float3(1.0f, 0.95f, 0.86f);
+                seg(at(tip - ur * l, -ut * l, a), at(tip, 0.0f, a), 1.5f * k, 2.6f, white);
+                for (int s = -1; s <= 1; s += 2) seg(at(tip - ur * head - ut * head * 0.5f * s, -ut * head + ur * head * 0.5f * s, a), at(tip, 0.0f, a), 1.5f * k, 2.4f, white);
+            }
+        }
+        if (glow <= 0.002f) {
+            R.setLines(out);
+            return;
+        }
         // a smooth line through points (Catmull-Rom)
         const auto curve = [&](const std::vector<float3>& c, float k, float px, float3 col, int steps) {
             const int n = int(c.size());
@@ -449,7 +489,7 @@ float MotorApp::enlargement() const {
 // how far every cell of the ring stands off its place at this instant, and the bodies the eye may just miss
 void MotorApp::tremble(bool jump) {
     MotorParams& p = R.params;
-    const bool on = p.nBend > 0 && run.turning();
+    const bool on = run.trembles() && !shapeMost_.empty() && run.turning();
     if (on) {
         // what trembles where the eye can see it: the housing's wall when it is shut, else the teeth and the stator's twist too
         const auto of = [&](const char* n) {
@@ -466,7 +506,18 @@ void MotorApp::tremble(bool jump) {
     std::memcpy(p.bendLast, p.bend, sizeof(p.bend));
     p.bendScaleLast = p.bendScale;
     p.bendScale = enlarged * 1e-3f;
-    if (on) run.sway(p.bend, MT_MODES);
+    p.nBend = 0;
+    if (on) {
+        run.sway(p.bend, MT_MODES);
+        // the shapes stand in the order of their weight: those that no longer show are left out
+        float all = 0.0f, left = 0.0f, w[MT_MODES] = {};
+        for (int m = 0; m < run.modes(); ++m) {
+            for (int c = 0; c < MT_CELLS; ++c) w[m] = std::max(w[m], std::fabs(p.bend[c * MT_MODES + m]));
+            all += w[m] *= shapeMost_[size_t(m)];
+        }
+        p.nBend = run.modes();
+        while (p.nBend > 1 && left + w[p.nBend - 1] < 0.02f * all) left += w[--p.nBend];
+    }
     if (jump) {
         std::memcpy(p.bendLast, p.bend, sizeof(p.bend));
         p.bendScaleLast = p.bendScale;
@@ -484,8 +535,9 @@ void MotorApp::tremble(bool jump) {
     struct Kind {
         const char* id;
         float z0, z1, r0, r1;
+        int outer;
     };
-    static const Kind kinds[] = {{"housing", -116, 116, 118, 178}, {"sleeve", -86, 86, 112, 124}, {"stator_core", -72, 72, 106, 114}, {"shield_de", 88, 128, 110, 142}, {"shield_nde", -126, -88, 110, 142}};
+    static const Kind kinds[] = {{"housing", -116, 116, 119.9f, 178, 1}, {"sleeve", -86, 86, 112, 124, 0}, {"stator_core", -72, 72, 106, 114, 0}, {"shield_de", 88, 128, 110, 142, 1}, {"shield_nde", -126, -88, 110, 142, 1}};
     for (const Kind& k : kinds)
         for (size_t i = 0; i < insts.size(); ++i)
             if (parts[size_t(instPart[i])].id == k.id && !insts[i].hidden && p.nBodies < MT_BODIES) {
@@ -495,6 +547,7 @@ void MotorApp::tremble(bool jump) {
                 b.z1 = k.z1;
                 b.r0 = k.r0;
                 b.r1 = k.r1;
+                b.outer = k.outer;
                 break;
             }
 }
@@ -534,8 +587,15 @@ void MotorApp::pose(float u, double angle, bool jump) {
     // the square of the current beats eight times a turn; past five beats a second of watching only its mean is shown
     const double beats = live ? 8.0 * run.rpm() / 60.0 / run.slowNow() : 0.0;
     p.phaseSteady = float(std::clamp((beats - 4.0) / 3.0, 0.0, 1.0));
-    p.heatLo = cfg.f("heat.lo", 60.0f);
-    p.heatHi = cfg.f("heat.hi", 180.0f);
+    // the temperature's colours narrow to the state: from under the coolant to a round step over the hottest of the winding
+    // and the magnets, so that a motor at its ease is no less readable than one at its limit; the scale carries the range
+    p.heatLo = cfg.f("heat.lo", 50.0f);
+    const double hot = std::max(run.value("T.winding_hot"), run.value("T.magnet_hot"));
+    if (std::isfinite(hot)) {
+        while (hot > heatTop_ - 1.0f && heatTop_ < 200.0f) heatTop_ += 20.0f;
+        while (hot < heatTop_ - 25.0f && heatTop_ > 100.0f) heatTop_ -= 20.0f;
+    }
+    p.heatHi += ((cfg.f("heat.hi", 0.0f) > 0.0f ? cfg.f("heat.hi", 0.0f) : heatTop_) - p.heatHi) * (jump || p.heatHi <= 0.0f ? 1.0f : 0.05f);
     p.warmLo = cfg.f("warm.lo", 68.0f);
     p.warmHi = cfg.f("warm.hi", 165.0f);
     R.place(insts);

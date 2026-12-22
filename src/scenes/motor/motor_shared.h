@@ -62,6 +62,7 @@ struct MPart {
 
 #define MI_HIDDEN 1u
 #define MI_BENDS 2u           // it trembles with the stator (everything that does not turn)
+#define MI_OUTER 4u           // .. on the housing's side: the sleeve slides in it on two o-rings, the motion jumps there
 #define MT_CELLS 24           // the ring in cells of two teeth
 #define MT_MODES 16
 #define MT_BODIES 8
@@ -90,6 +91,7 @@ struct MHeat {
 struct MBody {
     float to[12];
     float z0, z1, r0, r1;
+    int outer;
 };
 
 // an area light: a rectangle, one sided (towards n = u x v), softer at its rim like a diffuser
@@ -177,7 +179,9 @@ struct MotorParams {
     // against the displacement instead, so whatever they meet is seen bent, bolts and wires alike
     unsigned long long bendTex;
     int nBend;                // shapes, 0: nothing trembles
-    float bendR0, bendRs;     // a radius to its texel
+    float bendR0, bendRs;     // a radius to its row, as far as the sleeve's wall (bendIn rows) ..
+    float bendJ, bendOs;      // .. and from the housing's bore outwards, in the rows after them
+    int bendIn;
     float bendScale, bendScaleLast;   // millimetres seen for one micrometre
     float bend[MT_CELLS * MT_MODES], bendLast[MT_CELLS * MT_MODES];
     float bendZ0, bendZ1;     // full as far as here, faded out there (the end shields hold the ring)

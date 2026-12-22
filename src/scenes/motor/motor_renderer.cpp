@@ -392,7 +392,7 @@ void MotorRenderer::place(const std::vector<MotorInstance>& all) {
         MInst& r = hRec_[i];
         r = {};
         r.part = a.part;
-        r.flags = (a.hidden ? MI_HIDDEN : 0u) | (a.bends ? MI_BENDS : 0u);
+        r.flags = (a.hidden ? MI_HIDDEN : 0u) | (a.bends ? MI_BENDS : 0u) | (a.outer ? MI_OUTER : 0u);
         std::memcpy(r.now, a.now.data(), sizeof(r.now));
         std::memcpy(r.last, a.last.data(), sizeof(r.last));
         r.key = a.key;
@@ -638,7 +638,7 @@ void MotorRenderer::setHeat(const std::vector<MHeat>& bodies) {
     params.nHeat = int(bodies.size());
     params.heatTex = t;
 }
-void MotorRenderer::setBend(const std::vector<float2>& v, int rows, int modes, float r0, float r1) {
+void MotorRenderer::setBend(const std::vector<float2>& v, int rows, int modes) {
     params.nBend = 0;
     params.bendTex = 0;
     if (modes <= 0 || rows < 2 || v.size() < size_t(64) * rows * modes) return;
@@ -665,8 +665,6 @@ void MotorRenderer::setBend(const std::vector<float2>& v, int rows, int modes, f
     textures_.push_back(t);
     params.bendTex = t;
     params.nBend = modes;
-    params.bendR0 = r0;
-    params.bendRs = float(rows - 1) / (r1 - r0);
 }
 void MotorRenderer::updateHeat(const std::vector<float>& c) {
     if (!heatArr_ || c.size() < size_t(kHeatW) * kHeatH * size_t(params.nHeat)) return;

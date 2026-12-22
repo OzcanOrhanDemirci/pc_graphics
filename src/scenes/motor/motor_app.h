@@ -52,7 +52,8 @@ public:
     int cut = 0;
     float cutAt = 17.5f;
     float rpm = 18000.0f;                  // the stress is shown at this speed
-    Json fieldInfo, stressInfo, checks;
+    Json fieldInfo, stressInfo;
+    std::vector<Json> checks;              // docs/motor/dogrulama*.json: the field and stress, the heat, the trembling
     void loadPhysics();
     void drawCar();                        // the car round the motor, in lines of light
     std::vector<int> instPart, instCopy;   // of each instance: its part, its number among the copies
@@ -84,10 +85,11 @@ public:
 
 private:
     Mat34 toWorld_ = identity34();
-    std::vector<float> heatTexels_;
+    std::vector<float> heatTexels_, shapeMost_;
     float heatAge_ = 1e9f;
     void warmTexels();
     void tremble(bool jump);
+    float heatTop_ = 100.0f;
     bool apart_ = false;                   // the stator stands free of its housing
     unsigned int frame_ = 0;
     bool havePrev_ = false;

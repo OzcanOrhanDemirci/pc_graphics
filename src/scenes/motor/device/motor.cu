@@ -154,12 +154,12 @@ DEV Hit see(float3 o, float3 d, float tmin, float tmax) {
 }
 // ------------------------------------------------------------------------------------------------ the trembling
 // how far the stator's side is moved at a point of the assembled motor: radially and along the turn (micrometres, true)
-DEV float2 tremble(float3 p, const float* q) {
+DEV float2 tremble(float3 p, const float* q, bool outer) {
     const float r = sqrtf(p.x * p.x + p.y * p.y);
     float a = atan2f(p.y, p.x) * (180.0f / M_PIf);
     if (a < 0.0f) a += 360.0f;
     const int c = min(int(a / 15.0f), MT_CELLS - 1);
-    const float x = (a / 15.0f - c) * 63.0f + 0.5f, y = (r - params.bendR0) * params.bendRs + 0.5f;
+    const float x = (a / 15.0f - c) * 63.0f + 0.5f, y = 0.5f + (outer ? params.bendIn + fmaxf(r - params.bendJ, 0.0f) * params.bendOs : fminf((r - params.bendR0) * params.bendRs, params.bendIn - 1.0f));
     float2 d = make_float2(0.0f, 0.0f);
     for (int m = 0; m < params.nBend; ++m) {
         const float2 v = tex2DLayered<float2>(params.bendTex, x, y, m);
@@ -173,8 +173,8 @@ DEV float2 tremble(float3 p, const float* q) {
     return make_float2(d.x * k, d.y * k);
 }
 // the same as a displacement seen (mm), for a frame `to` that carries the motor's into the world
-DEV float3 swayed(float3 p, const float to[12], const float* q, float scale) {
-    const float2 d = tremble(p, q);
+DEV float3 swayed(float3 p, const float to[12], const float* q, float scale, bool outer) {
+    const float2 d = tremble(p, q, outer);
     const float r = fmaxf(sqrtf(p.x * p.x + p.y * p.y), 1e-3f);
     const float3 e = make_float3(p.x / r, p.y / r, 0.0f);
     return xfVector(to, make_float3(e.x * d.x - e.y * d.y, e.y * d.x + e.x * d.y, 0.0f)) * scale;
@@ -189,66 +189,70 @@ DEV bool swayOf(const Hit& h, float3 o, float3 d, float3& now, float3& was) {
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) to[i * 4 + j] = I.now[i * 4] * I.field[j * 4] + I.now[i * 4 + 1] * I.field[j * 4 + 1] + I.now[i * 4 + 2] * I.field[j * 4 + 2];
     to[3] = to[7] = to[11] = 0.0f;
-    now = swayed(p, to, params.bend, params.bendScale);
-    was = swayed(p, to, params.bendLast, params.bendScaleLast);
+    now = swayed(p, to, params.bend, params.bendScale, (I.flags & MI_OUTER) != 0u);
+    was = swayed(p, to, params.bendLast, params.bendScaleLast, (I.flags & MI_OUTER) != 0u);
     return true;
 }
+// a body the eye's ray passes at rest: does it sway into it? Asked at the section, or where the ray comes nearest to its
+// axis. The displacement there, for the next body from k on; false: no more to ask
+DEV bool nearMiss(int& k, float3 eye, float3 d, float tmin, float3& shift) {
+    for (; k < params.nBodies; ++k) {
+        const MBody& B = params.bodies[k];
+        const float3 e = xfVectorT(B.to, make_float3(eye.x - B.to[3], eye.y - B.to[7], eye.z - B.to[11])), v = xfVectorT(B.to, d);
+        float t = -1.0f;
+        if (params.cut) {
+            const float dn = dot(d, params.cutN);
+            if (dn < -1e-9f) t = (params.cutD - dot(eye, params.cutN)) / dn;
+        }
+        float3 p = e + v * t;
+        float r = sqrtf(p.x * p.x + p.y * p.y);
+        if (t < tmin || r < 73.6f || r > B.r1 || p.z < B.z0 || p.z > B.z1) {
+            const float vv = v.x * v.x + v.y * v.y;
+            if (vv < 1e-6f) continue;
+            t = -(e.x * v.x + e.y * v.y) / vv;
+            p = e + v * t;
+            r = sqrtf(p.x * p.x + p.y * p.y);
+            if (t < tmin || r < B.r0 || r > B.r1 || p.z < B.z0 || p.z > B.z1) continue;
+        }
+        shift = swayed(p, B.to, params.bend, params.bendScale, B.outer != 0);
+        ++k;
+        return true;
+    }
+    return false;
+}
 // the first thing the eye's ray meets, everything on the stator's side seen where the trembling has moved it: the ray
-// is moved back by the displacement of what it meets until both agree. o comes back as the ray's origin then
+// is moved back by the displacement of what it meets until both agree. o comes back as the ray's origin then, now and
+// was as how far the point stands off its place in this frame and in the last. (One call of the tracer, in a loop: each
+// more would be the whole of it once more in the program)
 DEV Hit seeSwayed(float3& o, float3 d, float tmin, float tmax, float3& now, float3& was) {
     const float3 eye = o;
     now = was = make_float3(0, 0, 0);
-    Hit h = see(eye, d, tmin, tmax);
-    if (!params.nBend || !(params.bendScale > 0.0f)) return h;
-    float3 a, b;
-    bool on = swayOf(h, eye, d, a, b);
-    if (!on) {
-        // past it at rest: does it sway into the ray? Asked at the section, or where the ray comes nearest to its axis
-        for (int k = 0; k < params.nBodies; ++k) {
-            const MBody& B = params.bodies[k];
-            const float3 e = xfVectorT(B.to, make_float3(eye.x - B.to[3], eye.y - B.to[7], eye.z - B.to[11])), v = xfVectorT(B.to, d);
-            const float vv = v.x * v.x + v.y * v.y;
-            float t = -1.0f;
-            if (params.cut) {
-                const float dn = dot(d, params.cutN), s = (params.cutD - dot(eye, params.cutN)) / (fabsf(dn) > 1e-9f ? dn : 1e-9f);
-                if (dn < 0.0f && s > tmin) t = s;
+    const bool sways = params.nBend > 0 && params.bendScale > 0.0f;
+    float3 shift = make_float3(0, 0, 0);
+    int body = 0, settled = -1;                 // settled: how often the ray has been moved by what it met, -1: not yet
+    Hit rest;
+    for (int i = 0;; ++i) {
+        const Hit h = see(eye - shift, d, tmin, tmax);
+        if (i == 0) rest = h;
+        if (!sways || i > 10) return h;
+        float3 a, b;
+        if (swayOf(h, eye - shift, d, a, b)) {
+            if (settled >= 0) {
+                o = eye - shift;
+                now = shift;                    // (the point stands exactly under the pixel ..
+                was = b + (shift - a);          // .. and what is left of the difference moved then as it does now)
             }
-            float3 p = e + v * t;
-            float r = sqrtf(p.x * p.x + p.y * p.y);
-            if (t < 0.0f || r < 73.6f || r > B.r1 || p.z < B.z0 || p.z > B.z1) {
-                if (vv < 1e-6f) continue;
-                t = -(e.x * v.x + e.y * v.y) / vv;
-                p = e + v * t;
-                r = sqrtf(p.x * p.x + p.y * p.y);
-                if (t < tmin || r < B.r0 || r > B.r1 || p.z < B.z0 || p.z > B.z1) continue;
+            if (++settled == 2) return h;
+            shift = a;
+        } else {
+            if (settled >= 0) {                 // it has swayed out of the ray: what stands behind it
+                o = eye - shift;
+                now = was = make_float3(0, 0, 0);
+                return h;
             }
-            const float3 a2 = swayed(p, B.to, params.bend, params.bendScale);
-            const float3 o2 = eye - a2;
-            const Hit h2 = see(o2, d, tmin, tmax);
-            float3 a3, b3;
-            if (swayOf(h2, o2, d, a3, b3)) {
-                h = h2;
-                a = a3;
-                b = b3;
-                on = true;
-                break;
-            }
+            if (!nearMiss(body, eye, d, tmin, shift)) return rest;
         }
-        if (!on) return h;
     }
-    for (int k = 0; k < 2; ++k) {
-        const float3 o2 = eye - a;
-        const Hit h2 = see(o2, d, tmin, tmax);
-        float3 a2, b2;
-        if (!swayOf(h2, o2, d, a2, b2)) return h2.hit ? h2 : see(eye, d, tmin, tmax);   // it has swayed out of the ray
-        h = h2;
-        o = o2;
-        now = a;       // (what the ray was moved by: the point stands exactly under the pixel)
-        was = b2 + (a - a2);   // (what is left of the difference moved then as it does now)
-        a = a2;
-        b = b2;
-    }
-    return h;
 }
 
 // a path's next ray, the threads then sorted by what it met: gone to the studio, or on another part
@@ -784,17 +788,20 @@ DEV void atWork(Surf& s, const MInst& I, float3 q0, bool copper, float& value) {
         }
         value = T;
         s.glow = heat(0.04f + 0.94f * (T - params.heatLo) / (params.heatHi - params.heatLo)) * 0.62f;
-        s.f0 = s.f0 * 0.30f;
-        s.albedo = s.albedo * 0.25f;
+        // (every material alike beneath it, grey: the colour is the reading, copper must not tinge it)
+        s.f0 = make_float3(0.11f, 0.11f, 0.11f);
+        s.albedo = make_float3(0.03f, 0.03f, 0.03f);
+        s.film = make_float3(1, 1, 1);
         return;
     }
     if (params.view == 4) {
         // the trembling: how far the point stands off its place along the radius, outwards warm, inwards cool
         const float3 p = xfPoint(I.field, q0);
-        s.f0 = s.f0 * 0.30f;
-        s.albedo = s.albedo * 0.30f;
+        s.f0 = make_float3(0.13f, 0.13f, 0.13f);
+        s.albedo = make_float3(0.035f, 0.035f, 0.035f);
+        s.film = make_float3(1, 1, 1);
         if (!(I.flags & MI_BENDS) || !params.nBend) return;
-        const float2 u = tremble(p, params.bend);
+        const float2 u = tremble(p, params.bend, (I.flags & MI_OUTER) != 0u);
         value = sqrtf(u.x * u.x + u.y * u.y);
         const float k = clampf(u.x / params.bendTop, -1.0f, 1.0f), a = powf(fabsf(k), 0.7f);
         s.glow = lerp3(make_float3(0.045f, 0.047f, 0.052f), k > 0.0f ? make_float3(1.0f, 0.36f, 0.05f) : make_float3(0.06f, 0.36f, 1.0f), a) * 0.75f;
@@ -837,7 +844,7 @@ DEV void analysis(Surf& s, const MInst& I, float3 q, float3 nq, float w, int pla
         // a conductor: how much current it carries at this instant, warm one way, cold the other
         if (params.view != 1) return;
         const float i = params.phaseNow[I.phase] * I.sense, k = fabsf(i);
-        s.glow = (i > 0.0f ? make_float3(1.0f, 0.30f, 0.05f) : make_float3(0.06f, 0.30f, 1.0f)) * (0.55f * k * k);
+        s.glow = (i > 0.0f ? make_float3(1.0f, 0.30f, 0.05f) : make_float3(0.06f, 0.30f, 1.0f)) * (0.55f * powf(k, 1.4f));
         s.f0 = s.f0 * (0.45f + 0.55f * k);
         return;
     }

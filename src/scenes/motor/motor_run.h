@@ -85,7 +85,7 @@ private:
 class MotorRun {
 public:
     std::vector<RunDuty> duties;
-    int duty = 1;                       // the first one: the motorway
+    int duty = 2;                       // the first one: the hill, where something is seen to suffer
     double slow = 500.0;                // asked: how many times slower the turning is shown
     std::string missing;                // what could not be read
 
@@ -120,8 +120,11 @@ public:
     std::vector<float> vibrationData;
     bool trembles() const { return nModes_ > 0; }
     int modes() const { return nModes_; }
-    // the shapes on an even raster: 64 across a cell x rows over the radius, (radial, tangential) in micrometres
-    void shapes(int rows, std::vector<float>& pairs, float& r0, float& r1) const;
+    // the shapes on an even raster: 64 across a cell x rows over the radius, (radial, tangential) in micrometres: `inner`
+    // rows as far as the sleeve's wall (r[0] .. r[1]), then `outer` rows from the housing's bore (r[2] .. r[3])
+    void shapes(int inner, int outer, std::vector<float>& pairs, float r[4]) const;
+    // the pull on tooth k (its middle at 3.75 + 7.5 k degrees) at the angle shown, N over the whole stack: outwards, along the turn
+    bool pull(int k, double& radial, double& along) const;
     // how much of each shape every one of the 24 cells takes at the angle shown (cells x stride)
     void sway(float* q, int stride) const;
 
@@ -160,7 +163,7 @@ private:
     std::map<std::string, CopperLaw> copper_;
     int nModes_ = 0;
     std::vector<double> orders_, shapeR_, shapePhi_;
-    size_t shapeAt_ = 0, amplitudeAt_ = 0;                    // in vibrationData
+    size_t shapeAt_ = 0, amplitudeAt_ = 0, forceAt_ = 0;      // in vibrationData
     std::vector<std::vector<double>> stressRpm_;              // rpm, bridge, bore, fit pressure
     double yield_ = 420.0;
 

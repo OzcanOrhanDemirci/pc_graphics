@@ -24,7 +24,7 @@ struct MotorInstance {        // one copy on its way to the picture
     int role = 0, phase = 0;
     float skew = 0.0f, sense = 0.0f;
     int heat = -1;            // its body in the heat network
-    bool bends = false;       // it trembles with the stator
+    bool bends = false, outer = false;   // it trembles with the stator; on the housing's side
     bool stage = false;       // the bench: it shades the studio's own light too
 };
 
@@ -62,7 +62,7 @@ public:
     void setHeat(const std::vector<MHeat>& bodies);
     void updateHeat(const std::vector<float>& celsius);
     // the trembling's shapes: a layer of 64 (over one cell, both sides included) x rows (over the radius) pairs a shape
-    void setBend(const std::vector<float2>& shapes, int rows, int modes, float r0, float r1);
+    void setBend(const std::vector<float2>& shapes, int rows, int modes);
     void probe(std::vector<float>& d);            // how near the parts are to the eye, all round it
     static float3 probeDirection(int i);
     void release();

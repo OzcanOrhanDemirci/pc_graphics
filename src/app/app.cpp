@@ -570,14 +570,15 @@ int App::run(const Options& opt) {
                 key(GLFW_KEY_SPACE); wait(2.5); shot("motor_calis_kalkis"); wait(9.0); log("motor calisiyor, kapali"); shot("motor_calis_kapali");
                 key(GLFW_KEY_4); wait(4.0); log("motor sicaklik"); shot("motor_calis_sicaklik");
                 key(GLFW_KEY_2); wait(3.0); log("motor alan, calisirken"); shot("motor_calis_alan");
-                key(GLFW_KEY_3); wait(3.0); shot("motor_calis_gerilme"); key(GLFW_KEY_1); wait(0.5);
+                key(GLFW_KEY_3); wait(3.0); shot("motor_calis_gerilme");
+                key(GLFW_KEY_5); wait(4.0); log("motor titresim"); shot("motor_calis_titresim"); key(GLFW_KEY_1); wait(0.5);
                 for (int k = 1; k <= 14; ++k) {
                     key(GLFW_KEY_RIGHT); wait(1.0);
                     if (k == 4 || k == 7 || k == 9 || k == 14) { wait(2.4); shot(std::string("motor_calis_adim_") + (k < 10 ? "0" : "") + std::to_string(k)); }
                 }
                 wait(4.5); log("motor calisiyor, ortada"); shot("motor_calis_ortada");
                 key(GLFW_KEY_4); wait(2.0); shot("motor_calis_ortada_sicaklik"); key(GLFW_KEY_1);
-                for (int k = 0; k < 3; ++k) { key(GLFW_KEY_Y); wait(0.1); }
+                for (int k = 0; k < 2; ++k) { key(GLFW_KEY_Y); wait(0.1); }
                 wait(12.0); log("motor tam yuk"); shot("motor_calis_tam_yuk");
                 key(GLFW_KEY_SPACE); wait(1.5); shot("motor_calis_duruyor"); wait(5.0); shot("motor_calis_soguyor");
                 key(GLFW_KEY_R); wait(4.0);

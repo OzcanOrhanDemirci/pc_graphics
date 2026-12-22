@@ -398,6 +398,7 @@ bool MotorRun::load(const std::string& root, const std::string& dir) {
     vibration = Json();
     vibrationData.clear();
     nModes_ = 0;
+    forceAt_ = 0;
     if (Json::load(dir + "run_vibration.json", vibration, &err)) {
         vibRpm_ = numbers(vibration["rpm"]);
         vibTorque_ = numbers(vibration["torque_Nm"]);
@@ -419,6 +420,8 @@ bool MotorRun::load(const std::string& root, const std::string& dir) {
         nModes_ = std::min(16, int(sh["shape"][size_t(0)].number(0)));
         shapeAt_ = size_t(sh["offset"].number(0));
         amplitudeAt_ = size_t(am["offset"].number(0));
+        const Json& tf = vibration["tooth_force"];
+        forceAt_ = tf.has("offset") && size_t(tf["offset"].number(0)) + vibRpm_.size() * vibTorque_.size() * (orders_.size() + 1) * 8 <= vibrationData.size() ? size_t(tf["offset"].number(0)) : 0;
         const size_t all = size_t(sh["shape"][size_t(0)].number(0));
         if (nModes_ > 0 && (shapeAt_ + all * shapeR_.size() * shapePhi_.size() * 2 > vibrationData.size() ||
                             amplitudeAt_ + vibRpm_.size() * vibTorque_.size() * orders_.size() * all * 2 > vibrationData.size())) {
@@ -588,26 +591,38 @@ void MotorRun::step(double dt) {
     if (angle_ > 6.283185307179586 * 9000.0) angle_ -= 6.283185307179586 * 9000.0;   // (whole turns of the cages, the balls and the car's wheels too)
 }
 
-void MotorRun::shapes(int rows, std::vector<float>& out, float& r0, float& r1) const {
+namespace {
+void between(const std::vector<double>& x, double at, size_t& k, double& f) {
+    k = 0;
+    if (x.size() > 2) k = std::min(x.size() - 2, size_t(std::max<std::ptrdiff_t>(0, std::upper_bound(x.begin(), x.end(), at) - x.begin() - 1)));
+    f = x.size() > 1 ? std::clamp((at - x[k]) / std::max(1e-9, x[k + 1] - x[k]), 0.0, 1.0) : 0.0;
+}
+}   // namespace
+
+void MotorRun::shapes(int inner, int outer, std::vector<float>& out, float r[4]) const {
     out.clear();
-    if (!nModes_ || shapeR_.size() < 2 || shapePhi_.size() < 2) return;
-    r0 = float(shapeR_.front());
-    r1 = float(shapeR_.back());
+    if (!nModes_ || shapeR_.size() < 4 || shapePhi_.size() < 2) return;
     const size_t nr = shapeR_.size(), np = shapePhi_.size();
-    const auto place = [](const std::vector<double>& x, double at, size_t& k, double& f) {
-        k = 0;
-        while (k + 2 < x.size() && x[k + 1] <= at) ++k;
-        f = std::clamp((at - x[k]) / std::max(1e-9, x[k + 1] - x[k]), 0.0, 1.0);
-    };
+    // the joint: two rows a hair apart near the sleeve's wall
+    size_t joint = nr - 2;
+    for (size_t k = 0; k + 1 < nr; ++k)
+        if (shapeR_[k] > 116.0 && shapeR_[k + 1] - shapeR_[k] < 0.2) joint = k;
+    r[0] = float(shapeR_.front());
+    r[1] = float(shapeR_[joint]);
+    r[2] = float(shapeR_[joint + 1]);
+    r[3] = float(shapeR_.back());
     for (int m = 0; m < nModes_; ++m)
-        for (int j = 0; j < rows; ++j) {
+        for (int j = 0; j < inner + outer; ++j) {
+            const double at = j < inner ? r[0] + (r[1] - r[0]) * double(j) / double(inner - 1) : r[2] + (r[3] - r[2]) * double(j - inner) / double(std::max(outer - 1, 1));
             size_t a;
             double fa;
-            place(shapeR_, r0 + (r1 - r0) * double(j) / double(rows - 1), a, fa);
+            between(shapeR_, at, a, fa);
+            if (j == inner - 1) a = joint - 1, fa = 1.0;
+            if (j == inner) a = joint + 1 < nr - 1 ? joint + 1 : joint, fa = joint + 1 < nr - 1 ? 0.0 : 1.0;
             for (int i = 0; i < 64; ++i) {
                 size_t b;
                 double fb;
-                place(shapePhi_, shapePhi_.front() + (shapePhi_.back() - shapePhi_.front()) * double(i) / 63.0, b, fb);
+                between(shapePhi_, shapePhi_.front() + (shapePhi_.back() - shapePhi_.front()) * double(i) / 63.0, b, fb);
                 for (size_t c = 0; c < 2; ++c) {
                     const auto v = [&](size_t x, size_t y) { return double(vibrationData[shapeAt_ + ((size_t(m) * nr + x) * np + y) * 2 + c]); };
                     out.push_back(float((v(a, b) * (1 - fb) + v(a, b + 1) * fb) * (1 - fa) + (v(a + 1, b) * (1 - fb) + v(a + 1, b + 1) * fb) * fa));
@@ -615,33 +630,52 @@ void MotorRun::shapes(int rows, std::vector<float>& out, float& r0, float& r1) c
             }
         }
 }
+bool MotorRun::pull(int k, double& radial, double& along) const {
+    radial = along = 0.0;
+    if (!forceAt_ || omega_ <= 0.0) return false;
+    const size_t nt = vibTorque_.size(), nk = orders_.size() + 1, tooth = size_t(k & 1);
+    size_t i, j;
+    double fi, fj;
+    between(vibRpm_, rpm(), i, fi);
+    between(vibTorque_, gapTorque(), j, fj);
+    const double at = angle_ - 0.2617993877991494 * double(k / 2);
+    for (size_t o = 0; o < nk; ++o) {
+        const double e = o ? std::remainder(orders_[o - 1] * at, 6.283185307179586) : 0.0, c = std::cos(e), s = std::sin(e);
+        for (size_t d = 0; d < 2; ++d) {
+            const auto v = [&](size_t x, size_t y, size_t p) { return double(vibrationData[forceAt_ + (((x * nt + y) * nk + o) * 2 + tooth) * 4 + d * 2 + p]); };
+            double a[2];
+            for (size_t p = 0; p < 2; ++p) a[p] = (v(i, j, p) * (1 - fi) + v(i + 1, j, p) * fi) * (1 - fj) + (v(i, j + 1, p) * (1 - fi) + v(i + 1, j + 1, p) * fi) * fj;
+            (d ? along : radial) += a[0] * c - a[1] * s;
+        }
+    }
+    return true;
+}
 void MotorRun::sway(float* q, int stride) const {
     std::fill(q, q + 24 * stride, 0.0f);
     if (!nModes_ || omega_ <= 0.0) return;
     // the amplitudes at this speed and torque, between the solved ones
     const size_t nr = vibRpm_.size(), nt = vibTorque_.size(), nk = orders_.size(), nm = size_t(vibration["tables"]["amplitude"]["shape"][size_t(3)].number(nModes_));
-    const auto place = [](const std::vector<double>& x, double at, size_t& k, double& f) {
-        k = 0;
-        while (k + 2 < x.size() && x[k + 1] <= at) ++k;
-        f = x.size() > 1 ? std::clamp((at - x[k]) / std::max(1e-9, x[k + 1] - x[k]), 0.0, 1.0) : 0.0;
-    };
     size_t i, j;
     double fi, fj;
-    place(vibRpm_, rpm(), i, fi);
-    place(vibTorque_, gapTorque(), j, fj);
+    between(vibRpm_, rpm(), i, fi);
+    between(vibTorque_, gapTorque(), j, fj);
     const size_t i1 = std::min(i + 1, nr - 1), j1 = std::min(j + 1, nt - 1);
-    for (size_t k = 0; k < nk; ++k)
+    for (size_t k = 0; k < nk; ++k) {
+        double cs[24], sn[24];
+        for (int cell = 0; cell < 24; ++cell) {
+            const double e = std::remainder(orders_[k] * (angle_ - 0.2617993877991494 * cell), 6.283185307179586);
+            cs[cell] = std::cos(e);
+            sn[cell] = std::sin(e);
+        }
         for (int m = 0; m < nModes_; ++m) {
             double a[2];
             for (size_t c = 0; c < 2; ++c) {
                 const auto v = [&](size_t x, size_t y) { return double(vibrationData[amplitudeAt_ + (((x * nt + y) * nk + k) * nm + size_t(m)) * 2 + c]); };
                 a[c] = (v(i, j) * (1 - fi) + v(i1, j) * fi) * (1 - fj) + (v(i, j1) * (1 - fi) + v(i1, j1) * fi) * fj;
             }
-            for (int cell = 0; cell < 24; ++cell) {
-                const double e = std::remainder(orders_[k] * (angle_ - 0.2617993877991494 * cell), 6.283185307179586);
-                q[cell * stride + m] += float(a[0] * std::cos(e) - a[1] * std::sin(e));
-            }
+            for (int cell = 0; cell < 24; ++cell) q[cell * stride + m] += float(a[0] * cs[cell] - a[1] * sn[cell]);
         }
+    }
 }
 
 double MotorRun::phase(int k) const {
