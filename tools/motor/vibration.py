@@ -84,11 +84,13 @@ MATERIALS = {
     FILL: dict(name="insulation", E=0.1e3, nu=0.35, rho=1350e-12, length=D.STACK_L, loss=0.20, strain=True),
     WALL: dict(name="sleeve wall", E=70e3, nu=0.33, rho=2700e-12, length=_wall, loss=0.01),
     RIBS: dict(name="sleeve ribs", E=70e3, nu=0.33, rho=2700e-12, length=_wall - WET - 3.2, loss=0.01),
-    HOUSING: dict(name="housing", E=72e3, nu=0.33, rho=2680e-12, length=D.STACK_L, loss=0.01)}
+    HOUSING: dict(name="housing", E=72e3, nu=0.33, rho=2680e-12, length=D.STACK_L, loss=0.03)}       # bolted, on gaskets
 ENDS = 5.76 / 3.26                                                # copper of the whole winding over what lies in the slots: the end windings hang on
                                                                   # thin bars; in the slow modes they go along, at the breathing's 6 kHz they stay behind
 HOUSING_T = 7.7                                                   # mm: the barrel's 5.5 with its ribs spread out (median over the stack)
-WATER = dict(rho=1047e-12, K=2680.0, loss=0.01)                   # 50/50 water and glycol at 65 C; speed of sound 1600 m/s
+# 50/50 water and glycol at 65 C; speed of sound 1600 m/s. drag: the loss factor of its motion. Over the ribs the film is 35 um thin, three
+# and a half times the depth viscosity reaches at 4 kHz: there the loss factor is about 0.6, and an eighth of the motion is there (by hand)
+WATER = dict(rho=1047e-12, K=2680.0, loss=0.01, drag=0.08)
 # along the ring
 DOG = dict(k=1.0e5, n=2, r=(R_BORE + R_BORE - D.STATOR_LOCK["depth"]) / 2)      # N/mm for one screw
 ORING = dict(k=17.0 * 2 * pi * R_BORE, n=2, r=R_BORE, loss=0.3)                 # N/mm along the ring for one ring
@@ -337,7 +339,7 @@ class Ring:
         q = np.einsum("eq,qi,qj->eij", w, N, N)
         ij = (np.repeat(self.Tw, 6, 1).ravel(), np.tile(self.Tw, (1, 6)).ravel())
         g = 1 + 1j * WATER["loss"]
-        self.H = sp.csc_matrix((h.ravel() * WET / WATER["rho"], ij), shape=(nw, nw)).astype(complex)
+        self.H = sp.csc_matrix((h.ravel() * WET / WATER["rho"] * (1 + 1j * WATER["drag"]), ij), shape=(nw, nw))
         self.Q = sp.csc_matrix((q.ravel() * WET / (WATER["K"] * g), ij), shape=(nw, nw))
         rows, cols, vals = [], [], []
         ew, _ = self._edges(self.Tw, R_BORE, self.Pw)
@@ -1044,7 +1046,7 @@ ASSUMED = [
                      "0,5 GPa olsa (başka bir çalışmanın hesap değeri) dişler yarısından az sallanır, soluma frekansı %3 artar",
                   en="With it the bending frequencies of our wound stack fall within 5 % of those measured on a hairpin stator of the same diameter, slots and poles. It decides most how far the teeth sway: with 0.5 GPa (what another "
                      "work calculates with) they sway less than half as far, and the breathing frequency rises by 3 %"), source=HUANG["source"] + "; " + BARRI["source"]),
-    dict(what=dict(tr="Sönüm", en="Damping"), value="loss factor 0.02 in the stack, 0.20 in the insulation, 0.01 in copper and aluminium",
+    dict(what=dict(tr="Sönüm", en="Damping"), value="loss factor 0.02 in the stack, 0.20 in the insulation, 0.01 in copper and sleeve, 0.03 in the bolted housing, 0.08 in the moving water",
          why=dict(tr="Sarılmış bir çekiş statorunda soluma için kritik sönümün %1,1'i, eğilme için %0,6-1,8'i ölçüldü; bu sayılarla bizimki %1,3 verir. Rezonansın yüksekliği sönümle ters orantılıdır: yarısı olsa titreşim iki katına çıkar",
                   en="On a wound traction stator 1.1 % of critical was measured for the breathing and 0.6 to 1.8 % in bending; with these numbers ours comes to 1.3 %. A resonance's height goes with one over the damping: at half of it "
                      "the trembling is twice as large"), source=ISLAM["source"]),
