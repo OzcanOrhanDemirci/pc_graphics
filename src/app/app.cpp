@@ -636,13 +636,14 @@ int App::run(const Options& opt) {
                 if (part == "calis") { key(GLFW_KEY_ESCAPE); gallery(); continue; }
                 key(GLFW_KEY_2); wait(3.0); log("motor alan"); shot("motor_alan");
                 key(GLFW_KEY_X); wait(1.5); shot("motor_kesit_boyuna"); key(GLFW_KEY_X); key(GLFW_KEY_1); wait(0.5);
-                key(GLFW_KEY_0); wait(1.0); shot("motor_denetim"); key(GLFW_KEY_0); wait(0.5);
+                key(GLFW_KEY_0); wait(1.0); shot("motor_denetim"); wait(0.6); log("motor denetim");
+                for (int k = 0; k < 3; ++k) { key(GLFW_KEY_0); wait(0.2); }   // (its three pages, then closed)
                 for (int k = 1; k <= 14; ++k) {
                     key(GLFW_KEY_RIGHT); wait(2.6);
                     if (k == 7) { key(GLFW_KEY_3); wait(1.0); log("motor gerilme"); shot("motor_gerilme"); key(GLFW_KEY_1); wait(0.5); }
                     shot(std::string("motor_adim_") + (k < 10 ? "0" : "") + std::to_string(k));
                 }
-                log("motor acik");
+                wait(1.0); log("motor acik");
                 for (int k = 0; k < 20; ++k) { wheel(5.2f); wait(0.05); }
                 wait(3.5); shot("motor_toplandi");
             }
