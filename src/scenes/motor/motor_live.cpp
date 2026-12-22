@@ -37,16 +37,16 @@ public:
         i.number = "14";
         i.title = L("Motor", "Motor");
         i.subtitle = L("Elektrikli bir arabayı yürüten motor, parça parça", "The motor that drives an electric car, piece by piece");
-        i.description = L("Fare tekerleği motoru bir ustanın söktüğü sırayla parçalarına ayırır. Boşluk tuşu onu hangi hâldeyse öyle çalıştırır: parçalar "
-                          "döner, titrer, ısınır ve baktığın parça ne yaşadığını söyler. Alan, gerilme, ısı ve titreşim hesaplanıp metalin üstünde gösterilir.",
-                          "The mouse wheel takes the motor apart in the order a mechanic would. Space runs it in whatever state it is: the pieces turn, vibrate "
-                          "and warm, and the one you look at says what it goes through. Field, stress, heat and vibration are computed and shown on the metal.");
+        i.description = L("Kendi tasarımımız, hiç üretilmedi. Fare tekerleği onu bir ustanın söktüğü sırayla parçalarına ayırır, Boşluk tuşu hangi hâldeyse öyle "
+                          "çalıştırır: parçalar döner, titrer, ısınır. Alan, gerilme, ısı ve titreşim hesaplanıp metalin üstünde gösterilir.",
+                          "Our own design, never built. The mouse wheel takes it apart in the order a mechanic would, Space runs it in whatever state it is: the "
+                          "pieces turn, vibrate and warm. Field, stress, heat and vibration are computed and shown on the metal.");
         i.details = {
             {L("Ölçüden kurulan parçalar", "Parts built from dimensions"),
              L("Hazır model yok: her parça ölçülerinden kodla kurulur. Rulman ölçüleri, cıvatalar ve kama dişleri standartlardan gelir, "
-               "geri kalanı kendi tasarımımızdır. Hiçbir üreticinin motoru değildir.",
+               "geri kalanı kendi tasarımımızdır. Hiçbir üreticinin motoru değildir ve hiç üretilmedi.",
                "There is no ready-made model: every part is built in code from its dimensions. Bearings, bolts and the spline follow their standards, "
-               "the rest is our own design. It is no manufacturer's motor.")},
+               "the rest is our own design. It is no manufacturer's motor and was never built.")},
             {L("Takım izleri", "Tool marks"),
              L("Bir yüzey doku resmi taşımaz, nasıl işlendiğini bilir: tornanın ilerlemesini, takımın uç yarıçapını, frezenin yolunu. İz, bakılan "
                "noktada bunlardan hesaplanır ve pikselin kapladığı alana göre süzülür; ne kadar yaklaşılırsa yaklaşılsın keskin kalır.",
@@ -593,8 +593,8 @@ public:
         const int k = stage();
         std::string head, name, note, second;
         if (k < 0) {
-            name = L("Elektrikli arabayı yürüten motor", "The motor that drives an electric car");
-            note = intro_ < 6.0f ? L("Ön aksta, iki tekerleğin arasında durur.", "It sits on the front axle, between the two wheels.")
+            name = L("Bir elektrikli araba motoru", "An electric car's motor");
+            note = intro_ < 6.0f ? L("Kendi tasarımımız, hiç üretilmedi. Ön aksta, iki tekerleğin arasında durur.", "Our own design, never built. It sits on the front axle, between the two wheels.")
                                  : L("Boşluk tuşu motoru çalıştırır. Fare tekerleği onu parçalarına ayırır; çalışırken de.", "Space runs the motor. The mouse wheel takes it apart, also while it runs.");
         } else {
             head = std::to_string(k + 1) + " / " + std::to_string(a_.seq.stages.size());
