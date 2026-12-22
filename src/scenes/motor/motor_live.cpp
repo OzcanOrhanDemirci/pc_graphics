@@ -151,10 +151,10 @@ public:
                         std::replace(s.begin(), s.end(), '.', ',');
                         return s;
                     };
-                    map_.note[0] = "Hafif yükte iyimser: aynı yöntem, ölçülmüş bir Prius motorunun verimini ağır yükte " + trNum(heavy) + ", hafif yükte " + trNum(light) + " puan fazla buldu. Hafif yükte eksik kalan, her hızda aynı " +
-                                   trNum(rest) + " Nm'lik bir sürtünme; nedenini bilmiyoruz. Eviricinin frekansı 10 kHz sayıldı (0 tuşu).";
-                    map_.note[1] = "It flatters at light load: the same method put a measured Prius motor's efficiency " + enNum(heavy) + " points too high at heavy load and " + enNum(light) + " at light load. What is missing there is a drag of " +
-                                   enNum(rest) + " Nm, the same at every speed; we do not know its cause. The inverter is taken as switching at 10 kHz (key 0).";
+                    map_.note[0] = "Hafif yükte iyimser: aynı yöntem, ölçülmüş bir Prius motorunun verimini ağır yükte " + trNum(heavy) + ", hafif yükte " + trNum(light) + " puan fazla buldu. Eksik kalan, " + trNum(rest) +
+                                   " Nm'lik bir sürtünme gibi her hızda aynı; nedenini bilmiyoruz. Motorun elektroniği akımı saniyede 10.000 kez açıp kapıyor sayıldı (0 tuşu).";
+                    map_.note[1] = "It flatters at light load: the same method put a measured Prius motor's efficiency " + enNum(heavy) + " points too high at heavy load and " + enNum(light) + " at light load. What is missing acts like a drag of " +
+                                   enNum(rest) + " Nm, the same at every speed; we do not know its cause. The drive is taken to switch 10,000 times a second (key 0).";
                 }
             a_.pose(0.0f, 0.0f, true);
             a_.bakeRoom();
@@ -643,7 +643,10 @@ public:
         const float fade = v || tells ? 1.0f : k < 0 ? 1.0f : std::clamp(1.6f - 0.1f * sinceWheel_, 0.55f, 1.0f);
         const ui::TextStyle ts = theme::serif(S, 34.0f, ui::withAlpha(theme::text(), fade)), ns = theme::body(S, ui::withAlpha(theme::text(), 0.74f * fade)),
                             hs = theme::mono(S, 16.0f, ui::withAlpha(ui::hex(info_.accent), fade));
-        const float w = std::min(S(second.empty() ? 980.0f : v == 5 ? 1160.0f : 1180.0f), o.view.w * 0.52f);
+        float w = std::min(S(second.empty() ? 980.0f : v == 5 ? 1160.0f : 1180.0f), o.view.w * 0.52f);
+        for (const ui::Rect& p : o.panels)   // (centred, and clear of the panel at the left)
+            if (p.x < o.view.x + 0.3f * o.view.w && p.y + p.h > bottom - S(200.0f)) w = std::min(w, 2.0f * (cx - p.x - p.w - S(28.0f)));
+        w = std::max(w, S(480.0f));
         const float n1 = ui::measureWrapped(w, note, ns, 1.35f), nh = n1 + (second.empty() ? 0.0f : ui::measureWrapped(w, second, ns, 1.35f) + S(2.0f)), y = bottom - S(64.0f) - nh;
         const float tw = ui::measure(name, ts), hw = head.empty() ? 0.0f : ui::measure(head, hs) + S(18.0f);
         // (a section holds bright metal right behind the words: more shade there)
@@ -736,14 +739,16 @@ public:
         const bool cut = r.cutBack();
         if (cut) {
             const MotorRun::Strain h = r.holding();
-            if (h.share > 0.0) s += big(h.name[lang]) + " " + say(h.value, 0) + L(" °C, sınırı ", " °C, limit ") + say(h.limit, 0) + L(": motorun elektroniği gücü kısıyor. ", ": the drive cuts the power back. ");
-            // on a hill, what it bore before that: the magnets warm for many minutes, and a real road ends some time
-            const RunDuty& road = r.duties[size_t(r.duty)];
-            if (road.grade > 0.0 && r.lasted() > 90.0) {
+            if (h.share > 0.0 && d.grade > 0.0 && r.lasted() > 90.0) {
+                // a hill it bore for many minutes, till its heat ended it: one sentence for whoever has never heard of a motor's limits,
+                // and nothing before it (the power goes to the quieter line)
                 const std::string min = say(std::round(r.lasted() / 60.0), 0), up = say(std::round(r.climbed() / 100.0) * 100.0, 0), now = say(std::round(r.kmh()), 0);
-                s += lang ? "It bore this hill for " + min + " minutes, a climb of " + up + " metres; now it goes up at " + now + " km/h. "
-                          : "Bu yokuşa " + min + " dakika dayandı: " + up + " metre tırmanış. Şimdi saatte " + now + " kilometreyle çıkıyor. ";
-            }
+                s = lang ? "The car climbed " + up + " metres in " + min + " minutes; then " + h.name[1] + " grew too hot and the motor cut its power to protect itself: now " + now + " km/h. "
+                         : "Araba " + min + " dakikada " + up + " metre tırmandı; " + h.name[0] + " fazla ısınınca motor kendini korumak için gücünü kıstı, yokuşu artık saatte " + now + " kilometreyle çıkıyor. ";
+                figures.resize(figures.size() - 2);
+                figures += ", " + say(r.value("kW"), 0) + " kW; " + h.name[lang] + " " + say(h.value, 0) + L(" °C (sınırı ", " °C (limit ") + say(h.limit, 0) + "). ";
+            } else if (h.share > 0.0)
+                s += big(h.name[lang]) + " " + say(h.value, 0) + L(" °C, sınırı ", " °C, limit ") + say(h.limit, 0) + L(": motorun elektroniği gücü kısıyor. ", ": the drive cuts the power back. ");
         }
         // a view of its own says what it shows; the metal says what is nearest its limit
         const int v = a_.R.params.view;
