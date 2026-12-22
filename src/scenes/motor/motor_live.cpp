@@ -6,6 +6,7 @@
 #include "app/scene.h"
 #include "app/theme.h"
 #include "scenes/motor/motor_app.h"
+#include "scenes/motor/motor_map.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -85,6 +86,7 @@ public:
                     {L("Boşluk", "Space"), L("Motoru çalıştır, durdur; parçalar nerede olursa olsun", "Run the motor, stop it, wherever its pieces are")},
                     {"Y", L("Yol: şehir, otoyol, yokuş, son hız, tam yük", "Road: town, motorway, hill, top speed, full load")},
                     {"PgUp|PgDn", L("Ağır çekim: daha yavaş, daha hızlı", "Slow motion: slower, faster")},
+                    {"V", L("Verim haritası: elektriğin ne kadarı harekete dönüşüyor", "Efficiency map: how much of the electricity becomes motion")},
                     {"1|2|3|4|5", L("Metal, manyetik alan, gerilme, sıcaklık, titreşim", "Metal, magnetic field, stress, temperature, vibration")},
                     {"0", L("Hesabın doğrulaması ve varsayımları", "The computation's checks and assumptions")},
                     {"X", L("Kesit: eksene dik, eksen boyunca, çeyrek, yok", "Section: across, along, a quarter, none")},
@@ -136,6 +138,20 @@ public:
         default:
             a_.applyLook();
             a_.loadPhysics();
+            map_.make(a_.run);
+            for (const Json& page : a_.checks)
+                for (const Json& c : page["checks"].items) {
+                    if (c["id"].text() != "prius_map_loss") continue;
+                    const double heavy = c["regions"]["heavy_gt_200Nm"]["eff_pts"]["mean"].number(), light = c["regions"]["light_le_40Nm"]["eff_pts"]["mean"].number();
+                    const auto trNum = [](double v) {
+                        std::string s = std::to_string(std::round(v * 10.0) / 10.0).substr(0, 3);
+                        std::replace(s.begin(), s.end(), '.', ',');
+                        return s;
+                    };
+                    map_.note[0] = "Hafif yükte iyimser olabilir: aynı yöntem, ölçülmüş bir Prius motorunun verimini hafif yükte " + trNum(light) + ", ağır yükte " + trNum(heavy) + " puan fazla buldu (0 tuşu).";
+                    map_.note[1] = "It may flatter at light load: the same method put a measured Prius motor's efficiency " + std::to_string(light).substr(0, 3) + " points too high at light load, " +
+                                   std::to_string(heavy).substr(0, 3) + " at heavy load (key 0).";
+                }
             a_.pose(0.0f, 0.0f, true);
             a_.bakeRoom();
             if (!a_.setDlss(true)) std::fprintf(stderr, "motor: DLSS-RR: %s\n", a_.R.dlssError.c_str());
@@ -243,6 +259,7 @@ public:
                 led_ = led_ || length(vel_) < 1.0f;
             }
             if (e.id == "run") toggleRun();
+            if (e.id == "map") showMap_ = !showMap_;
             if (e.id == "duty" && e.item >= 0) a_.run.take(std::min(e.item, int(a_.run.duties.size()) - 1));
             if (e.id == "slow") (a_.R.params.view == 4 ? slowTremble_ : slowTurn_) = tidy(100.0 * std::pow(200.0, double(e.value)));
             if (e.id == "checks") showChecks_ = showChecks_ < int(a_.checks.size()) ? showChecks_ + 1 : 0;
@@ -257,6 +274,7 @@ public:
             host.captureMouse(look_);
         }
         if (in.pressed(GLFW_KEY_R)) home();
+        if (in.pressed(GLFW_KEY_V) && map_.ok()) showMap_ = !showMap_;
         if (in.pressed(GLFW_KEY_X)) setCut((a_.cut + 1) % 4);
         if (in.pressed(GLFW_KEY_0)) showChecks_ = showChecks_ < int(a_.checks.size()) ? showChecks_ + 1 : 0;
         for (int k = 0; k < 5; ++k)
@@ -296,6 +314,10 @@ public:
 
         window(dt);
         a_.pose(u_, angle_);
+        map_.follow(a_.run, dt);
+        mapIn_ += ((showMap_ ? 1.0f : 0.0f) - mapIn_) * (1.0f - std::exp(-dt * 4.0f));
+        cursor_[0] = in.mouseX;
+        cursor_[1] = in.mouseY;
         move(host, in, dt, u_ != before);
         // the numbers on the screen are read, not watched: renewed four times a second
         sinceRead_ += dt;
@@ -374,6 +396,13 @@ public:
                 if (field && a_.cut == 2) e2 = make_float3(-60.0f, 1240.0f, 640.0f), a2 = make_float3(5.0f, 1150.0f, 0.0f);   // along the axis: from the side
                 e += (e2 - e) * showing_;
                 at += (a2 - at) * showing_;
+            }
+            if (mapIn_ > 0.001f) {
+                // the map takes the left of the picture: the motor moves over to the right of it, and a little away
+                const float dist = length(at - e), open = std::clamp(u_ / 6.0f, 0.0f, 1.0f);
+                const float3 f = (at - e) * (1.0f / std::max(dist, 1.0f)), rt = normalize(cross(f, make_float3(0.0f, 1.0f, 0.0f)));
+                at -= rt * (dist * 0.205f * mapIn_);
+                e -= f * (dist * (0.06f + 0.24f * showing_ + 0.30f * open) * mapIn_);
             }
             const bool asked = wheelMoves || !in.pressedKeys.empty() || in.leftClicked || !in.events.empty();
             if (intro_ < kIntro && asked) {
@@ -592,10 +621,21 @@ public:
             const ui::TextStyle fs = theme::body(S, ui::withAlpha(theme::text(), 0.52f * fade));
             ui::textWrapped(cx - 0.5f * std::min(w, ui::measure(second, fs)), y + S(10.0f) + n1, w, second, fs, 1.35f);
         }
-        card(o, S, lang);
+        if (!mapOver()) card(o, S, lang);
         scale(o, S);
         legend(o, S);
+        if (mapIn_ > 0.01f) {
+            // from the top of the picture down to the panel of the controls
+            float top = o.view.y + S(36.0f), under = o.view.y + 0.52f * o.view.h;
+            for (const ui::Rect& p : o.panels)
+                if (p.x < o.view.x + 0.3f * o.view.w && p.y > o.view.y + 0.3f * o.view.h) under = p.y - S(16.0f);
+            const float h = std::max(S(560.0f), under - top);
+            map_.draw({o.view.x + S(36.0f), top, std::min(S(940.0f), 0.42f * o.view.w), h}, S, a_.run, mapIn_, look_ ? nullptr : cursor_);
+        }
     }
+    // the map covers the left of the picture: what stood there moves to the right, where the card is otherwise
+    bool mapOver() const { return mapIn_ > 0.35f; }
+    float keyX(const app::Overlay& o, const theme::Scale& S) const { return mapOver() ? o.view.x + o.view.w - S(400.0f) : o.view.x + S(52.0f); }
 
     // a number as it is said: thousands apart, no more places than it needs
     static std::string say(double v, int digits) {
@@ -695,7 +735,7 @@ public:
         else if (turns) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı gerçek hızında izliyorsun. ", " times slowed and the warming in true time. ");
         else if (r.rate() > 1.05) s += L("Soğumayı ", "You see the cooling ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
         if (a_.cut == 3 && ownCut_ && a_.runShown > 0.05f && sinceCut_ < 9.0f) s += L("İçi görünsün diye duran parçalardan bir çeyrek kesildi. ", "A quarter of what stands still is cut away to show the inside. ");
-        else if (a_.working() && cardAlpha_ < 0.1f && look_ && u_ <= 4.6f) s += L("Bir parçanın ne yaşadığını okumak için ona bak.", "Look at a piece to read what it goes through.");
+        else if (a_.working() && cardAlpha_ < 0.1f && look_ && !showMap_ && u_ <= 4.6f) s += L("Bir parçanın ne yaşadığını okumak için ona bak.", "Look at a piece to read what it goes through.");
         if (u_ > 4.6f && a_.working()) s += L("Her parça, takılıyken yaşayacağını yaşıyor.", "Every piece goes through what it would in the assembled motor.");
         runClock_ = s;
         // the card's live numbers
@@ -742,8 +782,8 @@ public:
     void legend(const app::Overlay& o, const theme::Scale& S) {
         if (a_.R.params.view != 0 || a_.runShown < 0.05f) return;
         const int lang = app::lang() == app::Lang::TR ? 0 : 1;
-        const float al = std::min(1.0f, a_.runShown), x = o.view.x + S(52.0f);
-        float y = o.view.y + S(190.0f);
+        const float al = std::min(1.0f, a_.runShown), x = mapOver() ? o.view.x + o.view.w - S(keyW_ + 58.0f) : keyX(o, S);
+        float y = o.view.y + S(mapOver() ? 232.0f : 190.0f);
         const ui::TextStyle t = theme::small(S, ui::withAlpha(theme::text(), 0.72f * al)), f = theme::small(S, ui::withAlpha(theme::text(), 0.95f * al));
         struct Row {
             ui::Color c;
@@ -824,6 +864,10 @@ public:
         float ah = 0.0f;
         for (const std::string& a : as) ah += ui::measureWrapped(inner, "•  " + a, txt, 1.3f) + S(3.0f);
         h += (as.empty() ? 0.0f : S(44.0f) + ah) + pad;
+        // the efficiency's page shows every measured point beside ours, in the map's own colours
+        const Json& dots = page["map"];
+        const float dotsH = dots.isNull() ? 0.0f : S(352.0f);
+        h += dotsH;
         // too tall for the screen: the whole page a little smaller
         const float room = o.view.h - 60.0f * o.scale;
         if (h > room && S(1.0f) > 0.62f * o.scale) {
@@ -874,6 +918,34 @@ public:
             if (!brief) ui::textWrapped(sx, t + S(4.0f) + kh, sw, source(r), src, 1.25f, 2);
             yy += rh[i];
         }
+        if (dotsH > 0.0f) {
+            ui::rect({x + pad, yy, inner, 1.0f}, theme::hairline());
+            const auto &rpm = dots["rpm"].items, &nm = dots["torque_Nm"].items;
+            const float gap = S(56.0f), dw = 0.5f * (inner - gap), top = yy + S(48.0f), dh = dotsH - S(100.0f);
+            for (int side = 0; side < 2; ++side) {
+                const auto& e = dots[side ? "ours_eff" : "measured_eff"].items;
+                const float dx = x + pad + float(side) * (dw + gap) + S(44.0f), pw = dw - S(44.0f);
+                double best = 0.0;
+                for (const Json& q : e) best = std::max(best, q.number());
+                const std::string say_ = lang ? theme::num(best, 1) + "%" : "%" + theme::num(best, 1);
+                ui::text(dx, yy + S(14.0f), side ? L("Aynı noktalar, bizim yöntemimizle", "The same points by our method") : L("Oak Ridge'in ölçtüğü 428 nokta; açık renk: az kayıp", "The 428 points Oak Ridge measured; pale: little is lost"), name);
+                const std::string b = L("en iyisi ", "best ") + say_;
+                ui::text(dx + pw - ui::measure(b, txt), yy + S(17.0f), b, txt);
+                const auto X = [&](double r) { return dx + pw * float(r / 6200.0); };
+                const auto Y = [&](double t) { return top + dh * (1.0f - float(t / 400.0)); };
+                for (int t = 0; t <= 400; t += 100) {
+                    ui::rect({dx, Y(t) - 0.5f, pw, 1.0f}, ui::hex(0xFFFFFF, t ? 0.06f : 0.22f));
+                    if (t == 400) ui::text(dx - S(8.0f) - ui::measure("Nm", src), Y(t) - S(26.0f), "Nm", src);
+                    ui::text(dx - S(8.0f) - ui::measure(std::to_string(t), src), Y(t) - S(8.0f), std::to_string(t), src);
+                }
+                for (int r = 0; r <= 6000; r += 2000) {
+                    const std::string q = say(r, 0) + (r == 6000 ? L(" d/dk", " rpm") : "");
+                    ui::text(X(r) - (r == 6000 ? ui::measure(q, src) - S(20.0f) : 0.5f * ui::measure(q, src)), top + dh + S(8.0f), q, src);
+                }
+                for (size_t i = 0; i < e.size(); ++i) ui::circle(X(rpm[i].number()), Y(nm[i].number()), S(5.2f), MotorMap::shade(e[i].number()));
+            }
+            yy += dotsH;
+        }
         if (!as.empty()) {
             ui::rect({x + pad, yy, inner, 1.0f}, theme::hairline());
             ui::text(x + pad, yy + S(14.0f), L("Varsaydıklarımız", "What we assumed"), cap);
@@ -901,7 +973,7 @@ public:
         }
         const float top = v == 1 ? a_.R.params.bTop : v == 3 ? a_.R.params.heatHi : a_.R.params.sTop, low = v == 3 ? a_.R.params.heatLo : 0.0f;
         const std::string unit = v == 1 ? "T" : v == 3 ? "°C" : "MPa";
-        const float w = S(20.0f), h = S(360.0f), x = o.view.x + S(52.0f), y = o.view.y + S(232.0f);   // clear of the panel below
+        const float w = S(20.0f), h = S(v == 1 ? 290.0f : 360.0f), x = keyX(o, S), y = o.view.y + S(mapOver() ? 296.0f : 232.0f);   // clear of the panel below
         const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text());
         const std::string head = v == 1 ? L("Manyetik alanın gücü", "Strength of the magnetic field") : v == 3 ? L("Sıcaklık", "Temperature") : L("Sac ne kadar zorlanıyor (von Mises)", "Strain on the sheet (von Mises)"),
                           ours = v == 1 ? L("bizim hesabımız, 2B sonlu elemanlar", "our computation, 2D finite elements") : v == 3 ? L("bizim hesabımız, ısı ağı", "our computation, a heat network") : L("bizim hesabımız, düzlem gerilme", "our computation, plane stress");
@@ -930,7 +1002,7 @@ public:
             const bool over = v == 3 && i == steps && a_.run.hottest().value > top + 0.5;
             ui::text(x + w + S(13.0f), yy - S(10.0f), (over ? "≥ " : "") + theme::num(q, v == 1 ? 1 : 0) + (i == steps ? " " + unit : ""), tick);
         }
-        if (steps * every < top - low - 0.02f * (top - low)) ui::text(x + w + S(13.0f), y - S(8.0f), "> " + theme::num(v == 3 ? std::round(top) : top, v == 1 ? 1 : 0), tick);
+        if ((top - low - steps * every) / (top - low) * h > S(17.0f)) ui::text(x + w + S(13.0f), y - S(8.0f), "> " + theme::num(v == 3 ? std::round(top) : top, v == 1 ? 1 : 0), tick);
         if (v == 2) {
             // where this steel yields
             const float sy = float(a_.stressInfo["yield_MPa"]["minimum"].number()), yy = y + h * (1.0f - sy / top);
@@ -969,7 +1041,7 @@ public:
     }
     // the trembling's: two colours about nought, micrometres as they are, and how much the picture enlarges them
     void sway(const app::Overlay& o, const theme::Scale& S) {
-        const float top = a_.R.params.bendTop, w = S(20.0f), h = S(300.0f), x = o.view.x + S(52.0f), y = o.view.y + S(262.0f);
+        const float top = a_.R.params.bendTop, w = S(20.0f), h = S(300.0f), x = keyX(o, S), y = o.view.y + S(mapOver() ? 326.0f : 262.0f);
         const ui::TextStyle tick = theme::mono(S, 15.0f, theme::muted()), title = theme::small(S, theme::text()), faint = theme::small(S, theme::faint());
         backing(S, x, y - S(88.0f), ui::measure(L("Titreşim: ortalama yerinden ne kadar oynuyor", "Vibration: how far it leaves its mean place"), title), h + S(96.0f));
         const int n = 90;
@@ -1162,6 +1234,14 @@ public:
                 s.controls.push_back(q);
             }
         }
+        if (map_.ok()) {
+            app::Control m;
+            m.kind = app::Control::Kind::Button;
+            m.id = "map";
+            m.text = showMap_ ? L("Haritayı kapat", "Close the map") : L("Verim haritası", "Efficiency map");
+            m.keys = "V";
+            s.controls.push_back(m);
+        }
         if (!a_.checks.empty()) {
             app::Control d;
             d.kind = app::Control::Kind::Button;
@@ -1210,6 +1290,7 @@ public:
         if (res_) cudaGraphicsUnregisterResource(res_);
         res_ = nullptr;
         if (tex_ && glfwGetCurrentContext()) glDeleteTextures(1, &tex_);
+        if (glfwGetCurrentContext()) map_.release();
         tex_ = 0;
         texReady_ = false;
         a_.release();
@@ -1239,6 +1320,9 @@ private:
     };
     std::string runName_, runNote_, runClock_, cardSay_;
     std::vector<Live> cardLive_;
+    MotorMap map_;                                       // the map of efficiency, opened over the left of the picture
+    bool showMap_ = false;
+    float mapIn_ = 0.0f, cursor_[2] = {0.0f, 0.0f};
     int cardRead_ = -1;
     float sinceRead_ = 1.0f;
     bool led_ = true, gliding_ = false;

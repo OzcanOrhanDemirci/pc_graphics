@@ -607,6 +607,23 @@ int App::run(const Options& opt) {
                 key(GLFW_KEY_ESCAPE); gallery();
                 continue;
             }
+            if (infos_[s].id == "motor" && part == "harita") {
+                // the map of efficiency beside the running motor, on every road, braking, under the free cursor, over the
+                // motor laid out (--autotest-only motor/harita)
+                running(); wait(1.0); key(GLFW_KEY_V); wait(0.5); key(GLFW_KEY_SPACE);
+                wait(2.4); shot("motor_harita_kalkis"); wait(9.0); log("motor harita"); shot("motor_harita_yokus");
+                key(GLFW_KEY_Y); wait(16.0); shot("motor_harita_sonhiz"); key(GLFW_KEY_Y); wait(14.0); shot("motor_harita_tam_yuk");
+                key(GLFW_KEY_Y); wait(2.2); shot("motor_harita_fren"); wait(12.0); shot("motor_harita_sehir");
+                key(GLFW_KEY_Y); wait(9.0); shot("motor_harita_otoyol");
+                key(GLFW_KEY_5); wait(4.0); shot("motor_harita_titresim"); key(GLFW_KEY_4); wait(4.0); shot("motor_harita_sicaklik"); key(GLFW_KEY_1);
+                for (int k = 1; k <= 14; ++k) { key(GLFW_KEY_RIGHT); wait(0.6); }
+                wait(5.0); shot("motor_harita_ortada");
+                key(GLFW_KEY_TAB); mouse(0.17f, 0.24f); wait(0.4); shot("motor_harita_imlec"); key(GLFW_KEY_TAB);
+                for (int k = 0; k < 3; ++k) { key(GLFW_KEY_0); wait(0.4); }
+                shot("motor_denetim_verim"); key(GLFW_KEY_0); wait(0.2); key(GLFW_KEY_0); wait(0.4);
+                key(GLFW_KEY_ESCAPE); gallery();
+                continue;
+            }
             running(); wait(5.0); log(infos_[s].id); shot(infos_[s].id + "_arayuz");
             key(GLFW_KEY_F1); wait(0.5); shot(infos_[s].id + "_yardim"); key(GLFW_KEY_F1);
             if (infos_[s].id == "altinsaat") { key(GLFW_KEY_SPACE); wait(6.0); log("altinsaat canli"); shot("altinsaat_canli"); }
@@ -631,13 +648,13 @@ int App::run(const Options& opt) {
                 wait(12.0); log("motor tam yuk"); shot("motor_calis_tam_yuk");
                 key(GLFW_KEY_SPACE); wait(1.5); shot("motor_calis_duruyor"); wait(5.0); shot("motor_calis_soguyor");
                 key(GLFW_KEY_R); wait(4.0);
-                for (int k = 1; k <= 3; ++k) { key(GLFW_KEY_0); wait(0.8); shot("motor_denetim_" + std::to_string(k)); }
+                for (int k = 1; k <= 4; ++k) { key(GLFW_KEY_0); wait(0.8); shot("motor_denetim_" + std::to_string(k)); }
                 key(GLFW_KEY_0); wait(0.4);
                 if (part == "calis") { key(GLFW_KEY_ESCAPE); gallery(); continue; }
                 key(GLFW_KEY_2); wait(3.0); log("motor alan"); shot("motor_alan");
                 key(GLFW_KEY_X); wait(1.5); shot("motor_kesit_boyuna"); key(GLFW_KEY_X); key(GLFW_KEY_1); wait(0.5);
                 key(GLFW_KEY_0); wait(1.0); shot("motor_denetim"); wait(0.6); log("motor denetim");
-                for (int k = 0; k < 3; ++k) { key(GLFW_KEY_0); wait(0.2); }   // (its three pages, then closed)
+                for (int k = 0; k < 4; ++k) { key(GLFW_KEY_0); wait(0.2); }   // (its four pages, then closed)
                 for (int k = 1; k <= 14; ++k) {
                     key(GLFW_KEY_RIGHT); wait(2.6);
                     if (k == 7) { key(GLFW_KEY_3); wait(1.0); log("motor gerilme"); shot("motor_gerilme"); key(GLFW_KEY_1); wait(0.5); }

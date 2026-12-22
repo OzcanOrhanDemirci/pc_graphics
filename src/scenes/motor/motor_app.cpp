@@ -1,6 +1,7 @@
 #include "scenes/motor/motor_app.h"
 
 #include "core/image_io.h"
+#include "scenes/motor/motor_map.h"
 
 #include <algorithm>
 #include <chrono>
@@ -233,7 +234,7 @@ void MotorApp::loadPhysics() {
     Json::load(dir + "field.json", fieldInfo);
     Json::load(dir + "stress.json", stressInfo);
     checks.clear();
-    for (const char* n : {"dogrulama", "dogrulama_isi", "dogrulama_titresim"}) {
+    for (const char* n : {"dogrulama", "dogrulama_isi", "dogrulama_verim", "dogrulama_titresim"}) {
         Json c;
         if (Json::load(root + "/docs/motor/" + n + ".json", c) && !c["checks"].items.empty()) checks.push_back(std::move(c));
     }
@@ -941,6 +942,31 @@ static int film(MotorApp& a, const std::string& file, const std::string& out, in
     return 0;
 }
 
+// the map of efficiency without a card: its best place, the roads on it, what the heat lets it hold for ever
+static int testMap(const std::string& root) {
+    MotorRun r;
+    r.load(root, root + "/assets/motor/gen/");
+    MotorMap m;
+    const auto t0 = std::chrono::steady_clock::now();
+    m.make(r);
+    if (!m.ok()) {
+        std::printf("no map: %s\n", r.missing.c_str());
+        return 1;
+    }
+    std::printf("made in %.2f s; best %.2f %% at %.0f rpm, %.0f Nm\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), m.best().eff, m.best().rpm, m.best().nm);
+    for (const RunDuty& d : r.duties) {
+        double rpm, nm, loss = 0.0;
+        r.steadyPlace(d, rpm, nm);
+        const double e = m.efficiency(rpm, nm, &loss), back = m.efficiency(rpm, -nm);
+        std::printf("%-8s %6.0f rpm %6.1f Nm  %5.2f %%  loss %6.0f W  braking as hard %5.2f %%\n", d.id.c_str(), rpm, nm, e, loss, back);
+    }
+    std::printf("   rpm   most  held for ever (Nm, kW, by)          least  held braking\n");
+    for (const MotorRun::Lasting& l : m.lasting())
+        std::printf("%6.0f %6.1f %6.1f %6.1f %-12s %6.1f %6.1f %6.1f %-12s\n", l.rpm, m.most(l.rpm), l.nm[0], l.nm[0] * l.rpm / 9549.3, l.by[0].c_str(), m.least(l.rpm), l.nm[1], l.nm[1] * l.rpm / 9549.3,
+                    l.by[1].c_str());
+    return 0;
+}
+
 // the motor at work without a card: each duty from standing, what it asks and how warm it gets, on standard output
 static int testRun(const std::string& root) {
     MotorRun r;
@@ -1052,6 +1078,7 @@ int runMotorCli(int argc, char** argv) {
             runWhat = id;
         } else if (k == "--stopped") runOut = float(std::atof(arg()));   // .. then the button once more, this many seconds seen
         else if (k == "--run-test") runTest = true;
+        else if (k == "--map-test") return testMap(a.root);
         else if (k == "--cut") a.cut = std::atoi(arg());
         else if (k == "--cutat") a.cutAt = float(std::atof(arg()));
         else if (k == "--guided") guided = true;   // the sequence's own eye at this place in it

@@ -89,10 +89,11 @@ void main() {
     if (uBorder > 0.0) cover *= 1.0 - clamp(0.5 - (d + uBorder), 0.0, 1.0);
     vec4 c = vColor;
     if (uMode == 1) {
-        vec3 t = texture2D(uTex, vUV).rgb;
+        vec4 q = texture2D(uTex, vUV);
+        vec3 t = q.rgb;
         float l = dot(t, vec3(0.2126, 0.7152, 0.0722));
         t = mix(vec3(l), t, uAdj.y) * uAdj.x;
-        c = vec4(t * vColor.rgb, vColor.a);
+        c = vec4(t * vColor.rgb, vColor.a * mix(1.0, q.a, uAdj.z));
     }
     gl_FragColor = vec4(c.rgb, c.a * cover);
 }
@@ -591,6 +592,18 @@ void image(const Image& im, const Rect& r, float radius, float alpha, float zoom
     use(1, 0.5f * r.w, 0.5f * r.h, radius);
     const Color c{1, 1, 1, alpha};
     quad(r, 0.0f, c, c, c, c, u0, v0, u0 + uw, v0 + vh);
+    gl::Uniform4f(g_prog.adj, 1.0f, 1.0f, 0.0f, 0.0f);
+    glDisable(GL_TEXTURE_2D);
+}
+
+void imageClear(const Image& im, const Rect& r, float alpha) {
+    if (!im.valid() || r.w <= 0 || r.h <= 0) return;
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, im.tex);
+    gl::Uniform4f(g_prog.adj, 1.0f, 1.0f, 1.0f, 0.0f);
+    use(1, 0.5f * r.w, 0.5f * r.h, 0.0f);
+    const Color c{1, 1, 1, alpha};
+    quad(r, 0.0f, c, c, c, c, 0.0f, 0.0f, 1.0f, 1.0f);
     gl::Uniform4f(g_prog.adj, 1.0f, 1.0f, 0.0f, 0.0f);
     glDisable(GL_TEXTURE_2D);
 }

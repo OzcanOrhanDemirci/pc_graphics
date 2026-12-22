@@ -63,7 +63,11 @@ public:
     // one step of h seconds; watts: each source's name with its power
     void step(double h, double rpm, const std::map<std::string, double>& watts);
     void settle(double rpm, const std::map<std::string, double>& watts);   // as warm as it gets
-    double probe(const std::string& name) const;              // NaN: unknown
+    // the same worked out directly, for any losses at this speed (the network is linear in them): out[0] every node's
+    // temperature without any loss, out[1 + k] what one watt of names[k] adds to it. False: it has no answer
+    bool settled(double rpm, const std::vector<std::string>& names, std::vector<std::vector<double>>& out) const;
+    double probe(const std::string& name) const { return probe(name, T); }   // NaN: unknown
+    double probe(const std::string& name, const std::vector<double>& at) const;
 
 private:
     struct Link {
@@ -139,6 +143,22 @@ public:
 
     // a named value (RUNNING.md, "Names the formulas may use"); NaN when it is not known
     double value(const std::string& name) const;
+    // the tables as the map of efficiency needs them, at the reference temperatures: at every [torque at the gap][rpm] all
+    // that is lost and the part of it the rotor and its bearings eat before the shaft (W); the current; the most torque each way
+    struct Sheet {
+        std::vector<double> rpm, torque, loss, eaten, amps, most, least;
+        double copperC = 120.0;
+    };
+    Sheet sheet() const;
+    // the torque the shaft gives (0) and takes back (1) without end at a speed, the drive holding every part below its limit
+    // by its own rule, and which limit stops it ("": none, the current or the voltage come first)
+    struct Lasting {
+        double rpm = 0.0, nm[2] = {0.0, 0.0};
+        std::string by[2];
+    };
+    std::vector<Lasting> lasting(double every = 1000.0) const;
+    // a road's steady place: the speed, and what the shaft gives there
+    void steadyPlace(const RunDuty& d, double& rpm, double& nm) const;
     // the most the shaft gives at the reference temperatures (kW), and the speed it gives it at
     double peakPower(double& atRpm) const;
     // a formula over those names: + - * / ^, brackets, min max abs sqrt; NaN when it cannot be worked out
@@ -187,4 +207,5 @@ private:
     double resistance(double v, const RunDuty& d) const;      // the road's, N
     void work(double h);                                      // h seconds of the motor's time
     void losses();
+    double ofCopper(const std::string& name, double W, double amps, double T) const;   // a copper loss of the tables, at T
 };

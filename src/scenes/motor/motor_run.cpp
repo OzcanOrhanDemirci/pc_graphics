@@ -1,12 +1,14 @@
 #include "scenes/motor/motor_run.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <thread>
 
 namespace {
 
@@ -262,13 +264,13 @@ int RunHeat::domainOf(const std::string& id) const {
     return -1;
 }
 
-double RunHeat::probe(const std::string& name) const {
+double RunHeat::probe(const std::string& name, const std::vector<double>& at) const {
     const auto it = probes.find(name);
     if (it == probes.end() || it->second.nodes.empty()) return kNone;
     double most = -1e30, sum = 0.0;
     for (int k : it->second.nodes) {
-        most = std::max(most, T[size_t(k)]);
-        sum += T[size_t(k)];
+        most = std::max(most, at[size_t(k)]);
+        sum += at[size_t(k)];
     }
     return it->second.mean ? sum / double(it->second.nodes.size()) : most;
 }
@@ -333,6 +335,64 @@ void RunHeat::settle(double rpm, const std::map<std::string, double>& watts) {
     if (!ok()) return;
     // long steps first, then none: the far ends of the shaft are slow to hear of the coolant
     for (int k = 0; k < 60; ++k) solve(600.0, rpm, watts, 400, 1e-5);
+}
+
+// every node's balance at once, by elimination: some nine hundred equations, half a second's work spread over the loading
+bool RunHeat::settled(double rpm, const std::vector<std::string>& names, std::vector<std::vector<double>>& out) const {
+    const size_t n = T.size(), m = names.size() + 1;
+    if (!n) return false;
+    std::vector<double> A(n * n, 0.0), B(n * m, 0.0);
+    std::vector<double> law(laws_.size() + 1, 1.0);
+    for (size_t k = 0; k < laws_.size(); ++k) law[k + 1] = along(laws_[k].rpm, laws_[k].value, rpm);
+    for (size_t i = 0; i < n; ++i) {
+        double down = 0.0;
+        if (!held_[i])
+            for (int k = start_[i]; k < start_[i + 1]; ++k) {
+                const Link& l = links_[size_t(k)];
+                const double g = l.G * law[size_t(l.law + 1)];
+                A[i * n + size_t(l.to)] -= g;
+                down += g;
+            }
+        if (down > 0.0) A[i * n + i] += down;
+        else {
+            A[i * n + i] = 1.0;                               // (held, or joined to nothing: as warm as it stands)
+            B[i * m] = T[i];
+        }
+    }
+    for (size_t k = 1; k < m; ++k) {
+        const auto it = sources_.find(names[k - 1]);
+        if (it == sources_.end()) continue;
+        for (const auto& [i, share] : it->second)
+            if (!held_[size_t(i)]) B[size_t(i) * m + k] += share;
+    }
+    std::vector<size_t> row(n);
+    for (size_t i = 0; i < n; ++i) row[i] = i;
+    for (size_t c = 0; c < n; ++c) {
+        size_t best = c;
+        for (size_t i = c + 1; i < n; ++i)
+            if (std::fabs(A[row[i] * n + c]) > std::fabs(A[row[best] * n + c])) best = i;
+        std::swap(row[c], row[best]);
+        const double* p = &A[row[c] * n];
+        const double *pb = &B[row[c] * m], d = p[c];
+        if (std::fabs(d) < 1e-14) return false;
+        for (size_t i = c + 1; i < n; ++i) {
+            double* q = &A[row[i] * n];
+            const double f = q[c] / d;
+            if (f == 0.0) continue;
+            for (size_t j = c + 1; j < n; ++j) q[j] -= f * p[j];
+            double* qb = &B[row[i] * m];
+            for (size_t j = 0; j < m; ++j) qb[j] -= f * pb[j];
+        }
+    }
+    out.assign(m, std::vector<double>(n, 0.0));
+    for (size_t k = 0; k < m; ++k)
+        for (size_t c = n; c-- > 0;) {
+            const double* p = &A[row[c] * n];
+            double b = B[row[c] * m + k];
+            for (size_t j = c + 1; j < n; ++j) b -= p[j] * out[k][j];
+            out[k][c] = b / p[c];
+        }
+    return true;
 }
 
 // ------------------------------------------------------------------------------------------------------- the motor
@@ -486,6 +546,118 @@ double MotorRun::peakPower(double& atRpm) const {
     return best;
 }
 
+MotorRun::Sheet MotorRun::sheet() const {
+    Sheet s;
+    if (mapRpm_.empty() || tables_.find("I_rms") == tables_.end()) return s;
+    s.rpm = mapRpm_;
+    s.torque = mapTorque_;
+    s.amps = tables_.at("I_rms").v;
+    s.loss.assign(s.amps.size(), 0.0);
+    s.eaten.assign(s.amps.size(), 0.0);
+    const size_t n = mapRpm_.size();
+    for (const auto& [name, t] : tables_) {
+        if (name.compare(0, 5, "loss.") != 0) continue;
+        const bool eats = name == "loss.fe_rotor" || name == "loss.magnets";
+        for (size_t i = 0; i < s.loss.size(); ++i) {
+            s.loss[i] += t.v[i];
+            if (eats) s.eaten[i] += t.v[i];
+        }
+    }
+    for (const auto& [name, v] : byRpm_)
+        for (size_t i = 0; i < s.loss.size(); ++i) {
+            s.loss[i] += v[i % n];
+            if (name != "resolver") s.eaten[i] += v[i % n];
+        }
+    for (double r : mapRpm_) {
+        s.most.push_back(maxTorque(r));
+        s.least.push_back(minTorque(r));
+    }
+    if (!copper_.empty()) s.copperC = copper_.begin()->second.refC;
+    return s;
+}
+
+void MotorRun::steadyPlace(const RunDuty& d, double& r, double& nm) const {
+    if (d.benchRpm > 0.0) {
+        r = d.benchRpm;
+        nm = maxTorque(r);
+        return;
+    }
+    r = d.kmh * kRpmPerKmh;
+    nm = std::min(resistance(d.kmh / 3.6, d) * kWheel / (kGear * kGearEff), maxTorque(r));
+}
+
+std::vector<MotorRun::Lasting> MotorRun::lasting(double every) const {
+    std::vector<Lasting> all;
+    if (!heat.ok() || mapRpm_.empty()) return all;
+    for (double r = 0.0; r <= mapRpm_.back() + 1.0; r += every) all.push_back({r});
+    std::vector<std::string> names;
+    for (const auto& [name, t] : tables_)
+        if (name.compare(0, 5, "loss.") == 0) names.push_back(name.substr(5));
+    for (const auto& [name, v] : byRpm_) names.push_back(name);
+    const RunTable& I = tables_.at("I_rms");
+    const auto one = [&](Lasting& l) {
+        std::vector<std::vector<double>> part;
+        if (!heat.settled(l.rpm, names, part)) return;
+        const double r = l.rpm, w = std::max(r / 9.5492966, 60.0);
+        std::vector<double> T(part[0].size()), watts(names.size());
+        // the share of the torque the drive leaves at this torque, settled; `by`: the limit that takes the most
+        const auto leaves = [&](double t, double top, std::string& by) {
+            const double amps = I.at(r, t);
+            T = part[0];
+            for (int turn = 0; turn < 40; ++turn) {            // the copper's loss and its temperature, until they agree
+                const std::vector<double> was = T;
+                for (size_t k = 0; k < names.size(); ++k) {
+                    const auto tab = tables_.find("loss." + names[k]);
+                    double W = tab != tables_.end() ? std::max(0.0, tab->second.at(r, t)) : r > 1.0 ? std::max(0.0, along(mapRpm_, byRpm_.at(names[k]), r)) : 0.0;
+                    const auto c = copper_.find(names[k]);
+                    if (c != copper_.end()) W = ofCopper(names[k], W, amps, turn ? std::min(heat.probe(c->second.probe, was), 400.0) : 120.0);
+                    watts[k] = W;
+                }
+                T = part[0];
+                for (size_t k = 0; k < names.size(); ++k)
+                    for (size_t i = 0; i < T.size(); ++i) T[i] += watts[k] * part[k + 1][i];
+                double d = 0.0;
+                for (size_t i = 0; i < T.size(); ++i) d = std::max(d, std::fabs(T[i] - was[i]));
+                if (turn && d < 0.01) break;
+            }
+            double left = 1.0;
+            for (const RunHeat::Limit& q : heat.limits) {
+                const double at = heat.probe(q.probe, T);
+                if (!q.cuts || !std::isfinite(at)) continue;
+                const double k = std::clamp((q.now(amps) - at) / 10.0, 0.0, 1.0);
+                if (k < left) left = k, by = q.name;
+            }
+            return left - std::fabs(t / top);
+        };
+        for (int side = 0; side < 2; ++side) {
+            const double top = side ? minTorque(r) : maxTorque(r);
+            std::string by, none;
+            double lo = 0.0, hi = 1.0;
+            if (leaves(top * 0.9995, top, by) < -0.001) {
+                for (int k = 0; k < 16; ++k) {
+                    const double mid = 0.5 * (lo + hi);
+                    (leaves(top * mid, top, by) >= 0.0 ? lo : hi) = mid;
+                }
+                l.by[side] = by;
+            } else lo = 1.0;
+            const double t = top * lo;
+            double eaten = 0.0;
+            for (const char* k : {"loss.fe_rotor", "loss.magnets"}) eaten += tables_.at(k).at(r, t);
+            for (const char* k : {"bearing_de", "bearing_nde", "seal", "gap_air", "end_air"})
+                if (byRpm_.count(k)) eaten += r > 1.0 ? along(mapRpm_, byRpm_.at(k), r) : 0.0;
+            l.nm[side] = t - eaten / w;
+        }
+    };
+    std::atomic<size_t> next{0};
+    std::vector<std::thread> hands;
+    for (int k = 0; k < 6; ++k)
+        hands.emplace_back([&] {
+            for (size_t i = next++; i < all.size(); i = next++) one(all[i]);
+        });
+    for (std::thread& h : hands) h.join();
+    return all;
+}
+
 double MotorRun::minTorque(double r) const {
     const double t = along(mapRpm_, minTorque_, r);
     return std::isfinite(t) ? t : -maxTorque(r);
@@ -496,6 +668,15 @@ double MotorRun::resistance(double v, const RunDuty& d) const {
     return m * kG * (kRoll * std::cos(a) + std::sin(a)) + 0.5 * kAir * (kCdA + d.trailerCdA) * v * v;
 }
 
+double MotorRun::ofCopper(const std::string& name, double w, double amps, double T) const {
+    const auto c = copper_.find(name);
+    if (c == copper_.end()) return w;
+    const CopperLaw& l = c->second;
+    if (!std::isfinite(T)) T = l.refC;
+    const double k = (1.0 + l.alpha * (T - 20.0)) / (1.0 + l.alpha * (l.refC - 20.0));
+    const double dc = l.dc > 0.0 ? std::min(w, l.dc * amps * amps) : w;
+    return dc * k + (w - dc) / k;
+}
 void MotorRun::losses() {
     const double r = rpm(), t = gapTorque();
     const RunTable& I = tables_["I_rms"];
@@ -505,14 +686,7 @@ void MotorRun::losses() {
             const std::string k = name.substr(5);
             double w = r > 1.0 || std::fabs(t) > 0.5 ? std::max(0.0, tab.at(r, t)) : 0.0;
             const auto c = copper_.find(k);
-            if (c != copper_.end() && w > 0.0) {
-                const CopperLaw& l = c->second;
-                double T = heat.ok() ? heat.probe(l.probe) : kNone;
-                if (!std::isfinite(T)) T = l.refC;
-                const double k1 = (1.0 + l.alpha * (T - 20.0)) / (1.0 + l.alpha * (l.refC - 20.0));
-                const double dc = l.dc > 0.0 ? std::min(w, l.dc * amps * amps) : w;
-                w = dc * k1 + (w - dc) / k1;
-            }
+            if (c != copper_.end() && w > 0.0) w = ofCopper(k, w, amps, heat.ok() ? heat.probe(c->second.probe) : kNone);
             watts_[k] = w;
         }
     for (const auto& [name, v] : byRpm_) watts_[name] = r > 1.0 ? std::max(0.0, along(mapRpm_, v, r)) : 0.0;

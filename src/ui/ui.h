@@ -79,6 +79,8 @@ void freeImage(Image& im);
 // brightness and saturation adjust it (1, 1: as is)
 void image(const Image& im, const Rect& r, float radius = 0.0f, float alpha = 1.0f, float zoom = 1.0f, float focusX = 0.5f,
            float focusY = 0.5f, float brightness = 1.0f, float saturation = 1.0f);
+// the whole of `im` in r, see-through where its own pixels are
+void imageClear(const Image& im, const Rect& r, float alpha = 1.0f);
 // fitted inside r without cropping (letterbox), returns where it went
 Rect imageFit(const Image& im, const Rect& r, float alpha = 1.0f);
 void scissor(const Rect* r);   // clip to r (null: off)
