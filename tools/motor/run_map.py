@@ -21,8 +21,8 @@ WHERE EACH LOSS COMES FROM
         back, which is what the table holds. A magnet touches no other: 128 of them.
   bearing_de, bearing_nde   SKF's friction model (grease, deep groove) with the wave spring's preload and the rotor's weight.
   seal   a rubber lip on 35 mm: ISO/TR 14179-1's torque for fluoro-rubber lips.
-  gap_air, end_air   turbulent flow between turning and still cylinder, Bilgen and Boulos 1973; a disc in a casing, Daily
-        and Nece 1960.
+  gap_air, end_air   the drag NASA measured on a cylinder in a housing of this very gap ratio and Reynolds number (TM X-52851,
+        1970); a disc in a casing, Daily and Nece 1960.
   resolver   what excites it.
   LEFT OUT: the ripple of the inverter's switching (it depends on the inverter; see "left_out" in the file).
 
@@ -330,23 +330,25 @@ def air(t):
     return 353.0 / k, 1.716e-5 * (k / 273.15) ** 1.5 * (273.15 + 110.4) / (k + 110.4), 0.0241 * (k / 273.15) ** 0.86
 
 
-def gap_drag(rpm, t=90.0, rough=1.0):
-    """W lost to the air in the gap: torque coefficient of Bilgen and Boulos (Trans. ASME J. Fluids Eng. 95, 1973, 122)."""
+# a smooth cylinder in a housing with a gap of 0.0094 of its radius (ours: 0.0109), in air, measured: Reynolds number on the
+# gap, drag coefficient x 1000. Gorland, Kempke, Lumannick, NASA TM X-52851, 1970, table I
+WINDAGE = ([351, 703, 1070, 1419, 1775, 2120, 2494, 2843, 3193, 3583, 3943, 4313, 4661, 5012, 5365, 5712, 6113, 6469, 6938, 7374, 7788, 8224, 8623, 9203, 9742, 10271,
+            10810, 11247, 12096, 13100, 14268, 15437, 17370, 18989, 20149, 21208],
+           [9.209, 5.732, 4.950, 4.500, 3.952, 3.779, 3.277, 3.222, 3.111, 2.956, 2.877, 2.770, 2.724, 2.669, 2.603, 2.556, 2.522, 2.494, 2.447, 2.445, 2.412, 2.393, 2.383,
+            2.394, 2.375, 2.373, 2.361, 2.337, 2.331, 2.321, 2.292, 2.278, 2.243, 2.207, 2.133, 2.052])
+
+
+def gap_drag(rpm, t=90.0):
+    """W lost to the air in the gap: the drag coefficient NASA measured at this gap and Reynolds number; below their first
+    point the laminar flow between two walls, 2 / Re."""
     w = rpm * 2 * pi / 60
     if w == 0:
         return 0.0
     rho, mu, _ = air(t)
     r, g, l = D.ROTOR_OD / 2e3, D.AIR_GAP * 1e-3, D.STACK_L * 1e-3
     Re = rho * w * r * g / mu
-    if Re < 64:
-        c = 10 * (g / r) ** 0.3 / Re
-    elif Re < 500:
-        c = 2 * (g / r) ** 0.3 / Re ** 0.6
-    elif Re < 1e4:
-        c = 1.03 * (g / r) ** 0.3 / Re ** 0.5
-    else:
-        c = 0.065 * (g / r) ** 0.3 / Re ** 0.2
-    return rough * c * pi / 2 * rho * w ** 3 * r ** 4 * l
+    c = np.exp(np.interp(np.log(Re), np.log(WINDAGE[0]), np.log(np.array(WINDAGE[1]) * 1e-3))) if Re > 351 else max(9.209e-3 * (351 / Re) ** 0.7, 2 / Re)
+    return float(pi * c * rho * w ** 3 * r ** 4 * l)
 
 
 def end_drag(rpm, t=90.0):
@@ -520,6 +522,13 @@ def tables(log=print):
                 if 0 < q < len(idg) - 1 and np.isfinite(c[q - 1:q + 2]).all():
                     den = c[q - 1] - 2 * c[q] + c[q + 1]
                     z += float(np.clip(0.5 * (c[q - 1] - c[q + 1]) / den, -0.5, 0.5)) if den > 0 else 0.0
+                else:
+                    # the least stands at a limit: go on to where it is reached, between this point and the forbidden one
+                    vq, aq = mix(v), np.hypot(idg, iq)
+                    for n in (q - 1, q + 1):
+                        if 0 <= n < len(idg) and not np.isfinite(c[n]) and mix(tot)[n] < c[q]:
+                            f_ = [(m_ - y[q]) / (y[n] - y[q]) for y, m_ in ((vq, vmax), (aq, amax)) if y[n] > m_ >= y[q]]
+                            z = q + (n - q) * float(np.clip(min(f_), 0, 1)) if f_ else z
                 at = lambda y: np.interp(z, k, y)
                 i_d, i_q = at(idg), at(iq)
                 f = np.array([at(y) for y in mix(fields)])
@@ -535,7 +544,7 @@ def tables(log=print):
 KIND = dict(
     I_rms="computed", gamma_deg="computed", copper="computed", iron="computed from published loss data, build factor assumed",
     magnets="computed, resistivity assumed", bearings="published friction model (SKF), loads computed, grease assumed",
-    seal="published formula (ISO/TR 14179-1)", air="published formulas (Bilgen and Boulos 1973, Daily and Nece 1960)", resolver="assumed")
+    seal="published formula (ISO/TR 14179-1)", air="published measurement (NASA TM X-52851) and formula (Daily and Nece 1960)", resolver="assumed")
 
 
 def write(log=print):
@@ -592,9 +601,167 @@ def show(log=print):
         log("         ", "  ".join(f"{k} {v:.0f}" for k, v in o["loss"].items()))
 
 
+# --------------------------------------------------------------------------------------------------------------- the checks
+class SlotFE:
+    """The slot's eddy currents solved: the mesh of field.py's slot, copper bars that carry a given total current, harmonic
+    by harmonic; what the static solution lacks is the field of the eddy currents themselves, and the iron's walls, being
+    easy for the flux, let no more of it along them."""
+
+    def __init__(self):
+        import scipy.sparse as sp
+        self.r = r = Read()
+        M = r.M
+        c = M.xq.mean(1)
+        th = np.degrees(np.arctan2(c[:, 1], c[:, 0]))
+        E = [np.nonzero(~M.isr & ((M.reg == 12) | ((M.reg > 100 * (s + 1)) & (M.reg < 100 * (s + 1) + 7))) & (np.abs(th - 7.5 * s) < 3.75))[0] for s in range(6)]
+        n0, inv = np.unique(M.T[E[0]], return_inverse=True)
+        inv = inv.reshape(-1, 6)
+        at = np.zeros((len(n0), 2), int)
+        for j in range(6):
+            at[inv[:, j]] = np.c_[np.arange(len(inv)), np.full(len(inv), j)]
+        self.nodes = [M.T[E[s]][at[:, 0], at[:, 1]] for s in range(6)]
+        e, n = E[0], len(n0)
+        ij = lambda t: (np.repeat(t, 6, 1).ravel(), np.tile(t, (1, 6)).ravel())
+        k = np.einsum("eq,eqi,eqj->eij", M.w[e], M.gx[e], M.gx[e]) + np.einsum("eq,eqi,eqj->eij", M.w[e], M.gy[e], M.gy[e])
+        self.K = sp.csc_matrix((k.ravel() / MU0, ij(inv)), shape=(n, n))
+        self.P = []
+        for l in range(D.LAYERS):
+            q = M.reg[e] == 101 + l
+            m = sp.csc_matrix((np.einsum("eq,qi,qj->eij", M.w[e][q], M.N, M.N).ravel(), ij(inv[q])), shape=(n, n))
+            w = np.asarray(m.sum(1)).ravel()
+            self.P.append(sp.csc_matrix(m - sp.csc_matrix(np.outer(w, w) / w.sum())))
+
+    def loss(self, us, hz):
+        import scipy.sparse as sp
+        import scipy.sparse.linalg as spl
+        A = np.array([self.r.M.full(np.asarray(u, float)) for u in us])
+        a = np.array([A[:, self.nodes[k]] for k in range(6)])
+        n = self.r.ORDERS
+        C = np.array([np.fft.rfft(np.concatenate([(-1) ** ((s - 2 * j) // 6) * a[(s - 2 * j) % 6] for j in range(6)]), axis=0)[1:n + 1] / (6 * len(us)) * 2 for s in range(6)])
+        s, out, whole = 1 / rho_cu(), np.zeros(D.LAYERS), sum(self.P)
+        for i in range(n):
+            w = 2 * pi * hz * (i + 1)
+            X = C[:, i].T
+            X = X + spl.splu(sp.csc_matrix(self.K + 1j * w * s * whole + 1e-9 / MU0 * sp.eye(len(X)))).solve(-1j * w * s * (whole @ X))
+            for l in range(D.LAYERS):
+                out[l] += 0.5 * w * w * s * np.einsum("is,is->s", X.conj(), self.P[l] @ X).real.mean()
+        return out * D.STACK_L * 1e-3 * D.SLOTS
+
+
+def check_slot():
+    """The closed form of bar_eddy against the slot solved by finite elements (both with sharp corners, as the mesh has them)."""
+    from verify import entry
+    fe, keep, rows = SlotFE(), D.WIRE_R, []
+    for I, g, rpm in ((100, 30, 9000), (200, 40, 6000), (500, 50, 6000), (300, 70, 10000), (200, 70, 18000)):
+        us, hz = F.load_point(I, g)["u"], rpm * P2 / 60
+        a = fe.loss(us, hz)
+        D.WIRE_R = 1e-9
+        b = bar_eddy(fe.r.slots(us), hz)
+        D.WIRE_R = keep
+        rows.append(dict(current_A=I, angle_deg=g, rpm=rpm, ours_W=b, elements_W=a, error_pct=100 * float(b.sum() / a.sum() - 1), layer1_error_pct=100 * float(b[0] / a[0] - 1)))
+    r = rows[-1]
+    worst = max(abs(x["layer1_error_pct"]) for x in rows)
+    return [entry("slot_eddy", "Oluktaki çubuklarda girdap kaybı", "Eddy current loss in the slot's bars", float(np.sum(r["ours_W"])), float(np.sum(r["elements_W"])), "W", r["error_pct"], "computed another way",
+                  "zaman-harmonik sonlu elemanlar, bizim ağımız", f"200 A, 18.000 d/dk; kapalı formülümüz ile oluğun girdap akımlarıyla çözülmüş alanı. Beş çalışma noktasında, en çok ısınan katmanda bile fark en fazla % {worst:.1f}".replace(f"{worst:.1f}", f"{worst:.1f}".replace(".", ",")),
+                  f"200 A, 18,000 rpm: our closed form against the slot's field solved with its eddy currents. Over five operating points, even in the layer that suffers most, at most {worst:.1f} % apart", table=rows)]
+
+
+# Cogent M270-35A, "Electrical steel, non oriented, fully processed", 2002, p. 24-26: typical loss, W/kg, from 0.1 T in steps of 0.1
+M270 = {100: [.04, .16, .34, .55, .80, 1.08, 1.38, 1.73, 2.10, 2.51, 2.98, 3.51, 4.15, 4.97, 5.92], 200: [.09, .37, .79, 1.31, 1.91, 2.61, 3.39, 4.26, 5.23, 6.30, 7.51, 8.88, 10.5, 12.5, 14.9],
+        400: [.21, .92, 1.99, 3.33, 4.94, 6.84, 9.00, 11.4, 14.2, 17.3, 20.9, 24.9, 29.5, 35.4, 41.8], 1000: [.99, 3.67, 7.63, 12.7, 18.9, 26.4, 35.4, 46.0, 58.4, 73.0, 90.1],
+        2500: [4.10, 14.9, 30.7, 52.0, 79.1, 113, 156, 209, 274, 353]}
+# ORNL/TM-2004/185 rev. 2007, fig. 15, "rotor": what the 2004 Prius motor's own rotor adds to the drag without current, W (+-15)
+PRIUS_RPM = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000]
+PRIUS_W = [20, 30, 65, 100, 130, 160, 210, 240, 300, 330, 410, 470]
+
+
+def check_iron():
+    """The iron's loss without current in the motor Oak Ridge measured, by the very steps used for ours: the maker's table of
+    its sheet fitted, the field solved round a turn, the three terms, the same factor for the building."""
+    from types import SimpleNamespace
+
+    import em_prius as PR
+    from verify import entry
+    ps, kc = EL.PS, EL.KC
+    EL.PS = {f: ([round(0.1 * (i + 1), 1) for i in range(len(v))], v) for f, v in M270.items()}
+    EL.KC = pi ** 2 * 0.35e-3 ** 2 / (6 * 0.52e-6 * 7650)
+    k = EL.fit()
+    EL.PS, EL.KC = ps, kc
+    f = np.array(PRIUS_RPM) * P2 / 60
+    out = {}
+    for name, magnet in (("measured voltage", 0.8597), ("magnets as catalogued", 1.0)):                  # em_prius.calibrate(): the voltage it measured
+        m = PR.Prius(1.3, magnet=magnet)
+        us, u = [], None
+        for s in range(30):
+            u = m.M.solve(s * 0.5, np.zeros(m.M.n), u0=u)
+            us.append(u)
+        keep, F.steel_stack = F.steel_stack, m.M.steels[0]
+        fe = EL.Iron(SimpleNamespace(M=m.M), k)
+        fe.mass = lambda e: m.M.w[e].sum(1) * m.M.L * m.M.cells * PR.STACKING * 7650
+        t = fe.terms(us).sum(0)
+        F.steel_stack = keep
+        out[name] = EL.BUILD * (t[0] * f + t[1] * f ** 2 + t[2] * f ** 1.5)
+    v = out["measured voltage"]
+    mean = float(np.mean(100 * (v / PRIUS_W - 1)))
+    return [entry("iron_prius", "Demir kaybı: ölçülmüş bir motorda", "Iron loss: in a measured motor", float(v[-1]), PRIUS_W[-1], "W", 100 * float(v[-1] / PRIUS_W[-1] - 1), "published measurement",
+                  "ORNL/TM-2004/185 rev. 2007, Fig. 15, https://www.osti.gov/servlets/purl/921782",
+                  f"2004 Toyota Prius motoru akımsız dönerken, 6000 d/dk; mıknatıs gücü ölçülen gerilimden. On iki hızın ortalamasında fark % {mean:.0f}. Mıknatıs katalogdaki gibi alınırsa {out['magnets as catalogued'][-1]:.0f} W çıkar: ölçüm ikisinin arasında".replace("% -", "%-"),
+                  f"The 2004 Toyota Prius motor turning without current, 6000 rpm; magnet strength from the measured voltage. Mean of twelve speeds: {mean:.0f} %. With the magnets as catalogued it is {out['magnets as catalogued'][-1]:.0f} W: the measurement lies between the two",
+                  curve=dict(rpm=PRIUS_RPM, measured_W=PRIUS_W, ours_W=v, ours_catalogue_magnets_W=out["magnets as catalogued"]), sheet_fit=k, build_factor=EL.BUILD)]
+
+
+def check_seal():
+    from verify import entry
+    v = 3.737e-3 * (90 + 55)
+    return [entry("seal_friction", "Keçenin sürtünme torku", "The lip seal's friction torque", v, 0.58, "Nm", 100 * (v / 0.58 - 1), "published measurement",
+                  "Knauder, Allmaier, Sander, Sams, Measurement of the Crankshaft Seals Friction Losses, 2019, https://engrxiv.org/preprint/view/873",
+                  "Kullandığımız formül (ISO/TR 14179-1) bir otomobil motorunun iki krank keçesinde (90 ve 55 mm, floro-kauçuk); 2000 d/dk üstünde ölçülen tork hızdan bağımsız, 0,56-0,60 Nm",
+                  "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2000 rpm: 0.56 to 0.60 Nm, whatever the speed")]
+
+
+ORDER = ["slot_eddy", "iron_prius", "efficiency_leaf", "seal_friction", "cylinder", "cooling", "balance", "leaf_ends", "leaf_bore", "leaf_flow", "leaf_80kW", "leaf_50kW", "launch"]
+
+
+def store(entries, log=print):
+    """Into docs/motor/dogrulama_isi.json, beside the rows that are there."""
+    old = json.loads(CHECKS.read_text(encoding="utf-8")) if CHECKS.exists() else dict(checks=[])
+    have = {c["id"]: c for c in old["checks"]}
+    for c in entries:
+        have[c["id"]] = c
+        log("check", c["id"], f"{c['value']:.5g} against {c['reference']:.5g} {c['unit']} -> {c['error_pct']:.2f} %")
+    rank = {k: i for i, k in enumerate(ORDER)}
+    dump(CHECKS, dict(
+        title=dict(tr="Çalışan motorun kayıpları ve ısısı ne kadar doğru?", en="How right are the running motor's losses and heat?"),
+        what=dict(tr="Her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark", en="In each row our number, the number it is held against, and the difference"),
+        kinds=dict(value="computed", reference="see reference_kind"), geometry=F.geometry_key(), assumptions=ASSUMED,
+        checks=sorted(have.values(), key=lambda c: rank.get(c["id"], 99))))
+
+
+ASSUMED = dict(
+    tr=["Soğutma suyu: yarı yarıya su ve glikol, girişte 65 °C, dakikada 10 litre; salon havası 25 °C",
+        "Keçenin öbür yanında dişli kutusunun yağı var, 80 °C; keçe kuru çalışsa yanardı",
+        "Sargı reçineyle doyurulmuş; telle demir arasındaki ince boşlukta reçine ve hava karışık (0,12 W/mK)",
+        "Sacların preste kesilmesi ve gömleğin sıkması demir kaybını 1,3 katına çıkarır",
+        "Eviricinin anahtarlama dalgalanmasının kaybı sayılmadı: eviriciye bağlıdır",
+        "Akım, istenen torku en az toplam kayıpla verecek açıda (800 V ve 500 A içinde)",
+        "Her halka çevresi boyunca tek sıcaklıkta; suyun ısınması gömlek boyunca izlenir",
+        "Literatürde aralığı olan her değer aralığın ortasından alındı, hiçbiri sonuca göre ayarlanmadı"],
+    en=["Coolant: water and glycol half and half, 65 C at the inlet, 10 litres a minute; the hall's air 25 C",
+        "Beyond the seal stands the gearbox's oil at 80 C; a lip running dry would burn",
+        "The winding is soaked in resin; in the thin play between wire and iron resin and air are mixed (0.12 W/mK)",
+        "Punching the sheets and the sleeve's grip raise the iron's loss 1.3 times",
+        "The loss from the inverter's switching ripple is not counted: it depends on the inverter",
+        "The current stands at the angle that gives the torque for the least total loss (within 800 V and 500 A)",
+        "Each ring has one temperature round its circumference; the coolant's warming is followed along the sleeve",
+        "Every value with a range in the literature is taken from the middle of it, none is fitted to an outcome"])
+
+
 if __name__ == "__main__":
     if "--show" in sys.argv:
         show()
+    elif "--check" in sys.argv:
+        for c in (check_slot, check_iron, check_seal):
+            store(c())
     else:
         write()
         show()

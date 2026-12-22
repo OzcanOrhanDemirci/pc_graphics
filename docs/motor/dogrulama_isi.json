@@ -1,0 +1,279 @@
+{
+ "title": {
+  "tr": "Çalışan motorun kayıpları ve ısısı ne kadar doğru?",
+  "en": "How right are the running motor's losses and heat?"
+ },
+ "what": {
+  "tr": "Her satırda bizim sayımız, karşılaştırılan sayı ve aradaki fark",
+  "en": "In each row our number, the number it is held against, and the difference"
+ },
+ "kinds": {
+  "value": "computed",
+  "reference": "see reference_kind"
+ },
+ "geometry": "28a583dbba",
+ "assumptions": {
+  "tr": [
+   "Soğutma suyu: yarı yarıya su ve glikol, girişte 65 °C, dakikada 10 litre; salon havası 25 °C",
+   "Keçenin öbür yanında dişli kutusunun yağı var, 80 °C; keçe kuru çalışsa yanardı",
+   "Sargı reçineyle doyurulmuş; telle demir arasındaki ince boşlukta reçine ve hava karışık (0,12 W/mK)",
+   "Sacların preste kesilmesi ve gömleğin sıkması demir kaybını 1,3 katına çıkarır",
+   "Eviricinin anahtarlama dalgalanmasının kaybı sayılmadı: eviriciye bağlıdır",
+   "Akım, istenen torku en az toplam kayıpla verecek açıda (800 V ve 500 A içinde)",
+   "Her halka çevresi boyunca tek sıcaklıkta; suyun ısınması gömlek boyunca izlenir",
+   "Literatürde aralığı olan her değer aralığın ortasından alındı, hiçbiri sonuca göre ayarlanmadı"
+  ],
+  "en": [
+   "Coolant: water and glycol half and half, 65 C at the inlet, 10 litres a minute; the hall's air 25 C",
+   "Beyond the seal stands the gearbox's oil at 80 C; a lip running dry would burn",
+   "The winding is soaked in resin; in the thin play between wire and iron resin and air are mixed (0.12 W/mK)",
+   "Punching the sheets and the sleeve's grip raise the iron's loss 1.3 times",
+   "The loss from the inverter's switching ripple is not counted: it depends on the inverter",
+   "The current stands at the angle that gives the torque for the least total loss (within 800 V and 500 A)",
+   "Each ring has one temperature round its circumference; the coolant's warming is followed along the sleeve",
+   "Every value with a range in the literature is taken from the middle of it, none is fitted to an outcome"
+  ]
+ },
+ "checks": [
+  {
+   "id": "slot_eddy",
+   "name": {
+    "tr": "Oluktaki çubuklarda girdap kaybı",
+    "en": "Eddy current loss in the slot's bars"
+   },
+   "value": 4728.9,
+   "value_kind": "computed",
+   "reference": 4814.47,
+   "reference_kind": "computed another way",
+   "unit": "W",
+   "error_pct": -1.77736,
+   "source": "zaman-harmonik sonlu elemanlar, bizim ağımız",
+   "text": {
+    "tr": "200 A, 18.000 d/dk; kapalı formülümüz ile oluğun girdap akımlarıyla çözülmüş alanı. Beş çalışma noktasında, en çok ısınan katmanda bile fark en fazla % 3,5",
+    "en": "200 A, 18,000 rpm: our closed form against the slot's field solved with its eddy currents. Over five operating points, even in the layer that suffers most, at most 3.5 % apart"
+   },
+   "table": [
+    {
+     "current_A": 100,
+     "angle_deg": 30,
+     "rpm": 9000,
+     "ours_W": [
+      139.398,
+      84.1483,
+      50.6537,
+      25.7856,
+      9.2597,
+      1.06228
+     ],
+     "elements_W": [
+      141.391,
+      84.765,
+      50.952,
+      25.9273,
+      9.30943,
+      1.0677
+     ],
+     "error_pct": -0.990601,
+     "layer1_error_pct": -1.40936
+    },
+    {
+     "current_A": 200,
+     "angle_deg": 40,
+     "rpm": 6000,
+     "ours_W": [
+      281.537,
+      150.672,
+      89.0361,
+      45.0756,
+      16.2085,
+      2.03181
+     ],
+     "elements_W": [
+      289.954,
+      152.075,
+      89.5916,
+      45.2883,
+      16.2852,
+      2.05684
+     ],
+     "error_pct": -1.79565,
+     "layer1_error_pct": -2.90269
+    },
+    {
+     "current_A": 500,
+     "angle_deg": 50,
+     "rpm": 6000,
+     "ours_W": [
+      1522.85,
+      802.603,
+      490.006,
+      282.09,
+      155.216,
+      103.43
+     ],
+     "elements_W": [
+      1578.38,
+      817.204,
+      497.195,
+      288.126,
+      161.398,
+      109.529
+     ],
+     "error_pct": -2.77057,
+     "layer1_error_pct": -3.51804
+    },
+    {
+     "current_A": 300,
+     "angle_deg": 70,
+     "rpm": 10000,
+     "ours_W": [
+      1559.85,
+      922.028,
+      555.8,
+      283.885,
+      102.824,
+      12.442
+     ],
+     "elements_W": [
+      1603.0,
+      930.955,
+      560.99,
+      286.402,
+      103.707,
+      12.5816
+     ],
+     "error_pct": -1.73857,
+     "layer1_error_pct": -2.69197
+    },
+    {
+     "current_A": 200,
+     "angle_deg": 70,
+     "rpm": 18000,
+     "ours_W": [
+      2109.3,
+      1286.13,
+      776.855,
+      396.584,
+      143.214,
+      16.8176
+     ],
+     "elements_W": [
+      2141.9,
+      1311.58,
+      792.924,
+      404.779,
+      146.152,
+      17.1356
+     ],
+     "error_pct": -1.77736,
+     "layer1_error_pct": -1.52201
+    }
+   ]
+  },
+  {
+   "id": "iron_prius",
+   "name": {
+    "tr": "Demir kaybı: ölçülmüş bir motorda",
+    "en": "Iron loss: in a measured motor"
+   },
+   "value": 380.523,
+   "value_kind": "computed",
+   "reference": 470,
+   "reference_kind": "published measurement",
+   "unit": "W",
+   "error_pct": -19.0378,
+   "source": "ORNL/TM-2004/185 rev. 2007, Fig. 15, https://www.osti.gov/servlets/purl/921782",
+   "text": {
+    "tr": "2004 Toyota Prius motoru akımsız dönerken, 6000 d/dk; mıknatıs gücü ölçülen gerilimden. On iki hızın ortalamasında fark %-17. Mıknatıs katalogdaki gibi alınırsa 526 W çıkar: ölçüm ikisinin arasında",
+    "en": "The 2004 Toyota Prius motor turning without current, 6000 rpm; magnet strength from the measured voltage. Mean of twelve speeds: -17 %. With the magnets as catalogued it is 526 W: the measurement lies between the two"
+   },
+   "curve": {
+    "rpm": [
+     500,
+     1000,
+     1500,
+     2000,
+     2500,
+     3000,
+     3500,
+     4000,
+     4500,
+     5000,
+     5500,
+     6000
+    ],
+    "measured_W": [
+     20,
+     30,
+     65,
+     100,
+     130,
+     160,
+     210,
+     240,
+     300,
+     330,
+     410,
+     470
+    ],
+    "ours_W": [
+     14.421,
+     31.9855,
+     52.6935,
+     76.545,
+     103.54,
+     133.678,
+     166.96,
+     203.386,
+     242.955,
+     285.667,
+     331.523,
+     380.523
+    ],
+    "ours_catalogue_magnets_W": [
+     19.7671,
+     43.9117,
+     72.4336,
+     105.333,
+     142.61,
+     184.264,
+     230.295,
+     280.704,
+     335.49,
+     394.654,
+     458.195,
+     526.114
+    ]
+   },
+   "sheet_fit": {
+    "kh": 0.0221564,
+    "a": 1.75684,
+    "ke": 3.21209e-19,
+    "a1": 0.014697,
+    "kc": 5.06547e-05,
+    "points": 66,
+    "rms_error_pct": 7.95566,
+    "worst_pct": 20.7519
+   },
+   "build_factor": 1.3
+  },
+  {
+   "id": "seal_friction",
+   "name": {
+    "tr": "Keçenin sürtünme torku",
+    "en": "The lip seal's friction torque"
+   },
+   "value": 0.541865,
+   "value_kind": "computed",
+   "reference": 0.58,
+   "reference_kind": "published measurement",
+   "unit": "Nm",
+   "error_pct": -6.575,
+   "source": "Knauder, Allmaier, Sander, Sams, Measurement of the Crankshaft Seals Friction Losses, 2019, https://engrxiv.org/preprint/view/873",
+   "text": {
+    "tr": "Kullandığımız formül (ISO/TR 14179-1) bir otomobil motorunun iki krank keçesinde (90 ve 55 mm, floro-kauçuk); 2000 d/dk üstünde ölçülen tork hızdan bağımsız, 0,56-0,60 Nm",
+    "en": "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2000 rpm: 0.56 to 0.60 Nm, whatever the speed"
+   }
+  }
+ ]
+}
