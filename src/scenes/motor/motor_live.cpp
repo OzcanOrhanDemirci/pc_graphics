@@ -36,10 +36,10 @@ public:
         i.number = "14";
         i.title = L("Motor", "Motor");
         i.subtitle = L("Elektrikli bir arabayı yürüten motor, parça parça", "The motor that drives an electric car, piece by piece");
-        i.description = L("Fare tekerleği motoru bir ustanın söktüğü sırayla parçalarına ayırır, daha da çevirince fabrikanın üretim hattını tersine "
-                          "yürütür. Her parçaya bir karıştan bakılır; içindeki manyetik alan ve gerilme hesaplanıp metalin üstünde gösterilir.",
-                          "The mouse wheel takes the motor apart in the order a mechanic would and, turned further, runs the factory line backwards. "
-                          "Any piece can be looked at from a hand's breadth; the magnetic field and the stress inside it are computed and shown on the metal.");
+        i.description = L("Fare tekerleği motoru bir ustanın söktüğü sırayla parçalarına ayırır. Boşluk tuşu onu hangi hâldeyse öyle çalıştırır: parçalar "
+                          "döner, titrer, ısınır ve her biri ne yaşadığını söyler. Alan, gerilme, ısı ve titreşim hesaplanıp metalin üstünde gösterilir.",
+                          "The mouse wheel takes the motor apart in the order a mechanic would. Space runs it in whatever state it is: the pieces turn, tremble "
+                          "and warm, and each says what it goes through. Field, stress, heat and trembling are computed and shown on the metal.");
         i.details = {
             {L("Ölçüden kurulan parçalar", "Parts built from dimensions"),
              L("Hazır model yok: her parça ölçülerinden kodla kurulur. Rulman ölçüleri, cıvatalar ve kama dişleri standartlardan gelir, "
@@ -56,11 +56,16 @@ public:
                "mıknatısların üstündeki ince köprüde 318 MPa, çelik 420'de akar. Alan o köprüyü istemez, merkezkaç kuvveti ister.",
                "The motor's magnetic field and the stress in the spinning rotor sheet are solved with finite elements we wrote ourselves. 350 Nm at 500 A; "
                "318 MPa at 18,000 rpm in the thin bridge over the magnets, where the steel yields at 420. The field wants that bridge gone, the centrifugal force wants it there.")},
+            {L("Çalışan motor", "The motor at work"),
+             L("Bir araba onu beş yolda sürer: her kayıp yeriyle hesaplanır, yaklaşık 900 düğümlü bir ısı ağı her karede ilerler, mıknatısların her "
+               "dişi çekişi ve demirin esnemesi bulunur. Tam yükte sargı yirmi saniyede sınırına yaklaşır, sürücü torku kısar.",
+               "A car drives it along five roads: every loss is computed at its place, a heat network of some 900 nodes moves on with every frame, and the magnets' "
+               "pull on each tooth and the iron's answer are found. At full load the winding nears its limit in twenty seconds and the drive cuts the torque.")},
             {L("Ne kadar doğru?", "How right is it?"),
-             L("Aynı çözücü, ölçülmüş bir motora, 2004 Prius'unkine uygulandı: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek çıktı. Bütün "
-               "karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır; kartlardaki her sayının kaynağı yanında yazar.",
-               "The same solver was put to a measured motor, that of the 2004 Prius: with nothing adjusted, its peak torque came out 8.9% high on average. All "
-               "comparisons and assumptions are behind key 0 in the scene, and every number on a card says where it comes from.")},
+             L("Ölçülmüş motorlara uygulandı. 2004 Prius: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek. 2012 Leaf: 80 kW'ta bir saat sonra "
+               "en sıcak yer 136 °C ölçülmüş, bizde 130. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
+               "Put to measured motors. The 2004 Prius: with nothing adjusted, peak torque 8.9% high on average. The 2012 Leaf: 136 °C measured at the hottest "
+               "place after an hour at 80 kW, 130 by our method. All comparisons and assumptions are behind key 0 in the scene.")},
             {L("Hareket eden parçada ışık", "Light on parts that move"),
              L("Parçalar hareket ettiği için üstlerine ışık pişirilmez. Her karede ışık yolları OptiX ile yeniden izlenir, kareleri NVIDIA DLSS Ray "
                "Reconstruction birleştirir. Salonun kendi ışığı açılışta bir kez hesaplanır.",
