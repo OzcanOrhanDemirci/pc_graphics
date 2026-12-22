@@ -1083,7 +1083,7 @@ def dowels(face):
     hold = len(scr) * bolt_numbers(8, 1.25, 24, 0.12, 13.0) * mu * hypot(*scr[0][:2]) / 1000
     carry = [num("Yüzlerin sürtünmeyle taşıdığı tork (katsayı 0,15, varsayım)", "Torque the faces hold by friction (0.15, assumed)", f"{round(hold, -2):.0f} Nm", CALC,
                  f"altı M8, 24 Nm; yüzler arası sürtünme 0,15 (varsayım); yarıçap {hypot(*scr[0][:2]):.0f} mm", f"six M8 at 24 Nm; friction between the faces 0.15 (assumed); radius {hypot(*scr[0][:2]):.0f} mm"),
-             num("Motorun en büyük torku", "The motor's peak torque", f"{T:.0f} Nm", CALC, "500 A'de, iki boyutlu alan çözümü", "at 500 A, two-dimensional field solution")]
+             num("Motorun tepe torku", "The motor's peak torque", f"{T:.0f} Nm", CALC, "500 A'de, iki boyutlu alan çözümü", "at 500 A, two-dimensional field solution")]
     out = []
     for flat, c in zip((False, True), g["points"]):
         p = Part("dowel_de_flat" if flat else "dowel_de", tr="Merkezleme pimi, yassı" if flat else "Merkezleme pimi, yuvarlak", en="Locating pin, flattened" if flat else "Locating pin, round")

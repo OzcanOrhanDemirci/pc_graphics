@@ -450,7 +450,7 @@ void MotorMap::draw(const ui::Rect& r, const theme::Scale& S, const MotorRun& ru
         ui::text(x - 0.5f * tw, y - 0.5f * th, s, st);
     }
     // what the limits are, beside them
-    ui::text(X(500.0), Y(most(500.0)) - S(24.0f), L("akımın sınırı, 500 A", "the current's limit, 500 A"), faint);
+    ui::text(X(500.0), Y(most(500.0)) - S(24.0f), L("akımın sınırı, 500 A etkin", "the current's limit, 500 A rms"), faint);
     {
         const double rpm = std::min(16000.0, double(flatTo_) * 1.55);
         ui::text(X(rpm) + S(12.0f), Y(most(rpm)) - S(24.0f), L("gerilimin sınırı, 800 V", "the voltage's limit, 800 V"), faint);
@@ -524,7 +524,8 @@ void MotorMap::draw(const ui::Rect& r, const theme::Scale& S, const MotorRun& ru
 
     if (noteH > 0.0f) ui::textWrapped(r.x + pad, y1 + S(60.0f), r.w - 2.0f * pad, note[lang], small, 1.3f);
     ui::text(r.x + pad, y1 + S(60.0f) + noteH,
-             L("Bizim hesabımız, sargı ", "Our computation, the winding at ") + theme::num(sheet_.copperC, 0) + L(" °C'deyken; nokta şu anki sıcaklığıyla.", " °C; the point at its present temperature."), faint);
+             L("Bizim hesabımız; yalnız motor, elektroniğinin kaybı hariç. Sargı ", "Our computation; the motor alone, its electronics' loss left out. Winding at ") + theme::num(sheet_.copperC, 0) +
+                 L(" °C'deyken; nokta şu anki sıcaklığıyla.", " °C; the point as it is now."), faint);
 
     // under the free cursor: what the motor would do there
     if (cursor && cursor[0] >= x0 && cursor[0] <= X(kRpm) && cursor[1] >= y0 && cursor[1] <= y1) {

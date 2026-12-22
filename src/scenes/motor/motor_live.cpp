@@ -59,11 +59,13 @@ public:
                "318 MPa at 18,000 rpm in the thin bridge over the magnets, where the steel yields at 420. The field wants that bridge gone, the centrifugal force wants it there.")},
             {L("Çalışan motor", "The motor at work"),
              L("Bir arabayı dört yolda yürütür, beşincide test tezgâhında tam yükte çalışır. Her kayıp yeriyle hesaplanır, yaklaşık 900 düğümlü bir ısı ağı "
-               "her karede ilerler, mıknatısların her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tam yükte bakır sargı yirmi saniyede sınırına "
-               "yaklaşır, römorklu yokuşta mıknatıslar yarım saate varmadan; motorun elektroniği gücü kısar.",
+               "her karede ilerler, rotorun her dişi ne kadar çektiği ve demirin ne kadar esnediği bulunur. Tepe gücü 226 kW'tır: tam yükte sargı yirmi saniyede "
+               "sınırına yaklaşır, motorun elektroniği gücü kısar. Durmadan verebildiği en çok 98 kW'tır. Römorklu yokuş gerçek bir yol değil, bizim seçtiğimiz "
+               "bir sınama yüküdür.",
                "It drives a car along four roads and in the fifth runs on a test bench at full load. Every loss is computed at its place, a heat network of some 900 "
-               "nodes moves on with every frame, and the magnets' pull on each tooth and the iron's answer are found. At full load the copper winding nears its limit "
-               "in twenty seconds, on the hill with a trailer the magnets within half an hour, and the drive cuts the power.")},
+               "nodes moves on with every frame, and the rotor's pull on each tooth and the iron's answer are found. Its peak power is 226 kW: at full load the winding "
+               "nears its limit in twenty seconds and the motor's electronics cut the power. What it can hold for ever is 98 kW at most. The hill with a trailer is "
+               "no real road but a test load we chose.")},
             {L("Ne kadar doğru?", "How right is it?"),
              L("Ölçülmüş motorlara uygulandı. 2004 Prius: hiçbir şey ayarlanmadan tepe tork ortalama %8,9 yüksek. 2012 Leaf: 80 kW'ta bir saat sonra "
                "en sıcak yer 136 °C ölçülmüş, bizde 130. Verimi Prius'ta ağır yükte 1,0, hafif yükte 6,5 puan fazla buluyoruz. Bütün karşılaştırmalar ve varsayımlar sahnede 0 tuşundadır.",
@@ -628,8 +630,13 @@ public:
             else if (l.rpm > 0.0f)
                 note = L("Bu hızda gerilim yetmez: akım, mıknatısın alanını zayıflatacak açıda verilir. ", "At this speed the voltage no longer suffices: the current is given at an angle that weakens the magnets' field. ") + theme::num(l.amps, 0) + " A, " + theme::num(nm, 0) + L(" Nm (hesabımız).", " Nm (computed).");
             else {
-                note = L("Bakırdaki akım dönen bir alan kurar, rotor onu izler: ", "The current in the copper sets up a turning field and the rotor follows it: ") + theme::num(l.amps, 0) + L(" A'de ", " A, ") + theme::num(nm, 0) + " Nm";
-                if (l.name == "a500" && kw > 0.0) note += L(", en çok ", ", at most ") + theme::num(kw, 0) + " kW" + (at > 0 ? L(" (dakikada ", " (at ") + theme::thousands((unsigned long long)(std::round(at / 100.0) * 100.0)) + L(" turda)", " rpm)") : "");
+                // (the greatest current is a peak, held for seconds: it says so, and what the motor can give without end beside it)
+                const double ever = lastingPower();
+                const bool peak = l.name == "a500" && kw > 0.0;
+                note = L("Bakırdaki akım dönen bir alan kurar, rotor onunla birlikte döner", "The current in the copper sets up a turning field and the rotor turns in step with it") +
+                       (peak ? L(". Tepede ", ". At the peak ") : std::string(": ")) + theme::num(l.amps, 0) + (peak ? L(" A etkin akımla ", " A rms give ") : L(" A'de ", " A, ")) + theme::num(nm, 0) + " Nm";
+                if (peak) note += L(" ve ", " and ") + theme::num(kw, 0) + " kW" + (at > 0 ? L(" (dakikada ", " (at ") + theme::thousands((unsigned long long)(std::round(at / 100.0) * 100.0)) + L(" turda)", " rpm)") : "");
+                if (peak && ever > 0.0) note += L("; durmadan en çok ", "; without end at most ") + theme::num(ever, 0) + " kW";
                 const double mag = a_.fieldInfo["torque_shares"]["magnet_Nm"].number(), rel = a_.fieldInfo["torque_shares"]["reluctance_Nm"].number();
                 if (l.name == "a500" && mag > 0 && rel > 0)
                     note += L(". Torkun ", ". Of the torque ") + theme::num(mag, 0) + L(" Nm'si mıknatısların, ", " Nm are the magnets' and ") + theme::num(rel, 0) + L(" Nm'si çeliğin biçiminin işi (hesabımız).", " Nm the steel's shape (computed).");
@@ -1026,6 +1033,12 @@ public:
         }
     }
 
+    // the greatest power the motor can give without end: the map's dashed line (kW, at the shaft)
+    double lastingPower() const {
+        double most = 0.0;
+        for (const MotorRun::Lasting& q : map_.lasting()) most = std::max(most, q.nm[0] * q.rpm / 9549.2966);
+        return most;
+    }
     // the bridge's peak at a speed, between the solved ones
     double bridgeAt(double rpm) const {
         const auto& rows = a_.stressInfo["by_rpm"].items;
