@@ -732,7 +732,7 @@ public:
         if (!a_.working()) runName_ = L("Durdu, soğuyor", "Standing, cooling down");
         else if (!r.on()) runName_ = bench ? L("Duruyor", "Coming to rest") : L("Frende: motor şimdi üreteç, ", "Braking: the motor is a generator now, ") + kmh;
         else if (!r.steady() && r.kmh() < target) runName_ = bench ? L("Tezgâhta hızlanıyor", "Gathering speed on the bench") : L("Kalkıyor, ", "Pulling away, ") + kmh;
-        else runName_ = bench ? d.name[lang] + ", " + d.what[lang] : d.grade > 0.0 ? L("Römorkla %10 yokuş, ", "A 10% grade with a trailer, ") + kmh : d.name[lang] + ", " + kmh;
+        else runName_ = bench ? d.name[lang] + ", " + d.what[lang] : d.grade > 0.0 ? L("Sınama yokuşu: %10, römorkla, ", "Test hill: 10% with a trailer, ") + kmh : d.name[lang] + ", " + kmh;
         // first what it means, in words; the figures and the two clocks in a quieter line under it
         std::string s, figures;
         if (a_.working()) {
@@ -763,12 +763,13 @@ public:
                 // and nothing before it (the power goes to the quieter line)
                 const std::string min = say(std::round(r.lasted() / 60.0), 0), up = say(std::round(r.climbed() / 100.0) * 100.0, 0), now = say(std::round(r.kmh()), 0);
                 const bool rotor = h.id == "magnet";     // (they lie inside it, out of sight)
-                s = lang ? "The car climbed " + up + " metres in " + min + " minutes, then " + h.name[1] + (rotor ? " in the rotor" : "") + " grew too hot: the motor cut its power to protect itself, now " + now + " km/h. "
-                         : "Araba " + min + " dakikada " + up + " metre tırmandı, sonra " + (rotor ? "rotordaki " : "") + h.name[0] + " çok ısındı: motor kendini korumak için gücünü kıstı, hız saatte " + now + " kilometreye indi. ";
-                figures = (lang ? say(std::round(r.rpm() / 10.0) * 10.0, 0) + " rpm, " + say(std::fabs(r.torque()), 0) + " Nm, " : "Dakikada " + say(std::round(r.rpm() / 10.0) * 10.0, 0) + " tur, " + say(std::fabs(r.torque()), 0) + " Nm tork, ") +
+                s = lang ? "The car climbed " + up + " metres in " + min + " minutes, then " + h.name[1] + (rotor ? " in the rotor" : "") + " grew too hot: the motor's electronics cut the power to protect " + (rotor ? "them" : "it") + ", now " + now + " km/h. "
+                         : "Araba " + min + " dakikada " + up + " metre tırmandı, sonra " + (rotor ? "rotordaki " : "") + h.name[0] + " çok ısındı: motorun elektroniği " + (rotor ? "onları" : "onu") + " korumak için gücü kıstı, hız saatte " + now + " kilometreye indi. ";
+                figures = std::string(L("Bu yokuş gerçek bir yol değil, bizim seçtiğimiz bir sınama yükü. ", "This hill is no real road but a test load we chose. ")) +
+                          (lang ? say(std::round(r.rpm() / 10.0) * 10.0, 0) + " rpm, " + say(std::fabs(r.torque()), 0) + " Nm, " : "Dakikada " + say(std::round(r.rpm() / 10.0) * 10.0, 0) + " tur, " + say(std::fabs(r.torque()), 0) + " Nm tork, ") +
                           say(r.value("kW"), 0) + " kW; " + h.name[lang] + " " + say(h.value, 0) + " °C (" + limit(h) + "). ";
             } else if (h.share > 0.0)
-                s += big(h.name[lang]) + " " + say(h.value, 0) + " °C, " + limit(h) + L(": motorun elektroniği gücü kısıyor. ", ": the drive cuts the power back. ");
+                s += big(h.name[lang]) + " " + say(h.value, 0) + " °C, " + limit(h) + L(": motorun elektroniği gücü kısıyor. ", ": the motor's electronics cut the power back. ");
         }
         // a view of its own says what it shows; the metal says what is nearest its limit
         const int v = a_.R.params.view;
