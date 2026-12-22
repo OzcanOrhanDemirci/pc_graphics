@@ -585,13 +585,15 @@ public:
         else if (!r.on()) runName_ = bench ? L("Duruyor", "Coming to rest") : L("Frende: motor şimdi üreteç, ", "Braking: the motor is a generator now, ") + kmh;
         else if (!r.steady() && r.kmh() < target) runName_ = bench ? L("Tezgâhta hızlanıyor", "Gathering speed on the bench") : L("Kalkıyor, ", "Pulling away, ") + kmh;
         else runName_ = bench ? d.name[lang] + ", " + d.what[lang] : d.grade > 0.0 ? L("Römorkla %10 yokuş, ", "A 10% grade with a trailer, ") + kmh : d.name[lang] + ", " + kmh;
-        std::string s;
+        // first what it means, in words; the figures and the two clocks in a quieter line under it
+        std::string s, figures;
         if (a_.working()) {
-            const double kw = r.value("kW");
-            s = say(std::round(r.rpm() / 10.0) * 10.0, 0) + L(" d/dk, ", " rpm, ") + say(std::fabs(r.torque()), 0) + " Nm, " + say(std::fabs(kw), std::fabs(kw) < 10.0 ? 1 : 0) + " kW" + (r.braking() ? L(" geri kazanıyor", " recovered") : "");
-            const double loss = r.value("loss");
-            if (std::isfinite(loss)) s += L("; ısıya giden ", "; lost as heat ") + (loss < 950.0 ? say(std::round(loss / 10.0) * 10.0, 0) + " W" : say(loss * 1e-3, 1) + " kW");
-            s += ". ";
+            const double kw = r.value("kW"), loss = r.value("loss");
+            figures = say(std::round(r.rpm() / 10.0) * 10.0, 0) + L(" d/dk, ", " rpm, ") + say(std::fabs(r.torque()), 0) + " Nm, " + say(std::fabs(kw), std::fabs(kw) < 10.0 ? 1 : 0) + " kW. ";
+            const std::string lost = loss < 950.0 ? say(std::round(loss / 10.0) * 10.0, 0) + " W" : say(loss * 1e-3, 1) + " kW", power = say(std::fabs(kw), std::fabs(kw) < 10.0 ? 1 : 0) + " kW";
+            if (a_.R.params.view == 0 && std::isfinite(loss) && std::fabs(kw) > 0.5)
+                s = r.braking() ? L("Frenden ", "It takes ") + power + L(" geri alıyor, ", " back from the brake and loses ") + lost + L(" ısıya gidiyor. ", " as heat. ")
+                                : L("Mile ", "It gives the shaft ") + power + L(" veriyor, ", " and loses ") + lost + L(" ısıya gidiyor. ", " as heat. ");
         }
         if (r.heldBack() < 0.97 && r.on()) s += L("Sınırına vardı: tork kısıldı. ", "It has reached a limit: the torque is cut back. ");
         // a view of its own says what it shows; the metal says what is nearest its limit
@@ -610,7 +612,7 @@ public:
         } else if (w.share > 0.02 && a_.working())
             s += L("Sınırına en yakın: ", "Nearest its limit: ") + w.name[lang] + ", " + say(w.value, 0) + " " + w.unit + L(" (sınırı ", " (limit ") + say(w.limit, 0) + ").";
         runNote_ = s;
-        s.clear();
+        s = figures;
         const bool turns = r.rpm() > 20.0;
         const std::string n = say(tidy(r.slowNow()), 0), fast = say(std::max(1.0, std::round(r.rate())), 0);
         if (turns && r.rate() > 1.5) s += L("Dönüşü ", "You see the turning ") + n + L(" kat yavaş, ısınmayı ", " times slowed and the warming ") + fast + L(" kat hızlı izliyorsun. ", " times hurried. ");
