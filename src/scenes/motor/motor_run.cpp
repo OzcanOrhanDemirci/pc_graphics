@@ -140,6 +140,7 @@ double RunTable::at(double r, double t) const {
     place(*rpm, r, i, a);
     place(*torque, t, j, b);
     const size_t n = rpm->size(), i1 = std::min(i + 1, n - 1), j1 = std::min(j + 1, torque->size() - 1);
+    if (nearest) a = a < 0.5 ? 0.0 : 1.0, b = b < 0.5 ? 0.0 : 1.0;
     return (v[j * n + i] * (1 - a) + v[j * n + i1] * a) * (1 - b) + (v[j1 * n + i] * (1 - a) + v[j1 * n + i1] * a) * b;
 }
 
@@ -404,7 +405,8 @@ bool MotorRun::load(const std::string& root, const std::string& dir) {
         vibTorque_ = numbers(vibration["torque_Nm"]);
         for (const auto& [name, v] : vibration["points"].fields) {
             const Json& t = v.type == Json::Type::Array ? v : v["value"];
-            const RunTable x = table(t, vibRpm_, vibTorque_);
+            RunTable x = table(t, vibRpm_, vibTorque_);
+            for (const Json& n : vibration["nearest"].items) x.nearest = x.nearest || n.text() == name;
             if (!x.empty()) tables_[name] = x;
         }
         std::ifstream in(dir + "run_vibration.bin", std::ios::binary | std::ios::ate);

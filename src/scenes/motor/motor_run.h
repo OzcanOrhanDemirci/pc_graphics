@@ -23,6 +23,7 @@ struct RunDuty {
 struct RunTable {
     const std::vector<double>*rpm = nullptr, *torque = nullptr;
     std::vector<double> v;              // [torque][rpm]
+    bool nearest = false;               // a name and not a size (the loudest order): the nearest entry's, never between two
     double at(double rpmNow, double torqueNow) const;
     bool empty() const { return v.empty(); }
 };
