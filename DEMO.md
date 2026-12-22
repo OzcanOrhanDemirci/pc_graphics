@@ -4,12 +4,13 @@
 
 ## Opening
 `build\pc_graphics.exe` (inside the repository) — double-click it. The **gallery** opens full screen, borderless, on
-the primary monitor: the thirteen scenes in a numbered list on the left, the selected one's picture and short
+the primary monitor: the fourteen scenes in a numbered list on the left, the selected one's picture and short
 description on the right. The Island, Scale, Rainforest, Fire and Mountain read open data that is not in the
-repository; run the scripts under "Building" in the README once before opening them.
+repository, and Motor reads parts and fields that are made here; run the scripts under "Building" in the README once
+before opening them.
 
 - **↑ / ↓** (or **W / S**, or a click with the mouse) to choose, **Enter** (or the **Open scene** button) to open. The
-  first nine scenes have number keys (**1-9**), the tenth **0**; 11-13 are reached with the arrows or the mouse.
+  first nine scenes have number keys (**1-9**), the tenth **0**; 11-14 are reached with the arrows or the mouse.
 - **A** (or the **Details** button): how the scene is made, over its picture, under headings; **A** or **Esc** closes it.
 - **L** (or **TR | EN** at the top right): the application's language, Turkish ↔ English; the choice is remembered.
   `--lang en` or `--lang tr` on the command line does the same.
@@ -471,3 +472,41 @@ the panel names what you look at and how far it is.
 - Lean on the railing and look down: rock, boulders, the valley below.
 
 Plan, measurements and status in `docs/dag/` (Turkish). Settings in `scenes/dag.cfg` (**F5**).
+
+## 14 · Motor — an electric car's motor, taken apart and computed
+A car drawn in light on a dark hall's floor, and on its rear axle the motor that drives it. The eye comes down to it; from
+there the wheel is yours.
+
+| Key | What it does |
+|---|---|
+| *Apart and together* | |
+| **Wheel** | take apart, put back |
+| **← / →** | previous, next step (14 of them) |
+| **Space** | run the motor, stop it |
+| **1 2 3** | metal, magnetic field, stress |
+| **4** | how right the computation is, and what it assumes |
+| **X** | section: across the axis, along it, none |
+| **R** | back to the start |
+| *Looking* | |
+| **Mouse** | look around |
+| **W A S D** | move; slower the nearer you are |
+| **E / Q** | up, down |
+| **Shift** | hold to go faster |
+| **Left click** | go to the piece in the middle |
+| **Right click** | hold for the binoculars |
+| **Tab** | free the cursor for the panel / back |
+| **↑ / ↓** | exposure up / down |
+
+The piece in the middle of the view opens its card: material, how it is made, how it sits, its mass and its numbers with
+their sources.
+
+**Try:**
+- **2** while it runs: the motor opens and the field turns with the rotor. Change the current on the panel from 0 to 500 A
+  and watch the teeth saturate. **X** for the section along the axis.
+- The wheel to step 7, then **3**: the stress of the spinning rotor. Drag the speed past 18,000 rpm and look at the thin
+  bridges over the magnets.
+- Left click on the winding, go close, and turn the wheel on from step 9: the welds part and the ends untwist.
+- **4**: our numbers beside a measured motor's, the differences in the open.
+
+Plan, measurements and status in `docs/motor/` (Turkish). Settings in `scenes/motor.cfg`, the take-apart's order in
+`scenes/motor_sequence.json` (**F5** reads both again).

@@ -2,7 +2,7 @@
 
 # pc_graphics
 
-**Thirteen art-directed scenes on the GPU, written without an engine. Each one keeps to a single narrow subject.**
+**Fourteen art-directed scenes on the GPU, written without an engine. Each one keeps to a single narrow subject.**
 
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](https://isocpp.org)
 [![CUDA](https://img.shields.io/badge/CUDA-13.4-76B900?logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-toolkit)
@@ -41,17 +41,18 @@
 | [![Scene 7, Scale](assets/gallery/olcek.jpg)](#7--scale-ölçek--october-2026)<br>**7 · Scale** · 62 orders of magnitude | [![Scene 8, The Submarine](assets/gallery/denizalti.jpg)](#8--the-submarine-denizaltı--october-2026)<br>**8 · The Submarine** · atmosphere |
 | [![Scene 9, The Mirror](assets/gallery/ayna.jpg)](#9--the-mirror-ayna--october-2026)<br>**9 · The Mirror** · reflection | [![Scene 10, The Well](assets/gallery/kuyu.jpg)](#10--the-well-kuyu--october-2026)<br>**10 · The Well** · infinity |
 | [![Scene 11, Rainforest](assets/gallery/orman.jpg)](#11--rainforest-orman--october-2026)<br>**11 · Rainforest** · density | [![Scene 12, Fire](assets/gallery/ates.jpg)](#12--fire-ateş--october-2026)<br>**12 · Fire** · fire as physics |
-| [![Scene 13, Mountain](assets/gallery/dag.jpg)](#13--mountain-dağ--november-2026)<br>**13 · Mountain** · draw distance | |
+| [![Scene 13, Mountain](assets/gallery/dag.jpg)](#13--mountain-dağ--november-2026)<br>**13 · Mountain** · draw distance | [![Scene 14, Motor](assets/gallery/motor.jpg)](#14--motor--december-2026)<br>**14 · Motor** · engineering |
 
 ## What this is
 
-Thirteen scenes in one Windows program, in C++20, CUDA and OptiX 9.1, with no game engine underneath. Each scene has
+Fourteen scenes in one Windows program, in C++20, CUDA and OptiX 9.1, with no game engine underneath. Each scene has
 its own renderer, chosen for its subject rather than shared: a spectral path tracer with photon mapping (1), a
 real-time volumetric night (2), a rigid-body and fracture solver (3), a particle solver for liquids and grains (4), a
 deterministic spectral ray tracer under water (5), distance estimation into a fractal ten thousand times closer (6),
 a camera that crosses 62 orders of magnitude on real data (7), light baked beforehand and drawn through tessellation
 (8), analytic tracers for a mirror labyrinth and an endless lattice (9, 10), OptiX with DLSS Ray Reconstruction for a
-dense forest (11), a fire on its own gas and wood physics (12), and terrain drawn to 387 km with no level of detail (13). The OptiX programs are compiled at run time with
+dense forest (11), a fire on its own gas and wood physics (12), terrain drawn to 387 km with no level of detail (13), and
+an electric car's motor built from its dimensions and solved with our own finite elements (14). The OptiX programs are compiled at run time with
 NVRTC, and in the scenes that allow it F5 reloads them after an edit, without a rebuild.
 
 The scenes were made one after another, and the later ones follow rules the earlier ones taught. The picture must be
@@ -69,7 +70,7 @@ was not verified.
 
 ## The application
 
-One program holds all thirteen scenes. It opens on a gallery: the scenes in a numbered list, the selected one large
+One program holds all fourteen scenes. It opens on a gallery: the scenes in a numbered list, the selected one large
 beside it with a short description, and under **Details** (A) how it was made. A scene loads behind a loading screen,
 its GPU programs compiled and its world built on a worker thread so the window stays responsive, and then runs under
 the same interface everywhere: its name and state at the bottom left, with the scene's own controls where it has any
@@ -627,6 +628,37 @@ Plan, decisions, measurements and what is not verified in `docs/dag/` (Turkish).
 data courtesy of the U.S. Geological Survey. Colour: Sentinel-2 cloudless 2016 by EOX IT Services GmbH (modified Copernicus Sentinel
 data 2016), CC BY 4.0.
 
+### 14 · Motor · December 2026
+
+| | |
+|:---:|:---:|
+| ![An electric traction motor on a black granite plinth, the outline of the car it drives drawn in light on the floor around it](docs/images/motor-araba.jpg) | ![The running motor cut open across its axis: the computed flux density in colour, flux lines through stator, rotor and magnets](docs/images/motor-alan.jpg) |
+| ![The whole motor laid out in three rows: hairpin winding, slot liners, stator core and sheets above, housing, sleeve and shields in the middle, rotor and shaft below](docs/images/motor-sokum.jpg) | ![The rotor drawn apart, the computed von Mises stress on the faces of its four lamination packs](docs/images/motor-gerilme.jpg) |
+| ![The weld end of the hairpin winding with the rear shield off: rows of laser-welded copper ends round the bearing and the balancing disc](docs/images/motor-sargi.jpg) | ![The motor cut along its axis: housing, water jacket, winding, magnets, bored shaft and hybrid bearings, the field in the four skewed packs](docs/images/motor-kesit.jpg) |
+
+One narrow goal: **an engineer's look at a real machine.** The traction motor of an electric car, of our own design and nobody's product:
+48 slots, 8 poles, a six-layer hairpin winding, a water jacket, 800 V, 18,000 rpm. The mouse wheel takes it apart in the order a mechanic
+would; turned further, it runs the factory line backwards: the welds part, the wire ends untwist, the hairpins slide out, the stack opens
+into its sheets. Turned back, the motor goes together and runs again.
+
+- **Built from its dimensions.** 613 pieces of 81 kinds, all made by script from one table of dimensions, with real threads, a real
+  spline, press fits and clearances. No model file, nothing downloaded. Every piece says what it is made of, how it is made and how it
+  sits, and each number on its card is marked as standard, published, assumed or computed by us.
+- **Processes instead of textures.** Every triangle knows how its surface was made (turned, milled, ground, die cast and blasted,
+  punched, drawn). The tool's marks are computed where the ray lands, so they hold at any distance.
+- **Path traced live.** Nothing is baked, because the parts move: three paths a pixel, four bounces, joined by DLSS Ray
+  Reconstruction. 40 to 60 frames a second at 2560×1440, a little over 20 with the motor cut open.
+- **The magnetic field, solved.** Nonlinear finite elements of our own: 350 Nm at 500 A, up to 230 kW at the air gap (losses not taken
+  off). The section shows flux density and flux lines turning with the rotor at eight computed loads.
+- **The rotor's stress, solved.** 318 MPa in the thin bridge over the magnets at 18,000 rpm, the steel yields at 420. The field wants
+  that bridge gone and the centrifugal force wants it thick; the design is decided in those 1.8 mm.
+- **How far off it is, on the screen.** Held against Oak Ridge National Laboratory's measurements of the 2004 Prius motor with nothing
+  adjusted, our peak torque is 8.9 % too high on average over seven currents; with the magnets set by the measured voltage alone, 1.7 %.
+  An independent solver (NGSolve) gives the same torque as ours to 0.01 Nm. One key opens the whole list, with what we assumed.
+
+Plan, measurements, photographs studied and what is not verified in `docs/motor/` (Turkish); the scripts that build the parts and solve
+the fields in `tools/motor/`.
+
 ## What scene 1 computes
 
 | | |
@@ -850,6 +882,14 @@ Each is re-runnable and skips what is already there. `--help` says what a script
 for the two in `tools/`) only checks what is there and downloads nothing. Their messages follow the application's
 language (set in the gallery), or `--lang en`.
 
+Motor (14) downloads nothing; its parts are made from their dimensions and its fields solved here, once (about fifteen
+minutes; also needs `numba`, `shapely`, `manifold3d`, `trimesh`, `matplotlib`, `scikit-image`):
+
+```bat
+python tools/motor/build.py      :: 14 · Motor: the parts, the magnetic field at two loads, the rotor's stress
+python tools/motor/field.py --sweep   :: all eight loads (an hour or so, resumable)
+```
+
 The Submarine (8) bakes its light the first time it opens, which takes a few minutes, and keeps it in `cache/`.
 The OptiX device programs (`src/scenes/<scene>/device/`) are compiled at run time with NVRTC, so editing them needs no
 rebuild: press **F5** in the scene.
@@ -876,7 +916,7 @@ build\pc_graphics.exe --autotest            :: the whole application once throug
 | A | the scene's details in the gallery (how it was made) |
 | L | the language: Turkish ↔ English |
 
-Each scene's own keys are on F1 inside it; [DEMO.md](DEMO.md) walks through all thirteen for a demonstration
+Each scene's own keys are on F1 inside it; [DEMO.md](DEMO.md) walks through all fourteen for a demonstration
 (Turkish: [GOSTERI.md](GOSTERI.md)). The scenes' measuring tools run without a window, from the same program, for
 example:
 
@@ -930,10 +970,11 @@ src/
     orman/            11 · glTF scans, the forest's placement, tile and torus, baked probe grid, DLSS-RR; device/
     ates/             12 · gas grid, burning wood, coals and sparks, the logs as rigid bodies, DLSS-RR; device/
     dag/              13 · elevation tiles, the near ground, the atmosphere, the binoculars; device/
+    motor/            14 · parts and their copies, the take-apart sequence, tool marks, section, field and stress; device/
 scenes/               the scenes' settings (<scene>.cfg)
 assets/               fonts (IBM Plex), gallery pictures, blue-noise texture, earthquake records; per-scene fetch scripts
 tools/                measuring and data scripts: EXR statistics, FLIP and RMSE comparison, flicker, contact sheets,
-                      the data of Scale and Mountain (their output is not committed)
+                      the data of Scale and Mountain, the parts and solvers of Motor (their output is not committed)
 docs/                 the working journal, in Turkish: the application's status and architecture; per scene its plan,
                       status and measurements, including what was not verified
 third_party/fetch.sh  fetches the dependencies; the folder itself is not committed

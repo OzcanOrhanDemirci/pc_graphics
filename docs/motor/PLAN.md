@@ -8,13 +8,11 @@
 *"Bir arabadan dilediğin bir parça seç. En iyi yapabileceğin ve gösterebileceğin parçaya odaklan. [...] Bir arabanın
 parçasını saf bir mühendislik ile analiz edeceğimiz bir simülasyon kur. Parçalar mouse tekerleği ile çıksın ve birleşsin.
 Yakından incelenebilsin. Işıklandırma ve çok yüksek kaliteli doku önemli. [...] Hesaplandıktan sonra mouse tekerleğiyle
-canlı oynayabilmeli ve analiz edilebilmeli. İşin saf mühendislik olduğunu unutma. Yapma nedenimiz benim yapay zeka ile
-ağır ve sektörel mühendislik işlerini yapabildiğimi göstermek. Hedef ise BMW Mercedes gibi dev otomotiv firmalarında
-çalışan bir mühendisin bile etkilenmesini sağlamak."*
+canlı oynayabilmeli ve analiz edilebilmeli. İşin saf mühendislik olduğunu unutma."*
 
 Daha önce söyledikleri (7 ve 12 Aralık): *"Bir showroom ve atölye ortamı, laboratuvar gibi boş ve düşük detaylı bir
 ortam"*, *"transformers gibi"*, *"Burada hiç gerçek marka ve gerçek araba iddiasında bulunmayalım"*, *"çok estetik çok iyi
-görünen ile mühendislik showunun birleşimi"*, *"dayım bakınca ooo demesi"*.
+görünen ile mühendislik showunun birleşimi"*.
 
 ## Neden bu parça
 

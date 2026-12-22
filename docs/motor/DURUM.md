@@ -7,7 +7,7 @@
 
 - Açılış: `build\pc_graphics.exe --scene motor` (ilk açılış ~15 sn). İlk saniyelerde ışıktan çizgilerle bir araba görünür,
   motor onun arka aksında durur ve döner; sonra göz motora iner.
-- **Fare tekerleği:** parçalarına ayırır, geri toplar (13 adım; adımın adı ve bir cümlesi altta). ← → adım adım.
+- **Fare tekerleği:** parçalarına ayırır, geri toplar (14 adım; adımın adı ve bir cümlesi altta). ← → adım adım.
 - **Fare ve W A S D:** etrafında yürünür, yaklaştıkça yavaşlar. E yükselir, Q alçalır, Shift hızlandırır, sağ tık dürbün.
 - **Sol tık:** ortadaki parçaya gidilir. Yakından bakılan parça tekerlekle kayarsa göz onunla gider.
 - **1 2 3:** metal, manyetik alan (motor kesilir ve çalışırken alan kesitte döner), gerilme. **4:** hesabın doğrulaması
@@ -26,15 +26,15 @@
 
 | | |
 |---|---|
-| Kare (ışın + DLSS) | uzaktan 5-13 + 6 ms; sargının içine yakından 31 + 6 ms; kesitte 35-40 + 9 ms (kart başka işle paylaşılırken) |
-| Gerçek pencerede, gerçek tuş ve tekerlekle | 25-37 fps, aynı anda film çizilirken; boş kartta ölçülmedi |
-| Kart belleği | uygulamada 7-10 GB (film çizimiyle birlikte) |
+| Kare (ışın + DLSS) | uzaktan 5-13 + 6 ms; sargının içine yakından 31 + 6 ms; kesitte eksene dik 29 + 9 ms, eksen boyunca 21 + 9 ms |
+| Uygulamada, boş kartta (`--autotest-only motor`) | açılış 58, toplu motor 43, gerilme 53, hepsi ortada 51 fps; alan kesiti 22 (kesitin ışınları azaltılmadan önce, sonrası boş kartta ölçülmedi) |
+| Kart belleği | uygulama açıkken kartın toplamı 5,8 GB |
 | Kıpırtı (`titreme.py` tanımı: zamanda ikinci fark), göz yavaş kayarken | sargı 0,0007, rotor 0,0009 (Orman'ın DLSS'li hâli 0,0033-0,0047) |
 | İnce izler | canlı kare, 258 örnekli referansla aynı yerde aynı izi gösteriyor |
 
 Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` ve `stress.json`'da; hepsi bizim hesabımız:
 
-- 500 A'de 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.400 d/dk'da 230 kW, 18.000 d/dk'da 130 kW.
+- 500 A'de 350 Nm (119 Nm mıknatıs, 230 Nm relüktans), dalgalanma %3,7; 6.300 d/dk'da 230 kW, 18.000 d/dk'da 130 kW.
 - Rotor sacında 18.000 d/dk'da en çok 332 MPa (köprüde 318); çeliğin en düşük akma sınırı 420. 1,2 kat aşırı hızda 420.
 - **Ölçülmüş motorla kıyas (2004 Prius, Oak Ridge):** hiçbir şey ayarlanmadan tepe tork yedi akımda ortalama %8,9
   yüksek (250 A'de %11,2), boşta gerilim %19,8 yüksek. Mıknatıs yalnız ölçülen gerilime göre ayarlanınca ortalama %1,7.
@@ -44,11 +44,14 @@ Hesabın sayıları `docs/motor/dogrulama.json`, `assets/motor/gen/field.json` v
 
 Bulduğu ağır hatalar düzeltildi: gerilme hızın karesiyle bütün olarak ölçekleniyordu (sıkı geçmenin payı büyümez),
 sökümde dört yerde parça parçanın içinden geçiyordu, klemens kutusu usta sırasıyla açılmıyordu, alan ve gerilme rengi
-boşluk duvarlarına da sürülüyordu. Kartların metin ve sayı düzeltmeleri ayrı bir turda (`C:/dev/parca-tezgah/metin`).
+boşluk duvarlarına da sürülüyordu. Kartların metin ve sayıları da düzeltildi.
 
 ## Ne doğrulanmadı
 
-- Boş kartta, gerçek monitörde kare hızı (ölçümler film çizilirken alındı: 18-53 fps).
+- Kesitin yeni kare hızı boş kartta.
 - Elle deneme: tekerlek, tuşlar, yürüme ve tıkla yaklaşma işletim sisteminden gönderilen girdiyle denendi, insan eliyle
   değil.
-- Kayıplar ve verim hesaplanmadı; güç hava aralığındaki torktan, kayıplar düşülmeden.
+- Sahnedeki güç hava aralığındaki torktan gelir, kayıplar düşülmeden. Kayıplar ayrıca hesaplandı (`field_tables.json`,
+  `losses`; demir üreticinin tablosundan, bakırın alternatif akım kaybı ders kitabı formülüyle, 1,3 işleme katsayısı
+  varsayım) ama sahnede gösterilmiyor: mıknatıs girdap akımları, rulman, keçe, hava sürtünmesi ve evirici dalgası içinde
+  değil, bu yüzden motorun verimi diye sunulmaz.

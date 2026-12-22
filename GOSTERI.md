@@ -4,11 +4,11 @@
 
 ## Açmak
 `build\pc_graphics.exe` (deponun içinden) — çift tıkla. Birincil monitörde kenarlıksız tam ekran **galeri** açılır:
-solda on üç sahnenin numaralı listesi, sağda seçilenin resmi ve kısa açıklaması. Ada, Ölçek, Orman, Ateş ve Dağ
-depoda olmayan açık veriler okur; onları açmadan önce README'deki "Derleme" bölümündeki betikleri bir kez çalıştır.
+solda on dört sahnenin numaralı listesi, sağda seçilenin resmi ve kısa açıklaması. Ada, Ölçek, Orman, Ateş ve Dağ
+depoda olmayan açık veriler, Motor ise burada üretilen parça ve alanları okur; onları açmadan önce README'deki "Derleme" bölümündeki betikleri bir kez çalıştır.
 
 - **↑ / ↓** (ya da **W / S**, ya da fareyle tıkla) seç, **Enter** (ya da **Sahneyi aç** düğmesi) aç. İlk dokuz sahnenin
-  sayı tuşu var (**1-9**), onuncunun **0**; 11-13'e oklarla ya da fareyle gidilir.
+  sayı tuşu var (**1-9**), onuncunun **0**; 11-14'e oklarla ya da fareyle gidilir.
 - **A** (ya da **Ayrıntılar** düğmesi): sahnenin nasıl yapıldığı, resmin üstünde, başlık başlık; **A** ya da **Esc** kapatır.
 - **L** (ya da sağ üstte **TR | EN**): uygulamanın dili, Türkçe ↔ İngilizce; seçim hatırlanır. Komut satırında
   `--lang en` ya da `--lang tr` de olur.
@@ -454,3 +454,40 @@ bakılan yerin adını ve uzaklığını yazar.
 - Korkuluğa dayan, aşağı bak: kaya, iri taşlar, altta vadi.
 
 Plan, ölçümler ve durum `docs/dag/`'da. Ayarlar `scenes/dag.cfg`'de (**F5** ile).
+
+## 14 · Motor — sökülen ve hesaplanan bir elektrikli araba motoru
+Karanlık bir salonun zemininde ışıktan çizilmiş bir araba, arka aksında onu yürüten motor. Göz motora iner; sonrası
+tekerlekle senin.
+
+| Tuş | Ne yapar |
+|---|---|
+| *Sökme ve takma* | |
+| **Tekerlek** | parçalarına ayır, geri topla |
+| **← / →** | önceki, sonraki adım (14 adım) |
+| **Boşluk** | motoru çalıştır, durdur |
+| **1 2 3** | metal, manyetik alan, gerilme |
+| **4** | hesap ne kadar doğru, ne varsayıldı |
+| **X** | kesit: eksene dik, eksen boyunca, yok |
+| **R** | başa dön |
+| *Bakış* | |
+| **Fare** | etrafa bak |
+| **W A S D** | yürü; yaklaştıkça yavaşlar |
+| **E / Q** | yüksel, alçal |
+| **Shift** | basılı tutup hızlan |
+| **Sol tık** | ortadaki parçaya yaklaş |
+| **Sağ tık** | basılı tutup dürbünle bak |
+| **Tab** | imleci panel için bırak / geri al |
+| **↑ / ↓** | pozlamayı artır / azalt |
+
+Görüşün ortasındaki parçanın kartı açılır: malzemesi, yapılışı, oturuşu, kütlesi ve kaynağıyla birlikte sayıları.
+
+**Dene:**
+- Motor çalışırken **2**: motor kesilir, alan rotorla birlikte döner. Panelden akımı 0'dan 500 A'e çıkar, dişlerin
+  doyduğunu gör. **X** ile eksen boyunca kesit.
+- Tekerlekle 7. adıma gel, **3**'e bas: dönen rotorun gerilmesi. Devri 18.000'in üstüne sür, mıknatısların üstündeki ince
+  köprülere bak.
+- Sargıya sol tıkla, yaklaş, tekerleği 9. adımdan öteye çevir: kaynaklar ayrılır, tel uçlarının bükümü açılır.
+- **4**: sayılarımız ölçülmüş bir motorunkilerin yanında, aradaki farklar açıkta.
+
+Plan, ölçümler ve durum `docs/motor/`'da. Ayarlar `scenes/motor.cfg`'de, söküm sırası `scenes/motor_sequence.json`'da
+(**F5** ikisini de yeniden okur).

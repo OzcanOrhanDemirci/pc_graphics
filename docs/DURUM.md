@@ -1,10 +1,15 @@
 # DURUM · pc_graphics uygulaması
 
 > Uygulamanın tek kaynak durum panosu. Mimari ve yeni sahne ekleme: `docs/MIMARI.md`. Sahnelerin kendi panoları:
-> `docs/altinsaat/`, `docs/fener/`, `docs/yikim/`, `docs/laboratuvar/`, `docs/koy/`, `docs/heykel/`, `docs/olcek/`, `docs/denizalti/`, `docs/ayna/`, `docs/kuyu/`, `docs/orman/`, `docs/ates/`, `docs/dag/` (PLAN.md ve DURUM.md);
+> `docs/altinsaat/`, `docs/fener/`, `docs/yikim/`, `docs/laboratuvar/`, `docs/koy/`, `docs/heykel/`, `docs/olcek/`, `docs/denizalti/`, `docs/ayna/`, `docs/kuyu/`, `docs/orman/`, `docs/ates/`, `docs/dag/`, `docs/motor/` (PLAN.md ve DURUM.md);
 > `docs/tanecik/` arşiv.
 
 ## Şu an
+- **2026-12-22 · Sahne 14 "Motor": ilk bütün hâl.** Galeride **14 Motor** (vurgu `#D98A4E`). Elektrikli bir arabanın çekiş
+  motoru, kendi tasarımımız: 613 parça ölçülerinden kurulur, tekerlek onu usta sırasıyla söker, sonra fabrika hattını tersine
+  işletir. Işık yolları canlı izlenir (DLSS Ray Reconstruction); manyetik alan ve rotor gerilmesi kendi sonlu
+  elemanlarımızla çözüldü, ölçülmüş 2004 Prius motoruyla farkı sahnede yazar. Özcan'ın yönü bekleniyor. Durum, ölçümler ve
+  NE DOĞRULANMADI `docs/motor/DURUM.md`'de.
 - **2026-11-29 · Sahne 2 "Fener" revizyonu kapandı.** Sahnenin sanat yönetimi zirvesi için gözden geçirme (brief ve
   günlük `docs/fener/REVIZYON.md`, durum `docs/fener/DURUM.md`). Yolculuk, oyuncu ve fareyle bakış kalktı: iki sabit
   çekim, Space ya da B ile sert kesme, açılışta pişen temiz kare (TAA, birikim, kareden kareye rastgelelik yok). Deniz FFT

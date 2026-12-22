@@ -2,7 +2,7 @@
 
 # pc_graphics
 
-**Ekran kartında, motorsuz yazılmış on üç sanat yönetimli sahne. Her biri tek, dar bir konunun içinde kalıyor.**
+**Ekran kartında, motorsuz yazılmış on dört sanat yönetimli sahne. Her biri tek, dar bir konunun içinde kalıyor.**
 
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](https://isocpp.org)
 [![CUDA](https://img.shields.io/badge/CUDA-13.4-76B900?logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-toolkit)
@@ -42,18 +42,18 @@
 | [![Sahne 7, Ölçek](assets/gallery/olcek.jpg)](#7--ölçek--ekim-2026)<br>**7 · Ölçek** · 62 büyüklük mertebesi | [![Sahne 8, Denizaltı](assets/gallery/denizalti.jpg)](#8--denizaltı--ekim-2026)<br>**8 · Denizaltı** · atmosfer |
 | [![Sahne 9, Ayna](assets/gallery/ayna.jpg)](#9--ayna--ekim-2026)<br>**9 · Ayna** · yansıma | [![Sahne 10, Kuyu](assets/gallery/kuyu.jpg)](#10--kuyu--ekim-2026)<br>**10 · Kuyu** · sonsuzluk |
 | [![Sahne 11, Orman](assets/gallery/orman.jpg)](#11--orman--ekim-2026)<br>**11 · Orman** · yoğunluk | [![Sahne 12, Ateş](assets/gallery/ates.jpg)](#12--ateş--ekim-2026)<br>**12 · Ateş** · fizik olarak ateş |
-| [![Sahne 13, Dağ](assets/gallery/dag.jpg)](#13--dağ--kasım-2026)<br>**13 · Dağ** · çizim mesafesi | |
+| [![Sahne 13, Dağ](assets/gallery/dag.jpg)](#13--dağ--kasım-2026)<br>**13 · Dağ** · çizim mesafesi | [![Sahne 14, Motor](assets/gallery/motor.jpg)](#14--motor--aralık-2026)<br>**14 · Motor** · mühendislik |
 
 ## Bu nedir
 
-Tek bir Windows programında on üç sahne; C++20, CUDA ve OptiX 9.1 ile yazıldı, altında oyun motoru yok. Her sahnenin
+Tek bir Windows programında on dört sahne; C++20, CUDA ve OptiX 9.1 ile yazıldı, altında oyun motoru yok. Her sahnenin
 çizicisi kendine ait: ortak bir çizici yok, her biri konusuna göre seçildi. Foton haritalamalı tayfsal bir yol izleyici
 (1), gerçek zamanlı hacimsel bir gece (2), bir katı cisim ve kırılma çözücüsü (3), sıvılar ve taneler için bir tanecik
 çözücüsü (4), su altında deterministik, tayfsal bir ışın izleyici (5), on bin kat yakınına inilen bir fraktalda uzaklık
 kestirimi (6), gerçek veriyle 62 büyüklük mertebesini geçen bir kamera (7), önceden pişirilip tessellation ile çizilen
 ışık (8), bir ayna labirenti ve sonsuz bir kafes için analitik izleyiciler (9, 10), sık bir orman için OptiX ve DLSS Ray
-Reconstruction (11), kendi gaz ve odun fiziğiyle yanan bir ateş (12) ve ayrıntı seviyesi kullanmadan 387 km'ye kadar
-çizilen bir arazi (13). OptiX programları çalışma anında NVRTC ile derlenir; buna izin veren sahnelerde bir
+Reconstruction (11), kendi gaz ve odun fiziğiyle yanan bir ateş (12), ayrıntı seviyesi kullanmadan 387 km'ye kadar
+çizilen bir arazi (13) ve ölçülerinden kurulup kendi sonlu elemanlarımızla çözülen bir elektrikli araba motoru (14). OptiX programları çalışma anında NVRTC ile derlenir; buna izin veren sahnelerde bir
 değişiklikten sonra F5 onları yeniden derlemeye gerek kalmadan yeniden yükler.
 
 Sahneler birbiri ardına yapıldı; sonrakiler, öncekilerin öğrettiği kurallara uyuyor. Görüntü hareket hâlinde de temiz
@@ -69,7 +69,7 @@ ve ölçümleri [docs/](docs/) altındaki kendi klasöründe duruyor, denenip b�
 
 ## Uygulama
 
-On üç sahnenin hepsi tek bir programda. Program bir galeriyle açılır: sahneler numaralı bir listede, seçilen sahne
+On dört sahnenin hepsi tek bir programda. Program bir galeriyle açılır: sahneler numaralı bir listede, seçilen sahne
 yanında büyük, kısa bir açıklamayla; **Ayrıntılar**'da (A) nasıl yapıldığı. Sahne bir yükleme ekranının arkasında
 yüklenir: GPU programları derlenir, dünyası ayrı bir iş parçacığında kurulur, böylece pencere canlı kalır. Sonra her
 sahne aynı arayüzle çalışır: adı ve durumu sol altta, sahnenin kendi denetimleri varsa onlarla birlikte (Yıkım'da
@@ -616,6 +616,37 @@ Plan, kararlar, ölçümler ve doğrulanmayanlar `docs/dag/` içinde. Yükseklik
 Tiles, SRTM terrain data courtesy of the U.S. Geological Survey. Renk: Sentinel-2 cloudless 2016 by EOX IT Services GmbH
 (modified Copernicus Sentinel data 2016), CC BY 4.0.
 
+### 14 · Motor · Aralık 2026
+
+| | |
+|:---:|:---:|
+| ![Siyah granit kaidede bir elektrikli araba motoru; çevresinde, sürdüğü arabanın ışıktan çizilmiş hatları](docs/images/motor-araba.jpg) | ![Çalışırken eksenine dik kesilmiş motor: hesaplanan akı yoğunluğu renkle, akı çizgileri stator, rotor ve mıknatıslardan geçiyor](docs/images/motor-alan.jpg) |
+| ![Bütün motor üç sıra hâlinde ortada: üstte saç tokası sargı, oluk yalıtımları, stator paketi ve saclar, ortada gövde, gömlek ve kapaklar, altta rotor ve mil](docs/images/motor-sokum.jpg) | ![Açılmış rotor: dört sac paketinin yüzünde hesaplanan von Mises gerilmesi](docs/images/motor-gerilme.jpg) |
+| ![Arka kapağı sökülmüş motorda sargının kaynak tarafı: rulmanın ve dengeleme diskinin çevresinde lazerle kaynaklı bakır uçlar](docs/images/motor-sargi.jpg) | ![Ekseni boyunca kesilmiş motor: gövde, su gömleği, sargı, mıknatıslar, delikli mil, hibrit rulmanlar ve dört pakette alan](docs/images/motor-kesit.jpg) |
+
+Tek dar hedef: **gerçek bir makineye mühendis gözüyle bakmak.** Elektrikli bir arabanın çekiş motoru; tasarımı bizim, hiçbir markanın
+ürünü değil: 48 oluk, 8 kutup, altı katmanlı saç tokası (hairpin) sargı, su gömleği, 800 V, 18.000 d/dk. Fare tekerleği onu bir ustanın
+sırasıyla söker; çevirmeye devam edince fabrika hattı tersine işler: kaynaklar ayrılır, tel uçlarının bükümü açılır, saç tokaları
+oluklarından çıkar, paket saclarına açılır. Geri çevrilince motor toplanır ve yeniden döner.
+
+- **Ölçülerinden kuruldu.** 81 çeşitten 613 parça, hepsi tek bir ölçü tablosundan betikle yapıldı; dişleri, kama dişi, sıkı geçmeleri
+  ve boşlukları gerçek. Model dosyası yok, indirilen bir şey yok. Her parça neden, nasıl yapıldığını ve nasıl oturduğunu söyler;
+  kartındaki her sayı standart, yayımlanmış, varsayım ya da bizim hesabımız diye işaretlidir.
+- **Doku yerine işlem.** Her üçgen yüzeyinin nasıl yapıldığını bilir (tornalama, frezeleme, taşlama, basınçlı döküm ve kumlama, kalıpta
+  kesme, çekme). Takımın izi ışının düştüğü yerde hesaplanır, bu yüzden her uzaklıkta yerindedir.
+- **Işık yolları canlı izlenir.** Parçalar hareket ettiği için hiçbir şey önceden pişmez: pikselde üç yol, dört sekme, DLSS Ray
+  Reconstruction ile birleşir. 2560×1440'ta saniyede 40-60 kare, motor kesilmişken 20'nin biraz üstü.
+- **Manyetik alan çözüldü.** Kendi yazdığımız doğrusal olmayan sonlu elemanlar: 500 A'de 350 Nm, hava aralığında en çok 230 kW (kayıplar
+  düşülmedi). Kesitte akı yoğunluğu ve akı çizgileri, hesaplanmış sekiz yükte rotorla birlikte döner.
+- **Rotorun gerilmesi çözüldü.** 18.000 d/dk'da mıknatısların üstündeki ince köprüde 318 MPa; çelik 420'de akar. Manyetik alan o köprüyü
+  istemez, merkezkaç kuvveti kalın ister; tasarım o 1,8 mm'de belirlenir.
+- **Hatamız ekranda.** Oak Ridge Ulusal Laboratuvarı'nın 2004 Prius motorunda ölçtükleriyle, hiçbir şey ayarlanmadan kıyaslandı: tepe
+  torkumuz yedi akımda ortalama %8,9 yüksek; mıknatıslar yalnız ölçülen gerilime göre ayarlanınca %1,7. Bağımsız bir çözücü (NGSolve)
+  bizimkiyle 0,01 Nm içinde aynı torku verir. Tek tuş bütün listeyi varsayımlarımızla birlikte açar.
+
+Plan, ölçümler, incelenen fotoğraflar ve doğrulanmayanlar `docs/motor/` içinde; parçaları kuran ve alanları çözen betikler
+`tools/motor/`'da.
+
 ## Sahne 1: neyi hesaplıyor
 
 | | |
@@ -829,6 +860,14 @@ Her biri yeniden çalıştırılabilir, yerinde olanı atlar. `--help` bir beti�
 (`tools/` içindeki ikisinde `check`) yalnız yerinde olanı denetler, hiçbir şey indirmez. İletileri uygulamanın diline
 (galeride seçilen) uyar, ya da `--lang tr`.
 
+Motor (14) hiçbir şey indirmez; parçaları ölçülerinden kurulur, alanları burada bir kez çözülür (yaklaşık on beş dakika;
+ayrıca `numba`, `shapely`, `manifold3d`, `trimesh`, `matplotlib`, `scikit-image` ister):
+
+```bat
+python tools/motor/build.py      :: 14 · Motor: parçalar, iki yükte manyetik alan, rotorun gerilmesi
+python tools/motor/field.py --sweep   :: sekiz yükün hepsi (bir saat kadar, kaldığı yerden sürer)
+```
+
 Denizaltı (8) ışığını ilk açılışta pişirir; bu birkaç dakika sürer, sonuç `cache/` altında saklanır. OptiX cihaz
 programları (`src/scenes/<sahne>/device/`) çalışma anında NVRTC ile derlenir; onları düzenlemek yeniden derleme
 istemez: sahnede **F5**'e bas.
@@ -855,7 +894,7 @@ build\pc_graphics.exe --autotest            :: bütün uygulama bir kez, betikle
 | A | galeride sahnenin ayrıntıları (nasıl yapıldı) |
 | L | dil: Türkçe ↔ İngilizce |
 
-Her sahnenin kendi tuşları içindeyken F1'de; [GOSTERI.md](GOSTERI.md) on üç sahnenin hepsini bir gösteri için adım adım
+Her sahnenin kendi tuşları içindeyken F1'de; [GOSTERI.md](GOSTERI.md) on dört sahnenin hepsini bir gösteri için adım adım
 anlatıyor (İngilizcesi: [DEMO.md](DEMO.md)). Sahnelerin ölçüm araçları aynı programdan, pencere olmadan çalışır; örneğin:
 
 ```bat
@@ -891,10 +930,11 @@ src/
     orman/            11 · glTF taramaları, ormanın yerleşimi, karo ve simit, pişmiş yoklama ızgarası, DLSS-RR; device/
     ates/             12 · gaz ızgarası, yanan odun, közler ve kıvılcımlar, katı cisim olarak kütükler, DLSS-RR; device/
     dag/              13 · yükseklik karoları, yakın zemin, atmosfer, dürbün; device/
+    motor/            14 · parçalar ve kopyaları, söküm sırası, takım izleri, kesit, alan ve gerilme; device/
 scenes/               sahnelerin ayarları (<sahne>.cfg)
 assets/               yazı tipleri (IBM Plex), galeri resimleri, mavi gürültü dokusu, deprem kayıtları; sahne sahne indirme betikleri
 tools/                ölçüm ve veri betikleri: EXR istatistikleri, FLIP ve RMSE karşılaştırması, titreme, temas tabakaları,
-                      Ölçek'in ve Dağ'ın verisi (çıktıları git'e işlenmez)
+                      Ölçek'in ve Dağ'ın verisi, Motor'un parçaları ve çözücüleri (çıktıları git'e işlenmez)
 docs/                 Türkçe çalışma günlüğü: uygulamanın durumu ve mimarisi; her sahne için planı, durumu ve ölçümleri,
                       doğrulanmayanlar da dahil
 third_party/fetch.sh  bağımlılıkları indirir; klasörün kendisi git'e işlenmez
