@@ -153,7 +153,7 @@ class Net:
         self.c = np.array(self.C)
         g = np.array([(a, b, v) for (a, b), v in self.G.items()])
         self.ea, self.eb, self.eg = g[:, 0].astype(int), g[:, 1].astype(int), g[:, 2]
-        h = np.array([(a, b, l, v) for (a, b, l), v in self.Gr.items()])
+        h = np.array([(a, b, l, v) for (a, b, l), v in self.Gr.items()]).reshape(-1, 4)
         self.ra, self.rb, self.rl, self.rs = h[:, 0].astype(int), h[:, 1].astype(int), h[:, 2].astype(int), h[:, 3]
         self.fix = np.array([i for i, _, _ in self.fixed])
         self.fixT = np.array([t for _, t, _ in self.fixed], float)
@@ -174,6 +174,8 @@ class Net:
 
     def matrix(self, rpm):
         """K: heat leaving a node = K T."""
+        if not self.laws:
+            return self.K0
         v = np.array([np.interp(rpm, l["rpm"], l["value"]) for l in self.laws])
         return self.K0 + self._k(self.ra, self.rb, self.rs * v[self.rl])
 
@@ -843,8 +845,305 @@ def write(N, log=print):
     log("run_thermal.json", len(N.c), "nodes", len(N.ea) + len(N.ra), "edges", len(N.flow), "flow")
 
 
+def sensitivity(log=print):
+    """Every uncertain value to the two ends of its range, one at a time: what the hill's hottest copper, the motorway's and the
+    top speed's hottest magnet, and the torque the motor holds at 3000 rpm make of it."""
+    m = Map()
+
+    def look(N):
+        o = []
+        for duty, probe in (("yokus", "winding_hot"), ("yokus", "magnet_hot"), ("otoyol", "magnet_hot")):
+            loss, dc, _ = m.at(*R.DUTIES[duty])
+            o.append(N.read(N.steady(R.DUTIES[duty][0], loss, dc))[probe])
+        loss, dc, _ = m.at(18000, 45)
+        T = N.steady(18000, loss, dc)
+        return np.array(o + [N.read(T)["magnet_hot"], continuous(N, m, 3000)[0]])
+    base = look(build())
+    log("base: hill winding %.0f, hill magnets %.0f, motorway magnets %.0f, 18000 rpm 45 Nm magnets %.0f C; for ever at 3000 rpm %.0f Nm" % tuple(base))
+    rows = {}
+    for k, x in P.items():
+        rows[k] = [(look(build({k: e})) - base).round(2).tolist() for e in x[1:3]]
+        log(f"{k:15s} {x[1]:.3g} .. {x[2]:.3g} (used {x[0]:.3g}):", "  ".join(f"{a:+.1f} / {b:+.1f}" for a, b in zip(*rows[k])))
+    return dict(columns=["hill, winding K", "hill, magnets K", "motorway, magnets K", "18000 rpm 45 Nm, magnets K", "torque for ever at 3000 rpm, Nm"], base=base, rows=rows)
+
+
+# --------------------------------------------------------------------------------------------------------------- the checks
+def film(q_l_min, w, h, Dm):
+    """Coolant's film in a channel w x h bent round a diameter Dm, W/m2K: Gnielinski, laminar below Re 2300."""
+    q, A, dh = q_l_min / 60e3, w * h, 2 * w * h / (w + h)
+    Re, Pr = COOLANT["rho"] * q / A * dh / COOLANT["mu"], COOLANT["mu"] * COOLANT["cp"] / COOLANT["k"]
+    f = (0.79 * log(max(Re, 2300)) - 1.64) ** -2
+    Nu = 3.66 * 1.3 if Re < 2300 else f / 8 * (Re - 1000) * Pr / (1 + 12.7 * sqrt(f / 8) * (Pr ** (2 / 3) - 1))
+    return Nu * COOLANT["k"] / dh * (1 + 3.6 * (1 - dh / Dm) * (dh / Dm) ** 0.8)
+
+
+# The 2012 Nissan Leaf's motor, water jacketed, 48 slots and 8 poles like ours, 80 kW. Sizes: ORNL (Miller, DOE review APE051,
+# 2013; Burress, APE006, 2013); slot, wire and coil: R. Yang, McMaster University thesis, 2016, table 3.1 and fig. 3.12; jacket,
+# the winding's own conductivity and its contacts, all measured: NREL (Moreno, Bennion, FY15 report, NREL/MP-5400-64941; OSTI
+# 1860480, table 2). The steel, the contact to the jacket, the films are P's: the method's own.
+LEAF = dict(slots=48, bore=65.48, od=99.06, stack=151.38, slot_r=(66.4, 86.44), slot_w=(2.74, 5.36), copper_mm2=47.51, end_mm=50.0, out=(29.15, 12.35),
+            k_slot=0.99, wire_liner=1645.0, liner_iron=556.0, liner_mm=0.25, liner_k=0.18, jacket_r=(99.06, 105.4, 117.9, 125.0), channels=(-46.0, 0.0, 46.0),
+            channel=(35.0, 12.5), k_jacket=167.0, R20=5.67e-3)
+
+
+def leaf(flow=10.0, rpm=0.0, p=None):
+    """The Leaf's stator, jacket and coolant as a network of the same pieces; with a speed also its rotor (one body), the
+    gap and the end spaces."""
+    v = {k: x[0] for k, x in P.items()}
+    v.update(p or {})
+    N, L, S = Net(), LEAF, LEAF["slots"]
+    half = L["stack"] / 2
+    z = np.array([-half, -68, -58, -46, -34, -22, -11, 0, 11, 22, 34, 46, 58, 68, half])
+    dz = np.diff(edges_of(z)) * 1e-3
+    (r1, r2), th = L["slot_r"], (L["slot_r"][1] - L["slot_r"][0]) / 5
+    wide = lambda r: float(np.interp(r, [r1, r2], L["slot_w"]))
+    ly = np.linspace(r1 + th / 2, r2 - th / 2, 5)
+    st = N.body("stator_iron", np.r_[L["bore"], ly, 88.5, 92.0, 95.5, L["od"]], z, (v["k_sheet"] * 0.97, 7600 * 0.97, SHEET_CP),
+                lambda r: 1 - S * (2.85 if r < r1 else wide(r) if r < r2 else 0) / (2 * pi * r), kz=1.7)
+    zw = np.r_[-half - 29.15, -half - 19, -half - 9, z, half + 4, half + 8, half + 12.35]
+    zb = edges_of(zw)
+    path = lambda a, b: (max(0, min(b, half) - max(a, -half)) + L["end_mm"] / 12.35 * max(0, b - max(a, half)) + L["end_mm"] / 29.15 * max(0, min(b, -half) - a)) * 1e-3
+    c, a_cu, j0 = N.domain("winding", ly, zw), L["copper_mm2"] / 5 * 1e-6, 3
+    for j in range(len(zw)):
+        for l in range(5):
+            N.C[c[j, l]] += S * a_cu * path(zb[j], zb[j + 1]) * CU[1] * CU[2] * 1.1
+            if j + 1 < len(zw):
+                N.edge(c[j, l], c[j + 1, l], S * CU[0] * a_cu / path(zw[j], zw[j + 1]))
+            if l < 4 and j0 <= j < j0 + len(z):
+                N.edge(c[j, l], c[j, l + 1], S * L["k_slot"] * wide((ly[l] + ly[l + 1]) / 2) * dz[j - j0] / th)
+            elif l < 4:
+                N.edge(c[j, l], c[j, l + 1], 0.76 * 2 * pi * 76.5 * (zb[j + 1] - zb[j]) * 1e-3 / (1.2 * th))
+    r = 1 / L["wire_liner"] + L["liner_mm"] * 1e-3 / L["liner_k"] + 1 / L["liner_iron"]
+    for j in range(len(z)):
+        for l in range(5):
+            N.edge(c[j0 + j, l], st[j, l + 1], 2 * S * th * 1e-3 * dz[j] / (wide(ly[l]) * 1e-3 / (6 * L["k_slot"]) + r))
+        N.edge(c[j0 + j, 4], st[j, 6], S * wide(r2 - 1) * 1e-3 * dz[j] / (th * 0.5e-3 / L["k_slot"] + r + 2e-3 / v["k_sheet"]))
+    zj = np.r_[-105.0, -90.0, z, 90.0, 105.0]
+    ja, bj, (a0, a1, a2, a3), ka = N.domain("jacket", L["jacket_r"], zj), edges_of(zj), L["jacket_r"], L["k_jacket"]
+    ring = lambda a, b: pi * (b * b - a * a) * 1e-6
+    shells = ((a0, (a0 + a1) / 2), ((a0 + a1) / 2, a1), (a2, (a2 + a3) / 2), ((a2 + a3) / 2, a3))
+    h = film(flow, L["channel"][0] * 1e-3, L["channel"][1] * 1e-3, 0.2233) * v["h_coolant"]
+    inlet = N.domain("coolant_inlet", [111.0], [-70.0])[0, 0]
+    N.C[inlet] = 1e9
+    N.fixed.append((inlet, D.COOLANT_C, "inlet"))
+    N.water, last = [], inlet
+    for j in range(len(zj)):
+        d = (bj[j + 1] - bj[j]) * 1e-3
+        cv = float(np.mean([any(abs(x - q) < L["channel"][0] / 2 for q in L["channels"]) for x in np.linspace(bj[j], bj[j + 1], 41)]))
+        for i, (a, b) in enumerate(shells):
+            N.C[ja[j, i]] += AL[1] * AL[2] * ring(a, b) * d
+            if j + 1 < len(zj):
+                N.edge(ja[j, i], ja[j + 1, i], ka * ring(a, b) / ((zj[j + 1] - zj[j]) * 1e-3))
+        N.C[ja[j, 1]] += AL[1] * AL[2] * ring(a1, a2) * d * (1 - cv)
+        N.edge(ja[j, 0], ja[j, 1], 2 * pi * ka * d / log(a1 / a0))
+        N.edge(ja[j, 1], ja[j, 2], 2 * pi * ka * d * (1 - cv) / log(a2 / a1))
+        N.edge(ja[j, 2], ja[j, 3], 2 * pi * ka * d / log(a3 / a2))
+        if cv:
+            q = N.domain(f"coolant_{j}", [111.0], [zj[j]])[0, 0]
+            N.C[q] = COOLANT["rho"] * COOLANT["cp"] * ring(a1, a2) * d * cv
+            side = 0.85 * L["channel"][1] / L["channel"][0]
+            N.edge(q, ja[j, 1], h * 2 * pi * a1 * 1e-3 * d * cv * (1 + side))
+            N.edge(q, ja[j, 2], h * 2 * pi * a2 * 1e-3 * d * cv * (1 + side))
+            N.flow.append((last, q, flow / 60e3 * COOLANT["rho"] * COOLANT["cp"]))
+            N.water.append(q)
+            last = q
+    for j in range(len(z)):
+        N.edge(st[j, -1], ja[j + 2, 0], 2 * pi * a0 * 1e-3 * dz[j] / v["r_shrink"])
+    N.heat("copper", c, np.repeat([[path(zb[j], zb[j + 1])] for j in range(len(zw))], 5, 1))
+    N.heat("teeth", st[:, 1:6], np.repeat(dz[:, None], 5, 1))
+    N.heat("yoke", st[:, 6:], np.repeat(dz[:, None], 4, 1))
+    if rpm:
+        ro = N.domain("rotor", [40.0], [0.0])[0, 0]
+        N.C[ro] = 16.4 * 465
+        w, g, rm = rpm * 2 * pi / 60, 0.495e-3, 65.2e-3
+        rho, mu, k = R.air(100.0)
+        Ta = w ** 2 * rm * g ** 3 * (rho / mu) ** 2
+        hg = max(2.0, 0.128 * Ta ** 0.367 if Ta < 1e4 else 0.409 * Ta ** 0.241) * k / (2 * g) + 7
+        for j in range(len(z)):
+            N.edge(ro, st[j, 0], hg * 2 * pi * rm * dz[j])
+        he = 15 + 6 * (0.25 * w * rm) ** 0.9
+        for s, rows, out, end in ((1, c[-3:], L["out"][1], ja[-1]), (-1, c[:3], L["out"][0], ja[0])):
+            air_ = N.domain(f"air{s}", [80.0], [s * 95.0])[0, 0]
+            N.C[air_] = 1.0
+            A = 2 * pi * 0.0765 * (0.020 + 2e-3 * out)                          # the end winding as a ring of round section
+            for a in rows.ravel():
+                N.edge(air_, a, he * v["h_end"] * A / rows.size)
+            N.edge(air_, end[0], he * (2 * pi * 0.099 * 0.029 + pi * 0.099 ** 2))
+            N.edge(air_, ro, he * pi * 0.065 ** 2)
+        N.heat("rotor", [ro])
+    N.probe("ends", np.r_[c[:3].ravel(), c[-3:].ravel()])
+    N.probe("bore", st[:, 0])
+    N.probe("bore_middle", st[7, 0])
+    N.probe("jacket", ja[:, 3])
+    N.probe("hot", c, "max")
+    return N.freeze()
+
+
+def settle(N, watts):
+    """Settled temperatures for fixed losses."""
+    f = N.free
+    T = np.zeros(N.n)
+    T[N.fix] = N.fixT
+    K = N.matrix(0)
+    q = N.S @ np.array([watts.get(k, 0.0) for k in N.names])
+    T[f] = spl.spsolve(K[f][:, f].tocsc(), q[f] - K[f][:, N.fix] @ N.fixT)
+    return T
+
+
+# NREL/MP-5400-64941, fig. I-3: K/W from the winding's ends (mean of both sides) and from the bore's middle to the coolant,
+# 530 W of direct current, against the flow in l/min
+NREL_FLOW, NREL_ENDS, NREL_BORE = [1.8, 4.0, 8.1, 10.0, 12.0], [0.0575, 0.0500, 0.0489, 0.0479, 0.0475], [0.0348, 0.0267, 0.0263, 0.0254, 0.0248]
+# ORNL, Burress, APE006, 2013, p. 11-12: at 7000 rpm, coolant 65 C, held for 30 to 60 minutes; the hottest thermocouple, and the
+# motor's measured efficiency there
+ORNL_RUN = {50: (109.0, 96.4), 60: (117.0, 96.9), 70: (126.0, 97.05), 80: (136.0, 97.1)}
+
+
+def leaf_running(kw, p=None, flow=10.0, power_factor=0.95):
+    """The Leaf at 7000 rpm: the measured loss, split: copper from the current the 375 V allow, the rest four fifths iron of the
+    stator, 13 % rotor, 7 % bearings (which do not reach the stator)."""
+    eff = ORNL_RUN[kw][1]
+    total = kw * 1e3 * (100 / eff - 1)
+    I = (kw * 1e3 + total) / (3 * 375 / sqrt(3) / sqrt(2) * power_factor)
+    N = leaf(flow, 7000.0, p)
+    T_cu = 120.0
+    for _ in range(20):
+        cu = min(3 * LEAF["R20"] * (1 + R.ALPHA_CU * (T_cu - 20)) * I * I, total)
+        rest = total - cu
+        T = settle(N, dict(copper=cu, teeth=0.8 * 0.6 * rest, yoke=0.8 * 0.4 * rest, rotor=0.13 * rest))
+        T_cu = float(T[N.ix["winding"]].mean())
+    return N.read(T)["hot"], total, cu, I
+
+
+def check_leaf():
+    from verify import entry
+    ref = D.COOLANT_C
+    N = leaf(10.0)
+    T = settle(N, dict(copper=567.0))
+    q, water = N.read(T), float(T[N.water].mean())
+    nrel = "NREL/MP-5400-64941 (2016), https://www.nrel.gov/docs/fy16osti/64941.pdf; OSTI 1860480, Fig. 9, https://www.osti.gov/servlets/purl/1860480"
+    ends, bore = q["ends"] - water, q["bore"] - water
+    base = "2012 Nissan Leaf motoru (su gömlekli, 48 oluk, 8 kutup); sargısına 567 W doğru akım, 65 °C su, 10 l/dk"
+    base_en = "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 C, 10 l/min"
+    o = [entry("leaf_ends", "Leaf motoru: sargı başının suya göre ısınması", "Leaf motor: how much its end winding warms over the coolant", ends, 91.4 - ref, "K", 100 * (ends / (91.4 - ref) - 1),
+               "published measurement", nrel, base + ". Yöntemimiz o motorun yayımlanmış ölçülerine uygulandı; sargısının iletkenliği ve kâğıdının teması da ölçülmüş değerler",
+               base_en + ". Our method on that motor's published sizes; its winding's conductivity and its liner's contact are measured values too"),
+         entry("leaf_bore", "Leaf motoru: diş uçlarının suya göre ısınması", "Leaf motor: how much its tooth tips warm over the coolant", bore, 79.2 - ref, "K", 100 * (bore / (79.2 - ref) - 1),
+               "published measurement", nrel, base + ": sac, gömleğe sıkı geçme ve su filmi, hepsi bizim değerlerimizle",
+               base_en + ": sheets, the fit in the jacket and the coolant's film, all with our own values")]
+    rows = []
+    for f, a, b in zip(NREL_FLOW, NREL_ENDS, NREL_BORE):
+        M = leaf(f)
+        t = settle(M, dict(copper=530.0))
+        r, w = M.read(t), float(t[M.water].mean())
+        rows.append(dict(flow_l_min=f, ours_ends_K_W=(r["ends"] - w) / 530, measured_ends_K_W=a, ours_bore_K_W=(r["bore_middle"] - w) / 530, measured_bore_K_W=b))
+    e = [100 * (x["ours_ends_K_W"] / x["measured_ends_K_W"] - 1) for x in rows]
+    o.append(entry("leaf_flow", "Leaf motoru: sargı başından suya ısıl direnç, 10 l/dk", "Leaf motor: thermal resistance from end winding to coolant, 10 l/min", rows[3]["ours_ends_K_W"], rows[3]["measured_ends_K_W"], "K/W",
+                   e[3], "published measurement", nrel, f"Debi 4 ile 12 l/dk arasındayken ölçümden en çok %{-min(e[1:]):.0f} uzak; 1,8 l/dk'da akış laminere döner, formülümüz su filmini olduğundan zayıf sayar (%{e[0]:.0f} fazla direnç)",
+                   f"From 4 to 12 l/min at most {-min(e[1:]):.0f} % from the measurement; at 1.8 l/min the flow turns laminar and our formula makes the coolant's film too weak ({e[0]:.0f} % too much resistance)", table=rows))
+    src = "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf"
+    run = [dict(zip(("power_kW", "ours_C", "measured_C", "loss_W", "copper_W", "current_A"), (k, *(lambda a: (a[0], ORNL_RUN[k][0], *a[1:]))(leaf_running(k))))) for k in ORNL_RUN]
+    lo, hi = leaf_running(80, power_factor=1.0)[0], leaf_running(80, power_factor=0.9)[0]
+    d = [x["ours_C"] - x["measured_C"] for x in run]
+    for k in (80, 50):
+        x = next(x for x in run if x["power_kW"] == k)
+        o.append(entry(f"leaf_{k}kW", f"Leaf motoru çalışırken, {k} kW: en sıcak yerin suya göre ısınması", f"Leaf motor at work, {k} kW: its hottest place over the coolant", x["ours_C"] - ref, x["measured_C"] - ref, "K",
+                       100 * ((x["ours_C"] - ref) / (x["measured_C"] - ref) - 1), "published measurement", src,
+                       f"7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen {x['measured_C']:.0f} °C, bizimki {x['ours_C']:.0f} °C; dört güçte {-max(d):.0f} ile {-min(d):.0f} derece düşük",
+                       f"Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured {x['measured_C']:.0f} C, ours {x['ours_C']:.0f} C; over four powers {-max(d):.0f} to {-min(d):.0f} K low",
+                       table=run, split=f"power factor 1.0 to 0.9 moves the 80 kW point from {lo:.0f} to {hi:.0f} C"))
+    return o
+
+
+def check_exact():
+    """The network's own arithmetic: a hollow cylinder that makes heat, and one that cools; then the whole motor's balance."""
+    from verify import entry
+    k, ri, ro, h, q = 22.0, 0.040, 0.110, 800.0, 1.0e6                          # W/mK, m, W/m2K, W/m3
+    N = Net()
+    r = np.linspace(ri, ro, 12) * 1e3
+    b = N.body("ring", r, [0.0, 50.0, 100.0], (k, 7600.0, 463.0))
+    w = N.domain("water", [120.0], [0.0])[0, 0]
+    N.C[w] = 1e9
+    N.fixed.append((w, 65.0, "water"))
+    dz, rb = np.diff(edges_of([0.0, 50.0, 100.0])) * 1e-3, edges_of(r) * 1e-3
+    for j in range(3):
+        N.edge(b[j, -1], w, h * 2 * pi * ro * dz[j])
+    vol = np.pi * np.diff(rb ** 2)[None] * dz[:, None]
+    N.heat("heat", b, vol)
+    N.probe("inner", b[:, 0])
+    N.freeze()
+    T = settle(N, dict(heat=q * vol.sum()))
+    exact = lambda x: 65 + q * (ro ** 2 - ri ** 2) / (2 * ro * h) + q / (4 * k) * (ro ** 2 - x ** 2) - q * ri ** 2 / (2 * k) * log(ro / x)
+    v, e = N.read(T)["inner"] - 65, exact(ri) - 65
+    o = [entry("cylinder", "Isı üreten boru, kararlı hâl", "A tube that makes heat, settled", v, e, "K", 100 * (v / e - 1), "exact solution", "Fourier: k (1/r) d/dr(r dT/dr) + q = 0",
+               "Ağımızın kesin çözümü bilinen bir problemi: içi yalıtılmış, dışı soğutulan, her yerinde ısı üreten çelik boru, 12 halka", "Our network on a problem whose exact solution is known: a steel tube, insulated inside, cooled outside, making heat everywhere; 12 rings")]
+    # a plate cooling from both faces: Fourier's series; the network stepped as the scene steps it
+    L, h2, dt = 0.010, 2000.0, 0.05
+    M = Net()
+    big = 1e4
+    rr = np.linspace(big, big + L * 1e3, 16)
+    p = M.body("plate", rr, [0.0, 1.0], (k, 7600.0, 463.0))
+    s = M.domain("bath", [big - 5], [0.0])[0, 0]
+    M.C[s] = 1e9
+    M.fixed.append((s, 0.0, "bath"))
+    M.probe("middle", p[:, 0])
+    for j in range(2):
+        M.edge(p[j, -1], s, h2 * 2 * pi * rr[-1] * 1e-3 * 0.5e-3)
+    M.heat("cu_none", p)
+    M.freeze()
+    T = np.full(M.n, 100.0)
+    T[s] = 0.0
+    n = 200
+    T = M.march(T, 0, {}, {}, dt, n)
+    a, Bi, t = k / (7600.0 * 463.0), h2 * L / k, n * dt
+    from scipy.optimize import brentq
+    z = [brentq(lambda x: x * np.tan(x) - Bi, i * pi + 1e-9, i * pi + pi / 2 - 1e-9) for i in range(12)]
+    e = 100 * sum(4 * sin(x) / (2 * x + sin(2 * x)) * exp(-x * x * a * t / L ** 2) for x in z)
+    v = M.read(T)["middle"]
+    o.append(entry("cooling", "Soğuyan levha, zamanla", "A plate cooling, in time", v, e, "K", 100 * (v / e - 1), "exact solution", "Fourier serisi, Bi = %.2f" % Bi,
+                   "100 K sıcak çelik levhanın ortası 10 s sonra; sahnenin de kullandığı geri Euler adımıyla, 0,05 s", "The middle of a steel plate 100 K hot, after 10 s; with the backward Euler step the scene uses, 0.05 s"))
+    # the whole motor, uphill: what goes in must come out
+    N, m = build(), Map()
+    rpm, tq = R.DUTIES["yokus"]
+    loss, dc, _ = m.at(rpm, tq)
+    T = N.steady(rpm, loss, dc, tol=1e-8)
+    into = float(N.heat_at(loss, dc, T).sum())
+    water = N.flow[-1][2] * (T[N.flow[-1][1]] - D.COOLANT_C)
+    hall, oil = (-float((N.matrix(rpm)[N.ix[k][0, 0]] @ T).item()) for k in ("hall", "gearbox_oil"))
+    total = water + hall + oil
+    o.append(entry("balance", "Motorun ısı dengesi, yokuşta", "The motor's heat balance, uphill", total, into, "W", 100 * (total / into - 1), "exact solution", "Enerji korunumu",
+                   f"Kayıpların toplamı, çıkan ısıya eşit olmalı: suya {water:.0f} W, dişli kutusunun yağına {oil:.0f} W, salonun havasına {hall:.0f} W",
+                   f"The losses' sum must equal the heat that leaves: {water:.0f} W with the coolant, {oil:.0f} W into the gearbox's oil, {hall:.0f} W into the hall's air"))
+    return o
+
+
+def check_launch():
+    """500 A for a moment: the copper by hand and in the network."""
+    from verify import entry
+    N, m = build(), Map()
+    T = N.steady(0, {}, {})
+    T0 = T.copy()
+    loss, dc, I = m.at(3000.0, m.limit(3000.0))
+    T = N.march(T, 3000.0, loss, dc, 0.02, 25)
+    w = N.ix["winding"]
+    c = N.c[w]
+    v = float(((T - T0)[w] * c).sum() / c.sum() / 0.5)
+    J = D.I_MAX_RMS / D.PARALLEL / (R.BAR_AREA * 1e-6)
+    x = sum(loss[k] for k in R.CU if k != "cu_leads") / sum(dc[k] for k in R.CU if k != "cu_leads")
+    hand = R.rho_cu(65.0) * J * J * x / (CU[1] * CU[2])
+    return [entry("launch", "Kalkışta bakırın ısınma hızı", "How fast the copper warms at launch", v, hand, "K/s", 100 * (v / hand - 1), "calculated by hand", "ρ J² / (c γ)",
+                  f"500 A, 3000 d/dk, ilk yarım saniye; elle: {J / 1e6:.1f} A/mm², alternatif akım kaybı {x:.2f} katına çıkarıyor, hiç ısı kaçmıyor. Ağda emaye de ısınır, ısının bir kısmı da demire geçer".replace(".", ","),
+                  f"500 A, 3000 rpm, the first half second; by hand: {J / 1e6:.1f} A/mm2 and alternating current's factor {x:.2f}, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron")]
+
+
 if __name__ == "__main__":
     LIMITS.update(limits())
+    if "--check" in sys.argv:
+        for c in (check_exact, check_leaf, check_launch):
+            R.store(c())
+        raise SystemExit
+    if "--sens" in sys.argv:
+        sensitivity()
+        raise SystemExit
     print({k: v["T"] for k, v in LIMITS.items()})
     N = build()
     print("nodes", N.n, "edges", len(N.ea), "+", len(N.ra), "coolant", {k: round(float(x), 2) for k, x in N.coolant.items()})

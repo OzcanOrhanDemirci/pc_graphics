@@ -662,7 +662,7 @@ def check_slot():
     r = rows[-1]
     worst = max(abs(x["layer1_error_pct"]) for x in rows)
     return [entry("slot_eddy", "Oluktaki çubuklarda girdap kaybı", "Eddy current loss in the slot's bars", float(np.sum(r["ours_W"])), float(np.sum(r["elements_W"])), "W", r["error_pct"], "computed another way",
-                  "zaman-harmonik sonlu elemanlar, bizim ağımız", f"200 A, 18.000 d/dk; kapalı formülümüz ile oluğun girdap akımlarıyla çözülmüş alanı. Beş çalışma noktasında, en çok ısınan katmanda bile fark en fazla % {worst:.1f}".replace(f"{worst:.1f}", f"{worst:.1f}".replace(".", ",")),
+                  "zaman-harmonik sonlu elemanlar, bizim ağımız", f"200 A, 18.000 d/dk; formülümüz, oluğun alanı girdap akımlarıyla birlikte çözülerek sınandı. Beş çalışma noktasında, en çok ısınan katmanda bile fark en fazla %{f'{worst:.1f}'.replace('.', ',')}",
                   f"200 A, 18,000 rpm: our closed form against the slot's field solved with its eddy currents. Over five operating points, even in the layer that suffers most, at most {worst:.1f} % apart", table=rows)]
 
 
@@ -705,8 +705,8 @@ def check_iron():
     mean = float(np.mean(100 * (v / PRIUS_W - 1)))
     return [entry("iron_prius", "Demir kaybı: ölçülmüş bir motorda", "Iron loss: in a measured motor", float(v[-1]), PRIUS_W[-1], "W", 100 * float(v[-1] / PRIUS_W[-1] - 1), "published measurement",
                   "ORNL/TM-2004/185 rev. 2007, Fig. 15, https://www.osti.gov/servlets/purl/921782",
-                  f"2004 Toyota Prius motoru akımsız dönerken, 6000 d/dk; mıknatıs gücü ölçülen gerilimden. On iki hızın ortalamasında fark % {mean:.0f}. Mıknatıs katalogdaki gibi alınırsa {out['magnets as catalogued'][-1]:.0f} W çıkar: ölçüm ikisinin arasında".replace("% -", "%-"),
-                  f"The 2004 Toyota Prius motor turning without current, 6000 rpm; magnet strength from the measured voltage. Mean of twelve speeds: {mean:.0f} %. With the magnets as catalogued it is {out['magnets as catalogued'][-1]:.0f} W: the measurement lies between the two",
+                  f"2004 Toyota Prius motoru akımsız dönerken, 6000 d/dk; mıknatıs gücü ölçülen gerilimden alındı. On iki hızın ortalamasında ölçümden %{-mean:.0f} az. Mıknatıs katalogdaki gibi alınırsa {out['magnets as catalogued'][-1]:.0f} W çıkar: ölçüm ikisinin arasında",
+                  f"The 2004 Toyota Prius motor turning without current, 6000 rpm; magnet strength from the measured voltage. Over twelve speeds {-mean:.0f} % low on average. With the magnets as catalogued it is {out['magnets as catalogued'][-1]:.0f} W: the measurement lies between the two",
                   curve=dict(rpm=PRIUS_RPM, measured_W=PRIUS_W, ours_W=v, ours_catalogue_magnets_W=out["magnets as catalogued"]), sheet_fit=k, build_factor=EL.BUILD)]
 
 
@@ -719,7 +719,7 @@ def check_seal():
                   "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2000 rpm: 0.56 to 0.60 Nm, whatever the speed")]
 
 
-ORDER = ["slot_eddy", "iron_prius", "efficiency_leaf", "seal_friction", "cylinder", "cooling", "balance", "leaf_ends", "leaf_bore", "leaf_flow", "leaf_80kW", "leaf_50kW", "launch"]
+ORDER = ["leaf_80kW", "leaf_50kW", "leaf_ends", "leaf_bore", "leaf_flow", "efficiency_leaf", "iron_prius", "seal_friction", "slot_eddy", "launch", "balance", "cylinder", "cooling"]
 
 
 def store(entries, log=print):

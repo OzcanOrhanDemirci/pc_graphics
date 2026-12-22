@@ -36,6 +36,308 @@
  },
  "checks": [
   {
+   "id": "leaf_80kW",
+   "name": {
+    "tr": "Leaf motoru çalışırken, 80 kW: en sıcak yerin suya göre ısınması",
+    "en": "Leaf motor at work, 80 kW: its hottest place over the coolant"
+   },
+   "value": 64.8584,
+   "value_kind": "computed",
+   "reference": 71.0,
+   "reference_kind": "published measurement",
+   "unit": "K",
+   "error_pct": -8.65013,
+   "source": "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
+   "text": {
+    "tr": "7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 136 °C, bizimki 130 °C; dört güçte 3 ile 6 derece düşük",
+    "en": "Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 136 C, ours 130 C; over four powers 3 to 6 K low"
+   },
+   "table": [
+    {
+     "power_kW": 50,
+     "ours_C": 106.414,
+     "measured_C": 109.0,
+     "loss_W": 1867.22,
+     "copper_W": 316.63,
+     "current_A": 118.876
+    },
+    {
+     "power_kW": 60,
+     "ours_C": 111.111,
+     "measured_C": 117.0,
+     "loss_W": 1919.5,
+     "copper_W": 455.995,
+     "current_A": 141.915
+    },
+    {
+     "power_kW": 70,
+     "ours_C": 119.515,
+     "measured_C": 126.0,
+     "loss_W": 2127.77,
+     "copper_W": 630.95,
+     "current_A": 165.311
+    },
+    {
+     "power_kW": 80,
+     "ours_C": 129.858,
+     "measured_C": 136.0,
+     "loss_W": 2389.29,
+     "copper_W": 842.894,
+     "current_A": 188.83
+    }
+   ],
+   "split": "power factor 1.0 to 0.9 moves the 80 kW point from 128 to 133 C"
+  },
+  {
+   "id": "leaf_50kW",
+   "name": {
+    "tr": "Leaf motoru çalışırken, 50 kW: en sıcak yerin suya göre ısınması",
+    "en": "Leaf motor at work, 50 kW: its hottest place over the coolant"
+   },
+   "value": 41.4138,
+   "value_kind": "computed",
+   "reference": 44.0,
+   "reference_kind": "published measurement",
+   "unit": "K",
+   "error_pct": -5.87782,
+   "source": "ORNL, T. Burress, Benchmarking State-of-the-Art Technologies, APE006, 2013, p. 11-12, https://www.energy.gov/sites/prod/files/2014/03/f13/ape006_burress_2013_o.pdf",
+   "text": {
+    "tr": "7000 d/dk'da bir saat tutulmuş, 65 °C su; kayıp ölçülen verimden, bakırla demire bölünüşü bizim varsayımımız. Ölçülen 109 °C, bizimki 106 °C; dört güçte 3 ile 6 derece düşük",
+    "en": "Held for an hour at 7000 rpm, coolant 65 C; the loss from the measured efficiency, its split between copper and iron assumed. Measured 109 C, ours 106 C; over four powers 3 to 6 K low"
+   },
+   "table": [
+    {
+     "power_kW": 50,
+     "ours_C": 106.414,
+     "measured_C": 109.0,
+     "loss_W": 1867.22,
+     "copper_W": 316.63,
+     "current_A": 118.876
+    },
+    {
+     "power_kW": 60,
+     "ours_C": 111.111,
+     "measured_C": 117.0,
+     "loss_W": 1919.5,
+     "copper_W": 455.995,
+     "current_A": 141.915
+    },
+    {
+     "power_kW": 70,
+     "ours_C": 119.515,
+     "measured_C": 126.0,
+     "loss_W": 2127.77,
+     "copper_W": 630.95,
+     "current_A": 165.311
+    },
+    {
+     "power_kW": 80,
+     "ours_C": 129.858,
+     "measured_C": 136.0,
+     "loss_W": 2389.29,
+     "copper_W": 842.894,
+     "current_A": 188.83
+    }
+   ],
+   "split": "power factor 1.0 to 0.9 moves the 80 kW point from 128 to 133 C"
+  },
+  {
+   "id": "leaf_ends",
+   "name": {
+    "tr": "Leaf motoru: sargı başının suya göre ısınması",
+    "en": "Leaf motor: how much its end winding warms over the coolant"
+   },
+   "value": 25.1275,
+   "value_kind": "computed",
+   "reference": 26.4,
+   "reference_kind": "published measurement",
+   "unit": "K",
+   "error_pct": -4.81995,
+   "source": "NREL/MP-5400-64941 (2016), https://www.nrel.gov/docs/fy16osti/64941.pdf; OSTI 1860480, Fig. 9, https://www.osti.gov/servlets/purl/1860480",
+   "text": {
+    "tr": "2012 Nissan Leaf motoru (su gömlekli, 48 oluk, 8 kutup); sargısına 567 W doğru akım, 65 °C su, 10 l/dk. Yöntemimiz o motorun yayımlanmış ölçülerine uygulandı; sargısının iletkenliği ve kâğıdının teması da ölçülmüş değerler",
+    "en": "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 C, 10 l/min. Our method on that motor's published sizes; its winding's conductivity and its liner's contact are measured values too"
+   }
+  },
+  {
+   "id": "leaf_bore",
+   "name": {
+    "tr": "Leaf motoru: diş uçlarının suya göre ısınması",
+    "en": "Leaf motor: how much its tooth tips warm over the coolant"
+   },
+   "value": 13.8279,
+   "value_kind": "computed",
+   "reference": 14.2,
+   "reference_kind": "published measurement",
+   "unit": "K",
+   "error_pct": -2.62023,
+   "source": "NREL/MP-5400-64941 (2016), https://www.nrel.gov/docs/fy16osti/64941.pdf; OSTI 1860480, Fig. 9, https://www.osti.gov/servlets/purl/1860480",
+   "text": {
+    "tr": "2012 Nissan Leaf motoru (su gömlekli, 48 oluk, 8 kutup); sargısına 567 W doğru akım, 65 °C su, 10 l/dk: sac, gömleğe sıkı geçme ve su filmi, hepsi bizim değerlerimizle",
+    "en": "The 2012 Nissan Leaf motor (water jacket, 48 slots, 8 poles); 567 W of direct current in its winding, coolant at 65 C, 10 l/min: sheets, the fit in the jacket and the coolant's film, all with our own values"
+   }
+  },
+  {
+   "id": "leaf_flow",
+   "name": {
+    "tr": "Leaf motoru: sargı başından suya ısıl direnç, 10 l/dk",
+    "en": "Leaf motor: thermal resistance from end winding to coolant, 10 l/min"
+   },
+   "value": 0.0443166,
+   "value_kind": "computed",
+   "reference": 0.0479,
+   "reference_kind": "published measurement",
+   "unit": "K/W",
+   "error_pct": -7.48093,
+   "source": "NREL/MP-5400-64941 (2016), https://www.nrel.gov/docs/fy16osti/64941.pdf; OSTI 1860480, Fig. 9, https://www.osti.gov/servlets/purl/1860480",
+   "text": {
+    "tr": "Debi 4 ile 12 l/dk arasındayken ölçümden en çok %8 uzak; 1,8 l/dk'da akış laminere döner, formülümüz su filmini olduğundan zayıf sayar (%33 fazla direnç)",
+    "en": "From 4 to 12 l/min at most 8 % from the measurement; at 1.8 l/min the flow turns laminar and our formula makes the coolant's film too weak (33 % too much resistance)"
+   },
+   "table": [
+    {
+     "flow_l_min": 1.8,
+     "ours_ends_K_W": 0.0763445,
+     "measured_ends_K_W": 0.0575,
+     "ours_bore_K_W": 0.0544713,
+     "measured_bore_K_W": 0.0348
+    },
+    {
+     "flow_l_min": 4.0,
+     "ours_ends_K_W": 0.0498804,
+     "measured_ends_K_W": 0.05,
+     "ours_bore_K_W": 0.0280088,
+     "measured_bore_K_W": 0.0267
+    },
+    {
+     "flow_l_min": 8.1,
+     "ours_ends_K_W": 0.0450541,
+     "measured_ends_K_W": 0.0489,
+     "ours_bore_K_W": 0.02318,
+     "measured_bore_K_W": 0.0263
+    },
+    {
+     "flow_l_min": 10.0,
+     "ours_ends_K_W": 0.0443166,
+     "measured_ends_K_W": 0.0479,
+     "ours_bore_K_W": 0.0224421,
+     "measured_bore_K_W": 0.0254
+    },
+    {
+     "flow_l_min": 12.0,
+     "ours_ends_K_W": 0.0438018,
+     "measured_ends_K_W": 0.0475,
+     "ours_bore_K_W": 0.0219272,
+     "measured_bore_K_W": 0.0248
+    }
+   ]
+  },
+  {
+   "id": "iron_prius",
+   "name": {
+    "tr": "Demir kaybı: ölçülmüş bir motorda",
+    "en": "Iron loss: in a measured motor"
+   },
+   "value": 380.523,
+   "value_kind": "computed",
+   "reference": 470,
+   "reference_kind": "published measurement",
+   "unit": "W",
+   "error_pct": -19.0378,
+   "source": "ORNL/TM-2004/185 rev. 2007, Fig. 15, https://www.osti.gov/servlets/purl/921782",
+   "text": {
+    "tr": "2004 Toyota Prius motoru akımsız dönerken, 6000 d/dk; mıknatıs gücü ölçülen gerilimden alındı. On iki hızın ortalamasında ölçümden %17 az. Mıknatıs katalogdaki gibi alınırsa 526 W çıkar: ölçüm ikisinin arasında",
+    "en": "The 2004 Toyota Prius motor turning without current, 6000 rpm; magnet strength from the measured voltage. Over twelve speeds 17 % low on average. With the magnets as catalogued it is 526 W: the measurement lies between the two"
+   },
+   "curve": {
+    "rpm": [
+     500,
+     1000,
+     1500,
+     2000,
+     2500,
+     3000,
+     3500,
+     4000,
+     4500,
+     5000,
+     5500,
+     6000
+    ],
+    "measured_W": [
+     20,
+     30,
+     65,
+     100,
+     130,
+     160,
+     210,
+     240,
+     300,
+     330,
+     410,
+     470
+    ],
+    "ours_W": [
+     14.421,
+     31.9855,
+     52.6935,
+     76.545,
+     103.54,
+     133.678,
+     166.96,
+     203.386,
+     242.955,
+     285.667,
+     331.523,
+     380.523
+    ],
+    "ours_catalogue_magnets_W": [
+     19.7671,
+     43.9117,
+     72.4336,
+     105.333,
+     142.61,
+     184.264,
+     230.295,
+     280.704,
+     335.49,
+     394.654,
+     458.195,
+     526.114
+    ]
+   },
+   "sheet_fit": {
+    "kh": 0.0221564,
+    "a": 1.75684,
+    "ke": 3.21209e-19,
+    "a1": 0.014697,
+    "kc": 5.06547e-05,
+    "points": 66,
+    "rms_error_pct": 7.95566,
+    "worst_pct": 20.7519
+   },
+   "build_factor": 1.3
+  },
+  {
+   "id": "seal_friction",
+   "name": {
+    "tr": "Keçenin sürtünme torku",
+    "en": "The lip seal's friction torque"
+   },
+   "value": 0.541865,
+   "value_kind": "computed",
+   "reference": 0.58,
+   "reference_kind": "published measurement",
+   "unit": "Nm",
+   "error_pct": -6.575,
+   "source": "Knauder, Allmaier, Sander, Sams, Measurement of the Crankshaft Seals Friction Losses, 2019, https://engrxiv.org/preprint/view/873",
+   "text": {
+    "tr": "Kullandığımız formül (ISO/TR 14179-1) bir otomobil motorunun iki krank keçesinde (90 ve 55 mm, floro-kauçuk); 2000 d/dk üstünde ölçülen tork hızdan bağımsız, 0,56-0,60 Nm",
+    "en": "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2000 rpm: 0.56 to 0.60 Nm, whatever the speed"
+   }
+  },
+  {
    "id": "slot_eddy",
    "name": {
     "tr": "Oluktaki çubuklarda girdap kaybı",
@@ -49,7 +351,7 @@
    "error_pct": -1.77736,
    "source": "zaman-harmonik sonlu elemanlar, bizim ağımız",
    "text": {
-    "tr": "200 A, 18.000 d/dk; kapalı formülümüz ile oluğun girdap akımlarıyla çözülmüş alanı. Beş çalışma noktasında, en çok ısınan katmanda bile fark en fazla % 3,5",
+    "tr": "200 A, 18.000 d/dk; formülümüz, oluğun alanı girdap akımlarıyla birlikte çözülerek sınandı. Beş çalışma noktasında, en çok ısınan katmanda bile fark en fazla %3,5",
     "en": "200 A, 18,000 rpm: our closed form against the slot's field solved with its eddy currents. Over five operating points, even in the layer that suffers most, at most 3.5 % apart"
    },
    "table": [
@@ -171,108 +473,75 @@
    ]
   },
   {
-   "id": "iron_prius",
+   "id": "launch",
    "name": {
-    "tr": "Demir kaybı: ölçülmüş bir motorda",
-    "en": "Iron loss: in a measured motor"
+    "tr": "Kalkışta bakırın ısınma hızı",
+    "en": "How fast the copper warms at launch"
    },
-   "value": 380.523,
+   "value": 4.64121,
    "value_kind": "computed",
-   "reference": 470,
-   "reference_kind": "published measurement",
-   "unit": "W",
-   "error_pct": -19.0378,
-   "source": "ORNL/TM-2004/185 rev. 2007, Fig. 15, https://www.osti.gov/servlets/purl/921782",
+   "reference": 4.75735,
+   "reference_kind": "calculated by hand",
+   "unit": "K/s",
+   "error_pct": -2.4412,
+   "source": "ρ J² / (c γ)",
    "text": {
-    "tr": "2004 Toyota Prius motoru akımsız dönerken, 6000 d/dk; mıknatıs gücü ölçülen gerilimden. On iki hızın ortalamasında fark %-17. Mıknatıs katalogdaki gibi alınırsa 526 W çıkar: ölçüm ikisinin arasında",
-    "en": "The 2004 Toyota Prius motor turning without current, 6000 rpm; magnet strength from the measured voltage. Mean of twelve speeds: -17 %. With the magnets as catalogued it is 526 W: the measurement lies between the two"
-   },
-   "curve": {
-    "rpm": [
-     500,
-     1000,
-     1500,
-     2000,
-     2500,
-     3000,
-     3500,
-     4000,
-     4500,
-     5000,
-     5500,
-     6000
-    ],
-    "measured_W": [
-     20,
-     30,
-     65,
-     100,
-     130,
-     160,
-     210,
-     240,
-     300,
-     330,
-     410,
-     470
-    ],
-    "ours_W": [
-     14.421,
-     31.9855,
-     52.6935,
-     76.545,
-     103.54,
-     133.678,
-     166.96,
-     203.386,
-     242.955,
-     285.667,
-     331.523,
-     380.523
-    ],
-    "ours_catalogue_magnets_W": [
-     19.7671,
-     43.9117,
-     72.4336,
-     105.333,
-     142.61,
-     184.264,
-     230.295,
-     280.704,
-     335.49,
-     394.654,
-     458.195,
-     526.114
-    ]
-   },
-   "sheet_fit": {
-    "kh": 0.0221564,
-    "a": 1.75684,
-    "ke": 3.21209e-19,
-    "a1": 0.014697,
-    "kc": 5.06547e-05,
-    "points": 66,
-    "rms_error_pct": 7.95566,
-    "worst_pct": 20.7519
-   },
-   "build_factor": 1.3
+    "tr": "500 A, 3000 d/dk, ilk yarım saniye; elle: 27,6 A/mm², alternatif akım kaybı 1,07 katına çıkarıyor, hiç ısı kaçmıyor, Ağda emaye de ısınır, ısının bir kısmı da demire geçer",
+    "en": "500 A, 3000 rpm, the first half second; by hand: 27.6 A/mm2 and alternating current's factor 1.07, no heat escaping. In the network the enamel warms too and some heat has already passed into the iron"
+   }
   },
   {
-   "id": "seal_friction",
+   "id": "balance",
    "name": {
-    "tr": "Keçenin sürtünme torku",
-    "en": "The lip seal's friction torque"
+    "tr": "Motorun ısı dengesi, yokuşta",
+    "en": "The motor's heat balance, uphill"
    },
-   "value": 0.541865,
+   "value": 3518.58,
    "value_kind": "computed",
-   "reference": 0.58,
-   "reference_kind": "published measurement",
-   "unit": "Nm",
-   "error_pct": -6.575,
-   "source": "Knauder, Allmaier, Sander, Sams, Measurement of the Crankshaft Seals Friction Losses, 2019, https://engrxiv.org/preprint/view/873",
+   "reference": 3518.58,
+   "reference_kind": "exact solution",
+   "unit": "W",
+   "error_pct": -5.95946e-10,
+   "source": "Enerji korunumu",
    "text": {
-    "tr": "Kullandığımız formül (ISO/TR 14179-1) bir otomobil motorunun iki krank keçesinde (90 ve 55 mm, floro-kauçuk); 2000 d/dk üstünde ölçülen tork hızdan bağımsız, 0,56-0,60 Nm",
-    "en": "The formula we use (ISO/TR 14179-1) on the two crankshaft seals of a car engine (90 and 55 mm, fluoro-rubber); measured above 2000 rpm: 0.56 to 0.60 Nm, whatever the speed"
+    "tr": "Kayıpların toplamı, çıkan ısıya eşit olmalı: suya 3219 W, dişli kutusunun yağına 91 W, salonun havasına 209 W",
+    "en": "The losses' sum must equal the heat that leaves: 3219 W with the coolant, 91 W into the gearbox's oil, 209 W into the hall's air"
+   }
+  },
+  {
+   "id": "cylinder",
+   "name": {
+    "tr": "Isı üreten boru, kararlı hâl",
+    "en": "A tube that makes heat, settled"
+   },
+   "value": 142.269,
+   "value_kind": "computed",
+   "reference": 142.192,
+   "reference_kind": "exact solution",
+   "unit": "K",
+   "error_pct": 0.0546433,
+   "source": "Fourier: k (1/r) d/dr(r dT/dr) + q = 0",
+   "text": {
+    "tr": "Ağımızın kesin çözümü bilinen bir problemi: içi yalıtılmış, dışı soğutulan, her yerinde ısı üreten çelik boru, 12 halka",
+    "en": "Our network on a problem whose exact solution is known: a steel tube, insulated inside, cooled outside, making heat everywhere; 12 rings"
+   }
+  },
+  {
+   "id": "cooling",
+   "name": {
+    "tr": "Soğuyan levha, zamanla",
+    "en": "A plate cooling, in time"
+   },
+   "value": 72.2291,
+   "value_kind": "computed",
+   "reference": 72.2009,
+   "reference_kind": "exact solution",
+   "unit": "K",
+   "error_pct": 0.0390724,
+   "source": "Fourier serisi, Bi = 0.91",
+   "text": {
+    "tr": "100 K sıcak çelik levhanın ortası 10 s sonra; sahnenin de kullandığı geri Euler adımıyla, 0,05 s",
+    "en": "The middle of a steel plate 100 K hot, after 10 s; with the backward Euler step the scene uses, 0.05 s"
    }
   }
  ]
